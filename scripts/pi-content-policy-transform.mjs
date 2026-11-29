@@ -313,8 +313,8 @@ async function buildSessionInfosWithConcurrency(files, onLoaded, signal, openCac
 			);
 		}
 		change(
-			'            if (entry.type !== "message")\n                continue;\n            messageCount++;',
-			'            if (entry.type === "custom_message") {\n                messageCount++;\n                continue;\n            }\n            if (entry.type !== "message")\n                continue;\n            messageCount++;',
+			'                if (entry.type !== "message")\n                    continue;\n                messageCount++;',
+			'                if (entry.type === "custom_message") {\n                    messageCount++;\n                    continue;\n                }\n                if (entry.type !== "message")\n                    continue;\n                messageCount++;',
 		);
 		change(
 			"static async list(cwd, sessionDir, onProgress, signal)",
@@ -568,6 +568,10 @@ export interface MainOptions {
 		);
 		change('cursor + theme.fg("dim", prefix) + styledMsg', 'cursor + badge + theme.fg("dim", prefix) + styledMsg');
 		change(
+			"        if (query === previousQuery)\n            return;\n        this.filterSessions(query);",
+			"        if (query === previousQuery)\n            return;\n        this.filterSearchInput();",
+		);
+		change(
 			"    filterSessions(query) {",
 			`    filterSearchInput() {
         const query = this.searchInput.getValue();
@@ -575,14 +579,6 @@ export interface MainOptions {
         this.filterSessions(query);
     }
     filterSessions(query) {`,
-		);
-		change(
-			"this.searchInput.handleInput(keyData);\n                this.filterSessions(this.searchInput.getValue());",
-			"this.searchInput.handleInput(keyData);\n                this.filterSearchInput();",
-		);
-		change(
-			"this.searchInput.handleInput(keyData);\n            this.filterSessions(this.searchInput.getValue());",
-			"this.searchInput.handleInput(keyData);\n            this.filterSearchInput();",
 		);
 		change(
 			"        if (this.filteredSessions.length === 0) {\n            let emptyMessage;",
@@ -776,7 +772,7 @@ export interface MainOptions {
 		);
 		change(
 			// biome-ignore lint/suspicious/noTemplateCurlyInString: This is source code for the pinned runtime.
-			'        this.chatContainer.addChild(new ThemedText(() => theme.fg("muted", `If this looks like a ${APP_NAME} bug, /bug sends a report to the developers.`), this.outputPad, 0));',
+			'        this.chatContainer.addChild(new ThemedText(() => theme.fg("muted", `If this looks like a ${APP_NAME} bug, use /bug to send a report to the developers.`), this.outputPad, 0));',
 			// biome-ignore lint/suspicious/noTemplateCurlyInString: This is source code for the pinned runtime.
 			'        this.chatContainer.addChild(new ThemedText(() => theme.fg("muted", `If this looks like a ${APP_NAME} bug, /bug drafts a report you can review before posting.`), this.outputPad, 0));',
 		);

@@ -154,10 +154,9 @@ test("withPiUiLocalization localizes Pi /settings, submenus, and selector compon
 		cacheWarmingMode: "off",
 		hideThinkingBlock: false,
 		mermaidRenderingMode: "final",
-		showCacheMissNotices: false,
+		notices: {},
 		collapseChangelog: true,
 		quietStartup: true,
-		enableInstallTelemetry: false,
 		defaultProjectTrust: "ask",
 		doubleEscapeAction: "tree",
 		treeFilterMode: "default",
@@ -215,7 +214,7 @@ test("withPiUiLocalization localizes Pi /settings, submenus, and selector compon
 			list.handleInput("\x1b");
 			list.selectItem("autocompact");
 			assert.match(renderedSettings, /コンテキストが大きくなったときに自動で圧縮します/u);
-			assert.match(renderedSettings, /入力して検索 · Enter\/Space で変更 · Esc でキャンセル/u);
+			assert.match(renderedSettings, /入力して検索 · enter\/space で変更 · escape\/ctrl\+c でキャンセル/u);
 
 			const settingCases = [
 				["warnings", "configure", "設定"],

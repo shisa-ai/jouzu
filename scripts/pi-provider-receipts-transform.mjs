@@ -53,12 +53,12 @@ export function isBuiltinApiProvider(api) {
                             name: tc.name,
                             arguments: JSON.stringify(tc.arguments),
                         },
-                        ...(tc.thoughtSignature && !parseLegacyEncryptedReasoningDetail(tc.thoughtSignature)
+                        ...(tc.thoughtSignature && !decodeLegacyToolCallReasoningDetail(tc.thoughtSignature)
                             ? { extra_content: { google: { thought_signature: tc.thoughtSignature } } }
                             : {}),`,
 		);
 		change(
-			"        reasoning: rawUsage.completion_tokens_details?.reasoning_tokens || 0,",
+			"        reasoning: rawUsage.completion_tokens_details?.reasoning_tokens || rawUsage.reasoning_tokens || 0,",
 			"        reasoning: rawUsage.completion_tokens_details?.reasoning_tokens ?? rawUsage.reasoning_tokens ?? 0,",
 		);
 	} else if (path === "dist/utils/oauth-page.js") {

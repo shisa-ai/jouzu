@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { automaticPaneTitle, TmuxLabels } from "../dist/tmux-labels.js";
 
 test("automatic pane titles match the launch folder and Jouzu command", () => {
@@ -184,14 +185,19 @@ test("tmux guards pane ownership, restores titles, and preserves window names", 
 		assert.equal(title(), initialTitle);
 		assert.equal(owner(), "");
 		tmux("set-option", "-w", "-t", pane, "window-status-current-format", byobu);
+		tmux("set-option", "-w", "-t", pane, "automatic-rename-format", "fixture-automatic-window");
 		tmux("set-option", "-w", "-t", pane, "automatic-rename", "on");
-		const windowName = tmux("display-message", "-p", "-t", pane, "#{window_name}");
+		// tmux updates automatic names asynchronously. Observe its rename before claiming the pane.
+		const windowName = () => tmux("display-message", "-p", "-t", pane, "#{window_name}");
+		const deadline = performance.now() + 3000;
+		while (windowName() !== "fixture-automatic-window" && performance.now() < deadline) await delay(20);
+		assert.equal(windowName(), "fixture-automatic-window");
 		const shellTitle = `${root}: jz - jz`;
 		tmux("select-pane", "-t", pane, "-T", shellTitle);
 		const automatic = new TmuxLabels(socket, pane, root);
 		assert.equal(await automatic.update("shell-label"), true);
 		assert.match(status(), /shell-label/, "Byobu displays the label without an explicit pane claim");
-		assert.equal(tmux("display-message", "-p", "-t", pane, "#{window_name}"), windowName);
+		assert.equal(windowName(), "fixture-automatic-window");
 		assert.equal(tmux("show-options", "-wAv", "-t", pane, "automatic-rename"), "on");
 		const shellOwner = owner();
 		tmux("select-pane", "-t", pane, "-T", shellTitle);

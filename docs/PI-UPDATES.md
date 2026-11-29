@@ -87,6 +87,14 @@ Review all generated manifest and lock changes before qualification. Run focused
 
 ## Update log
 
+### Pi 1.7.0 — qualified locally
+
+- **Provenance:** npm's SHA-512 digest matches the published tarball and build attestation. The attestation names `v1.7.0` at `fb0fe823539f6d04850f6e34748c01f01f212e1f`, the same commit as the Git tag. The registry does not report a separate `gitHead`.
+- **Dependencies:** The embedded Pi runtime packages use `1.7.0`; Pi Server remains at `1.1.0`. Jouzu still requires Node.js `22.19.0` or newer and overrides Undici to `8.14.0`.
+- **Compatibility:** The Palette accepts read-only render output. Session search keeps Jouzu's on-demand loading and Pi's selection behavior. The provider patch preserves Gemini tool signatures on replay and treats an explicit zero reasoning-token count as authoritative. Ten deviation manifests remain.
+- **Interface review:** The Notices submenu replaces the single cache-miss setting. Jouzu localizes all four toggles and uses the configured keys in translated settings hints. JSON mode can emit the language-contract entry as a protocol event without prompting for setup.
+- **Qualification:** The local Linux candidate passed the release gate, packed installation, update and rollback, and API, CLI, and RPC contract checks. Native Windows, macOS, and live providers were not tested.
+
 ### Pi 1.5.2 — qualified locally
 
 - **Tag and npm `gitHead`:** `v1.5.2` at `b4afdddf44e059c67ccf5097e5317d913521b470`.

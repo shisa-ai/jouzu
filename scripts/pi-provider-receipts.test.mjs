@@ -223,7 +223,7 @@ for (const signatureTiming of ["first", "last"])
 		];
 		for (const selected of [model, { ...model, id: "another-model" }, { ...model, provider: "another-provider" }]) {
 			let payload;
-			await stream(
+			const replay = await stream(
 				selected,
 				{ messages },
 				{
@@ -234,6 +234,7 @@ for (const signatureTiming of ["first", "last"])
 					},
 				},
 			).result();
+			assert.ok(payload, replay.errorMessage);
 			const calls = payload.messages.find((message) => message.role === "assistant").tool_calls;
 			assert.deepEqual(calls[0].extra_content, selected === model ? extra_content : undefined);
 			assert.equal(calls[1].extra_content, undefined);

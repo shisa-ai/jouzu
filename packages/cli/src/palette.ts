@@ -405,7 +405,7 @@ export class JouzuPaletteRouter implements PaletteComponent, Focusable {
 		this.component.handleInput?.(data);
 	}
 
-	render(width: number): string[] {
+	render(width: number): readonly string[] {
 		return this.component.render(width);
 	}
 

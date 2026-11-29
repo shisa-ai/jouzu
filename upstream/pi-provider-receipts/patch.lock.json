@@ -1,7 +1,7 @@
 {
 	"schemaVersion": 1,
 	"package": "@earendil-works/pi-ai",
-	"version": "1.5.2",
+	"version": "1.7.0",
 	"files": {
 		"dist/compat.js": {
 			"before": "df55dca273cb2a7053187b7b29d0fe5b91966a5099ab02d2efe38bb31c3f9738",
@@ -12,8 +12,8 @@
 			"after": "acd6d371511698cd347531e7050259cf04180433d67bee7ffc98ba6eb54de0c0"
 		},
 		"dist/api/openai-completions.js": {
-			"before": "3221deb8b506eab9722d27694fc1bceb752d8786180999add590c2489ac91846",
-			"after": "8ab66972a312307b6ea851940042c36de45c1949d9fb6ebd2422f8c1abf72738"
+			"before": "345425e239d136010a8fa5fdc21060bebd2f04378c2f714973dde46083e3bb81",
+			"after": "5545d3160d1f15ea170f2eb6f4b6b05910a0b7f50d9a51d270062e4aaf9c13e8"
 		},
 		"dist/utils/oauth-page.js": {
 			"before": "82ff736f89ccd7a5a780e97eba656aa73ee2a435eb231938b340ffd9167086c1",
