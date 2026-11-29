@@ -4,7 +4,7 @@ Jouzu distributes the following release-owned Pi extensions and their default ru
 
 | Package | Version or revision | License evidence |
 | --- | --- | --- |
-| `pi-schedule-prompt` | 0.4.1 | MIT; `LICENSE` |
+| `pi-schedule-prompt` | 0.5.1 | MIT; `LICENSE` |
 | `@vanillagreen/pi-background-tasks` | `1ab9fef053de921ea9d1741bf547cfed47808147` (2.0.0) | MIT in `package.json`; `THIRD_PARTY_NOTICES.md` contains the upstream attribution and license text |
 | `pi-webaio` | `f65ae726bc95c50dc0e2c5a0ea95c2cdfb9a1bc2` (1.0.5) | MIT; `LICENSE` |
 | `pi-code-previews` | 0.1.36 | MIT; `LICENSE` |

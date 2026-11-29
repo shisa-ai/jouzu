@@ -1,16 +1,24 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { createEventBus } from "@earendil-works/pi-coding-agent";
 import { PiFlowAttachment } from "../dist/flow-control/pi-attachment.js";
-import { createScheduleWaitExtension } from "../dist/flow-control/schedule-waits.js";
+import {
+	createScheduleWaitExtension,
+	legacyScheduleStorePath,
+	scheduleStorePath,
+} from "../dist/flow-control/schedule-waits.js";
 
 const scope = { sessionId: "session", branchId: "branch" };
 async function fixture(t) {
 	const root = await mkdtemp(join(tmpdir(), "schedule-waits-"));
-	await mkdir(join(root, ".pi"));
+	const agentDir = join(root, "agent");
+	const storePath = scheduleStorePath(root, agentDir);
+	const legacyPath = legacyScheduleStorePath(root);
+	await mkdir(dirname(storePath), { recursive: true });
+	await mkdir(dirname(legacyPath));
 	let attachment = await PiFlowAttachment.open(join(root, "flow"), scope);
 	await attachment.waits.registerWork("work", "lane", 0);
 	await attachment.waits.shareWork("work", "lane", 1, "schedule", 0);
@@ -18,18 +26,20 @@ async function fixture(t) {
 		handlers = new Map(),
 		errors = [];
 	let current = { id: "work", revision: 2 },
-		enabled = true;
+		enabled = true,
+		trusted = true;
 	const job = { id: "job", createdAt: new Date().toISOString(), enabled: true, runCount: 0, session: "session" };
 	const extension = createScheduleWaitExtension({
 		ingress: () => ({ branch: () => ({ attachment, workContext: { current: () => current } }) }),
 		enabled: () => enabled,
 		onError: (error) => errors.push(error),
+		agentDir,
 	});
 	extension.factory({ events, on: (name, handler) => handlers.set(name, handler) });
-	const save = (jobs = [job]) =>
-		writeFile(join(root, ".pi/schedule-prompts.json"), JSON.stringify({ version: 1, jobs }));
+	const save = (jobs = [job], legacyImported = false) =>
+		writeFile(storePath, JSON.stringify({ version: 1, legacyImported, jobs }));
 	await save();
-	extension.attach(attachment, root);
+	extension.attach(attachment, root, () => trusted);
 	const call = (id = "call", action = "add") =>
 		handlers.get("tool_call")({ toolName: "schedule_prompt", toolCallId: id, input: { action } });
 	const result = (isError = false, details = { action: "add", jobId: job.id, jobs: [job] }) =>
@@ -46,7 +56,8 @@ async function fixture(t) {
 		await rm(root, { recursive: true, force: true });
 	});
 	return {
-		root,
+		storePath,
+		legacyPath,
 		errors,
 		job,
 		events,
@@ -62,6 +73,9 @@ async function fixture(t) {
 		},
 		setEnabled(value) {
 			enabled = value;
+		},
+		setTrusted(value) {
+			trusted = value;
 		},
 		async wait(dependency) {
 			await attachment.waits.declareOwned(
@@ -88,8 +102,8 @@ async function fixture(t) {
 			await extension.detach();
 			await attachment.close();
 			attachment = await PiFlowAttachment.open(join(root, "flow"), scope);
-			extension.attach(attachment, root);
-			await attachment.waitProducers.restorePending();
+			extension.attach(attachment, root, () => trusted);
+			return attachment.waitProducers.restorePending();
 		},
 	};
 }
@@ -150,6 +164,37 @@ test("pending schedule subscriptions restore and receive a trigger", async (t) =
 	assert.equal((await f.attachment.waits.snapshot())[0].state, "resolved");
 	assert.deepEqual(f.errors, []);
 });
+test("a retained wait survives scheduler storage migration without reviving a removed job", async (t) => {
+	const f = await fixture(t);
+	f.call();
+	await f.wait((await f.result()).details.waitDependency);
+	await rename(f.storePath, f.legacyPath);
+	assert.deepEqual((await f.reopen()).missing, []);
+	assert.equal((await f.attachment.waits.snapshot())[0].state, "waiting");
+	await f.save([], true);
+	await f.reopen();
+	assert.equal((await f.attachment.waits.snapshot())[0].state, "failed");
+});
+
+test("an untrusted legacy store does not supply wait evidence", async (t) => {
+	const f = await fixture(t);
+	f.call();
+	await f.wait((await f.result()).details.waitDependency);
+	await rename(f.storePath, f.legacyPath);
+	await writeFile(f.legacyPath, "{");
+	f.setTrusted(false);
+	assert.deepEqual((await f.reopen()).missing, ["schedule"]);
+	assert.equal((await f.attachment.waits.snapshot())[0].state, "waiting");
+});
+
+test("a legacy store cannot register a new receipt", async (t) => {
+	const f = await fixture(t);
+	await rename(f.storePath, f.legacyPath);
+	f.call();
+	assert.equal((await f.result()).isError, true);
+	assert.equal((await f.attachment.waits.authoritySnapshot()).executions.length, 0);
+});
+
 test("schedule creation works without invocation attribution", async (t) => {
 	const f = await fixture(t);
 	f.setCurrent(undefined);
@@ -177,7 +222,7 @@ for (const corrupt of ["{", '{"version":2,"jobs":[]}', '{"version":1,"jobs":[{}]
 	test(`corrupt storage refuses a receipt: ${corrupt}`, async (t) => {
 		const f = await fixture(t);
 		f.call();
-		await writeFile(join(f.root, ".pi/schedule-prompts.json"), corrupt);
+		await writeFile(f.storePath, corrupt);
 		const result = await f.result();
 		assert.equal(result.isError, true);
 		assert.match(result.content[1].text, /do not create a duplicate/);

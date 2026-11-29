@@ -9,6 +9,7 @@ import {
 import { createDirectToolPolicyExtension } from "../classic-host-policy.js";
 import { createFlowControlRuntime, type FlowControlRuntime } from "../flow-control/flow-runtime.js";
 import { PiSessionFlowIngress } from "../flow-control/pi-session-ingress.js";
+import { legacyScheduleStorePath } from "../flow-control/schedule-waits.js";
 import { TextGuardRuntime } from "../textguard-runtime.js";
 import { inheritedContextText, parentContextTool } from "./context.js";
 import type { WorkerCommand, WorkerEvent, WorkerLaunch } from "./protocol.js";
@@ -39,6 +40,7 @@ export async function runWorker(
 	const stop = AbortSignal.any([signal, failure.signal]);
 	const flow = createFlowControlRuntime({
 		root: join(launch.directory, "flow"),
+		workerScheduleStore: legacyScheduleStorePath(launch.directory),
 		onError: (error) => failure.abort(error),
 	});
 	const textguard = new TextGuardRuntime({

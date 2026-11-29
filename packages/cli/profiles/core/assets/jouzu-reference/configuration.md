@@ -33,6 +33,7 @@ Relative to the configuration root:
 | `dashboard-policy.json` | Dashboard setting |
 | `agent/user-input-adapters.json` | Extensions allowed to submit human input; never add a grant implicitly |
 | `agent/pi-vcc-config.json` | History recall and compaction settings |
+| `agent/schedule-prompts` | Scheduled jobs, stored separately for each project under `projects/` |
 | `agent/trust.json` | Project folders trusted to load `.pi` resources |
 | `agent/models-store.json`, `agent/crashes.json` | Model catalog cache and crash log |
 | `agent/skills/`, `agent/prompts/`, `agent/extensions/`, `agent/themes/` | Resources |

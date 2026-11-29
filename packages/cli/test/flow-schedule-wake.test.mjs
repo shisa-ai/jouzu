@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { scheduleStorePath } from "../dist/flow-control/schedule-waits.js";
 import {
 	afterFlowCleanup,
 	assembledSession,
@@ -50,6 +51,13 @@ for (const outcome of [
 ]) {
 	test(`assembled scheduled-prompt wait wakes on ${outcome} without polling`, { timeout: 15000 }, async (t) => {
 		const root = await mkdtemp(join(tmpdir(), "flow-schedule-wake-"));
+		const agentDir = join(root, "agent");
+		const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+		process.env.PI_CODING_AGENT_DIR = agentDir;
+		t.after(() => {
+			if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+			else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+		});
 		afterFlowCleanup(t, () => rm(root, { recursive: true, force: true }));
 		const wake = Promise.withResolvers();
 		let dependency, scheduler, storage, bus;
@@ -58,6 +66,7 @@ for (const outcome of [
 		await writeFile(join(root, ".pi/tasks-config.json"), JSON.stringify({ autoMode: "off" }));
 		const f = await assembledSession(t, {
 			root,
+			agentDir,
 			persist: outcome === "reopen-corrupt",
 			producerExtensions: [
 				...(outcome === "task-selection" ? [await installedTaskExtension(join(root, "tasks.json"))] : []),
@@ -151,8 +160,13 @@ for (const outcome of [
 		if (outcome === "reopen-corrupt") {
 			const history = f.sessionManager.getSessionFile();
 			await f.shutdown("resume", history);
-			await writeFile(join(root, ".pi/schedule-prompts.json"), "{");
-			const reopened = await assembledSession(t, { root, persist: true, sessionManager: SessionManager.open(history) });
+			await writeFile(scheduleStorePath(root, agentDir), "{");
+			const reopened = await assembledSession(t, {
+				root,
+				agentDir,
+				persist: true,
+				sessionManager: SessionManager.open(history),
+			});
 			assert.deepEqual(reopened.ingress.branch().waitSourceRecovery.missing, ["schedule"]);
 			assert.ok(reopened.errors.some((error) => /Cannot restore wait source schedule/.test(error.message)));
 			const notices = capturedNotices(reopened.session);

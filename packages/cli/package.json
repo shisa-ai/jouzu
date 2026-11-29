@@ -74,7 +74,7 @@
 		"partial-json": "0.1.7",
 		"pi-code-previews": "0.1.36",
 		"pi-multiloop": "git+https://github.com/lhl/pi-multiloop.git#4b79f551c901f85c73141025c42e1df0b818009b",
-		"pi-schedule-prompt": "0.4.1",
+		"pi-schedule-prompt": "0.5.1",
 		"pi-skill-dollar": "git+https://github.com/lhl/pi-skill-dollar.git#d4225d96a9121a7d14735758464f18416b603d50",
 		"pi-webaio": "git+https://github.com/shisa-ai/pi-webaio.git#f65ae726bc95c50dc0e2c5a0ea95c2cdfb9a1bc2",
 		"typebox": "1.3.27",

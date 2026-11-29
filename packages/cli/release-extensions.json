@@ -3,9 +3,9 @@
 	"packages": [
 		{
 			"name": "pi-schedule-prompt",
-			"version": "0.4.1",
-			"source": "https://registry.npmjs.org/pi-schedule-prompt/-/pi-schedule-prompt-0.4.1.tgz",
-			"integrity": "sha512-AcmMcffvFo7ibPJn66ML+vqYab8fqdW3n344+8Lh9rfqcDziYrIQqqRnb4ntDGc2iZ0hsE5pN5DRf6rdWzUd3Q==",
+			"version": "0.5.1",
+			"source": "https://registry.npmjs.org/pi-schedule-prompt/-/pi-schedule-prompt-0.5.1.tgz",
+			"integrity": "sha512-0mUdZ3g3hQw4yOjv4ZPl3Aixyns3Ik4fK+rKpbzDSzdqoXc2SxYGoO4OMQplYSiIeEUhiwusLDRIM5ib8Ut/nQ==",
 			"repository": "https://github.com/tintinweb/pi-schedule-prompt",
 			"license": "MIT",
 			"licenseEvidence": "LICENSE",

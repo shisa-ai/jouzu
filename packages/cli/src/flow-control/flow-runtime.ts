@@ -46,6 +46,8 @@ export interface FlowControlRuntimeOptions {
 	/** Directory owning this installation's durable flow state. */
 	root: string;
 	agentDir?: string;
+	/** Child workers reconcile old receipts without loading the scheduler. */
+	workerScheduleStore?: string;
 	/** Reopened interactive histories wait for the user before automated work can run. */
 	interactive?: boolean;
 	/** Reported to the user; flow failures never silently bypass admission. */
@@ -111,7 +113,13 @@ export function createFlowControlRuntime(options: FlowControlRuntimeOptions): Fl
 		onError: options.onError,
 		catalog,
 	});
-	const schedules = createScheduleWaitExtension({ ingress, enabled, onError: options.onError });
+	const schedules = createScheduleWaitExtension({
+		ingress,
+		enabled,
+		onError: options.onError,
+		agentDir: options.agentDir,
+		workerScheduleStore: options.workerScheduleStore,
+	});
 	const subagents = createSubagentWaitExtension({ ingress, enabled, onError: options.onError });
 	const waitTools = createFlowWaitExtension({
 		attachment: () => ingress().branch().attachment,
@@ -207,6 +215,7 @@ export function createFlowControlRuntime(options: FlowControlRuntimeOptions): Fl
 				// replacement the user asked for, so report it and continue into the new session.
 				options.onError(error);
 			}
+			let projectTrusted: (() => boolean) | undefined;
 			attached = new PiSessionFlowIngress({
 				root: options.root,
 				takeRegistryOwnership: () => resume.take(sessionManager.getSessionId()),
@@ -254,8 +263,9 @@ export function createFlowControlRuntime(options: FlowControlRuntimeOptions): Fl
 							),
 						),
 					),
-				attachWaitSources: async (attachment: PiFlowAttachment) => {
-					schedules.attach(attachment, cwd);
+				attachWaitSources: async (attachment: PiFlowAttachment, session) => {
+					projectTrusted = () => session.settingsManager.isProjectTrusted();
+					schedules.attach(attachment, cwd, projectTrusted);
 					subagents.attach(attachment, sessionManager);
 					if (background.attach(attachment, sessionManager) === "unavailable")
 						options.onError(
@@ -275,7 +285,7 @@ export function createFlowControlRuntime(options: FlowControlRuntimeOptions): Fl
 				reattachProducers: async () => {
 					const current = attached;
 					if (!current) return;
-					schedules.attach(current.branch().attachment, cwd);
+					schedules.attach(current.branch().attachment, cwd, projectTrusted);
 					subagents.attach(current.branch().attachment, sessionManager);
 					if (background.attach(current.branch().attachment, sessionManager) === "unavailable")
 						options.onError(

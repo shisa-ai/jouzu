@@ -140,9 +140,9 @@ export const RELEASE_SURFACES: readonly ReleaseSurface[] = [
 	piSurface("pi.transcript.assistantMessage"),
 	piSurface("pi.transcript.toolExecution"),
 	// Bundled release extensions.
-	extensionSurface("pi-schedule-prompt.commands", "pi-schedule-prompt", "0.4.1", "upstream-owned"),
-	extensionSurface("pi-schedule-prompt.tools", "pi-schedule-prompt", "0.4.1", "out-of-scope"),
-	extensionSurface("pi-schedule-prompt.status", "pi-schedule-prompt", "0.4.1", "upstream-owned"),
+	extensionSurface("pi-schedule-prompt.commands", "pi-schedule-prompt", "0.5.1", "upstream-owned"),
+	extensionSurface("pi-schedule-prompt.tools", "pi-schedule-prompt", "0.5.1", "out-of-scope"),
+	extensionSurface("pi-schedule-prompt.status", "pi-schedule-prompt", "0.5.1", "upstream-owned"),
 	extensionSurface(
 		"@vanillagreen/pi-background-tasks.tools",
 		"@vanillagreen/pi-background-tasks",

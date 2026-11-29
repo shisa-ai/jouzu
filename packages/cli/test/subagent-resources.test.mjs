@@ -63,7 +63,7 @@ test("invalid child schedule state is preserved with a warning and cannot block 
 			execution: "old@date",
 		};
 		const source = createScheduleWaitSource({
-			cwd: directory,
+			storePath: file,
 			events: {},
 			attachment: {
 				waits: { authoritySnapshot: async () => ({ executions: [{ producer: "schedule", ...identity }] }) },
@@ -130,7 +130,7 @@ test("child resources retain released tools and skills without reopening project
 	assert.equal(configureChildResources(launch), 0);
 	assert.equal(readFileSync(join(directory, ".pi", "schedule-prompts.json"), "utf8"), stored);
 	const scheduleSource = createScheduleWaitSource({
-		cwd: directory,
+		storePath: join(directory, ".pi", "schedule-prompts.json"),
 		events: {},
 		attachment: {},
 		onError(error) {

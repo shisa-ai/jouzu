@@ -46,6 +46,12 @@ function fixture(t) {
 
 test("review completion ignores untracked scheduler runtime writes without hiding source coverage", async (t) => {
 	const f = fixture(t);
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = join(f.root, "agent");
+	t.after(() => {
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+	});
 	const storage = new CronStorage(f.cwd);
 	storage.save({ version: 1, jobs: [{ id: "fixture", enabled: false, runCount: 0 }] });
 	let child;

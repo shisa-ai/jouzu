@@ -1,6 +1,8 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import type { ExtensionAPI, InlineExtension } from "@earendil-works/pi-coding-agent";
+import { createHash } from "node:crypto";
+import { realpathSync } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { CONFIG_DIR_NAME, type ExtensionAPI, getAgentDir, type InlineExtension } from "@earendil-works/pi-coding-agent";
 import { retainAutomaticWork } from "./automatic-work.js";
 import type { PiFlowAttachment } from "./pi-attachment.js";
 import type { PiSessionFlowIngress } from "./pi-session-ingress.js";
@@ -40,9 +42,43 @@ export function assertScheduleJob(value: unknown): asserts value is ScheduleJob 
 		throw new FlowLedgerError("schema", "Scheduled prompt storage contains an invalid job.");
 }
 
+export function scheduleStorePath(cwd: string, agentDir = getAgentDir()): string {
+	let project = resolve(cwd);
+	try {
+		project = realpathSync.native(project);
+	} catch {
+		// Match the scheduler's key for a project that no longer exists.
+	}
+	const key = createHash("sha256").update(project).digest("hex");
+	return join(agentDir, "schedule-prompts", "projects", `${key}.json`);
+}
+
+export function legacyScheduleStorePath(cwd: string): string {
+	return join(cwd, CONFIG_DIR_NAME, "schedule-prompts.json");
+}
+
+async function readStore(path: string): Promise<{ legacyImported?: boolean; jobs: ScheduleJob[] }> {
+	let raw: string;
+	try {
+		raw = await readFile(path, "utf8");
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+		return { jobs: [] };
+	}
+	const store = JSON.parse(raw) as { version: number; legacyImported?: boolean; jobs: unknown[] };
+	if (store?.version !== 1 || !Array.isArray(store.jobs))
+		throw new FlowLedgerError("schema", "Scheduled prompt storage has an unsupported format.");
+	for (const job of store.jobs) assertScheduleJob(job);
+	const jobs = store.jobs as ScheduleJob[];
+	if (new Set(jobs.map((job) => job.id)).size !== jobs.length)
+		throw new FlowLedgerError("identity", "Scheduled prompt storage repeats a job identity.");
+	return { legacyImported: store.legacyImported === true, jobs };
+}
+
 /** The first trigger of a newly created schedule, not completion of its prompt. */
 export function createScheduleWaitSource(options: {
-	cwd: string;
+	storePath: string;
+	legacy?: { path: string; trusted(): boolean };
 	events: ExtensionAPI["events"];
 	attachment: PiFlowAttachment;
 	onError(error: unknown): void;
@@ -93,21 +129,8 @@ export function createScheduleWaitSource(options: {
 			};
 		},
 		async snapshot(identity) {
-			let raw: string;
-			try {
-				raw = await readFile(join(options.cwd, ".pi/schedule-prompts.json"), "utf8");
-			} catch (error) {
-				if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-				raw = '{"version":1,"jobs":[]}';
-			}
-			const store = JSON.parse(raw) as { version: number; jobs: unknown[] };
-			if (store?.version !== 1 || !Array.isArray(store.jobs))
-				throw new FlowLedgerError("schema", "Scheduled prompt storage has an unsupported format.");
-			for (const job of store.jobs) assertScheduleJob(job);
-			const jobs = store.jobs as ScheduleJob[];
-			if (new Set(jobs.map((job) => job.id)).size !== jobs.length)
-				throw new FlowLedgerError("identity", "Scheduled prompt storage repeats a job identity.");
-			const job = jobs.find((job) => matches(identity, job));
+			const store = await readStore(options.storePath);
+			let job = store.jobs.find((job) => matches(identity, job));
 			if (!job) {
 				const known = (await options.attachment.waits.authoritySnapshot()).executions.some(
 					(item) =>
@@ -117,7 +140,20 @@ export function createScheduleWaitSource(options: {
 						item.execution === identity.execution,
 				);
 				if (!known) throw new FlowLedgerError("identity", "Scheduled prompt wait does not name an owned schedule.");
-				return evidence(identity, "cancelled");
+				// Flow restores receipts before the scheduler's session_start migration. Never use
+				// a legacy snapshot for a new receipt or after the scheduler imported that store.
+				if (!store.legacyImported && options.legacy && !store.jobs.some((item) => item.id === identity.handle)) {
+					const legacy = options.legacy;
+					if (legacy.trusted()) job = (await readStore(legacy.path)).jobs.find((item) => matches(identity, item));
+					else {
+						const exists = await stat(legacy.path).catch((error) => {
+							if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+						});
+						if (exists)
+							throw new FlowLedgerError("identity", "Trust the project before restoring its saved schedules.");
+					}
+				}
+				if (!job) return evidence(identity, "cancelled");
 			}
 			return evidence(
 				identity,
@@ -144,8 +180,10 @@ export function createScheduleWaitExtension(options: {
 	ingress(): PiSessionFlowIngress;
 	enabled(): boolean;
 	onError(error: unknown): void;
+	agentDir?: string;
+	workerScheduleStore?: string;
 }): InlineExtension & {
-	attach(attachment: PiFlowAttachment, cwd: string): void;
+	attach(attachment: PiFlowAttachment, cwd: string, trusted?: () => boolean): void;
 	detach(): Promise<void>;
 } {
 	let events: ExtensionAPI["events"] | undefined;
@@ -226,11 +264,17 @@ export function createScheduleWaitExtension(options: {
 				calls.clear();
 			});
 		},
-		attach(attachment, cwd) {
+		attach(attachment, cwd, trusted) {
 			calls.clear();
 			if (!events) throw new FlowLedgerError("stale", "Scheduled prompt wait extension is not loaded.");
 			registration = attachment.waitProducers.register(
-				createScheduleWaitSource({ cwd, events, attachment, onError: options.onError }),
+				createScheduleWaitSource({
+					storePath: options.workerScheduleStore ?? scheduleStorePath(cwd, options.agentDir),
+					legacy: !options.workerScheduleStore && trusted ? { path: legacyScheduleStorePath(cwd), trusted } : undefined,
+					events,
+					attachment,
+					onError: options.onError,
+				}),
 				options.onError,
 			);
 			attached = attachment;

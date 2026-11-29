@@ -56,7 +56,7 @@ export interface PiFlowSessionOptions {
 	admitNativeQueue?(record: RetainedSubmission, input: FlowNativeInput): Promise<boolean>;
 	policy(): Omit<FlowAdmissionGates, "hostReady">;
 	/** Register branch-owned sources before retained executions are reconciled. */
-	attachWaitSources?(attachment: PiFlowAttachment): Promise<void>;
+	attachWaitSources?(attachment: PiFlowAttachment, session: AgentSession): Promise<void>;
 	/** The resolved catalog every flow reason and tool label reads its text from. */
 	catalog?: CatalogBundle;
 	/** Release producer delivery leases while flow control is off; the producers then deliver natively. */
@@ -223,7 +223,7 @@ export class PiFlowSessionService {
 		);
 		this.opening = { attachment };
 		try {
-			await this.options.attachWaitSources?.(attachment);
+			await this.options.attachWaitSources?.(attachment, this.session);
 			const waitSourceRecovery = await attachment.waitProducers.restorePending();
 			const recovery = await recoverPiHistory(this.session.sessionManager, attachment.ledger);
 			const state = await attachment.ledger.snapshot();
