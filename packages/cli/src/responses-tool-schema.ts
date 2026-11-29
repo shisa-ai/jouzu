@@ -75,29 +75,38 @@ function mapChanged(values: unknown[], convert: (value: unknown) => unknown): un
 	return result.some((value, index) => value !== values[index]) ? result : values;
 }
 
-function normalizeTool(tool: unknown): unknown {
+/**
+ * Responses normalizes a function tool without `strict` into strict mode, which makes every optional
+ * argument required. The model then has to invent a value for an argument it meant to leave out, so
+ * state the non-strict default. A value that is already present, including null, is a decision.
+ */
+function normalizeTool(tool: unknown, stateStrict: boolean): unknown {
 	if (!isRecord(tool)) return tool;
-	if (tool.type === "namespace") return normalizeToolList(tool);
+	if (tool.type === "namespace") return normalizeToolList(tool, stateStrict);
 	if (tool.type !== "function") return tool;
 	const parameters = normalizeSchema(tool.parameters);
-	return parameters === tool.parameters ? tool : { ...tool, parameters };
+	const strict = stateStrict && tool.strict === undefined;
+	if (parameters === tool.parameters && !strict) return tool;
+	return { ...tool, ...(parameters === tool.parameters ? {} : { parameters }), ...(strict ? { strict: false } : {}) };
 }
 
-function normalizeToolList(value: Record<string, unknown>): Record<string, unknown> {
+function normalizeToolList(value: Record<string, unknown>, stateStrict: boolean): Record<string, unknown> {
 	if (!Array.isArray(value.tools)) return value;
-	const tools = mapChanged(value.tools, normalizeTool);
+	const tools = mapChanged(value.tools, (tool) => normalizeTool(tool, stateStrict));
 	return tools === value.tools ? value : { ...value, tools };
 }
 
 /** Normalize transport declarations, including tools restored from session history. */
-export function normalizeResponsesToolSchemas(model: { api: string }, payload: unknown): unknown {
+export function normalizeResponsesToolSchemas(model: { api: string; compat?: unknown }, payload: unknown): unknown {
 	if (!["openai-responses", "openai-codex-responses", "azure-openai-responses"].includes(model.api)) return payload;
 	if (!isRecord(payload)) return payload;
-	const result = normalizeToolList(payload);
+	// An endpoint whose model configuration explicitly rejects the field does not receive it.
+	const stateStrict = !(isRecord(model.compat) && model.compat.supportsStrictMode === false);
+	const result = normalizeToolList(payload, stateStrict);
 	if (!Array.isArray(result.input)) return result;
 	const input = mapChanged(result.input, (item) =>
 		isRecord(item) && (item.type === "additional_tools" || item.type === "tool_search_output")
-			? normalizeToolList(item)
+			? normalizeToolList(item, stateStrict)
 			: item,
 	);
 	return input === result.input ? result : { ...result, input };

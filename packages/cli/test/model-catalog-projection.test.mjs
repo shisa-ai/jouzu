@@ -462,6 +462,7 @@ test("gateway model dispatch sends the catalog bearer and compatibility to the g
 				compat: {
 					supportsDeveloperRole: false,
 					supportsReasoningEffort: true,
+					supportsStrictMode: true,
 					maxTokensField: "max_tokens",
 				},
 			},
@@ -494,10 +495,31 @@ test("gateway model dispatch sends the catalog bearer and compatibility to the g
 		assert.equal(requests[0].body.reasoning_effort, "max");
 		await runtime.complete(
 			selected,
-			{ messages: [{ role: "user", content: "hello", timestamp: Date.now() }] },
+			{
+				messages: [
+					{
+						role: "system",
+						content: "test instruction",
+						toolsAdded: [
+							{
+								name: "recall",
+								description: "Recall",
+								parameters: { type: "object", properties: { query: { type: "string" } } },
+							},
+						],
+						timestamp: Date.now(),
+					},
+					{ role: "user", content: "hello", timestamp: Date.now() },
+				],
+			},
 			{ maxTokens: 8 },
 		);
 		assert.equal(requests[1].body.reasoning_effort, "none");
+		assert.equal(
+			requests[1].body.tools[0].function.strict,
+			false,
+			"a catalog that advertises strict mode gets an explicit non-strict tool",
+		);
 		assert.equal(requests[0].body.messages[0].role, "system");
 		const { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } = await import(
 			"@earendil-works/pi-coding-agent"

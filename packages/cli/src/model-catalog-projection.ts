@@ -437,6 +437,7 @@ function gatewayCompat(catalog: ActiveModelCatalog, offering: CatalogModelOfferi
 			"supportsDeveloperRole",
 			"supportsReasoningEffort",
 			"supportsStore",
+			"supportsStrictMode",
 			"supportsUsageInStreaming",
 		]) {
 			if (typeof projection?.[key] === "boolean") compat[key] = projection[key];

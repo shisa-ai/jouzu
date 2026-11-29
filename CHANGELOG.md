@@ -20,6 +20,7 @@
 - Keep Flow state usable when the Jouzu home folder moves or is reached through another absolute path. See [Flow control](docs/flow-control.md#branches-and-resuming).
 - Wait for another live process that is applying the profile at startup instead of exiting with a misleading "profile state is unreadable" error.
 - Leave nothing behind for a session that is started and closed without a message. Flow state and the session file are written the first time Flow records something; background-task state and the child-agent owner lock are created on first use. See [Flow control](docs/flow-control.md#branches-and-resuming).
+- Let models leave out optional tool arguments on OpenAI Responses endpoints. Jouzu now sends `strict: false` with each function tool that does not set it; without it, the endpoint could require every argument, and models filled the unused ones with placeholder values. A model configured with `supportsStrictMode: false` does not receive the field. Gateway catalogs can set `supportsStrictMode` for Chat Completions models.
 - Stop a runtime that exits during a background model catalog refresh from delaying the next start by about 30 seconds. On exit, Jouzu waits for catalog saves that are already running and starts no new ones.
 
 ## 0.2.6 - 2026-11-16
