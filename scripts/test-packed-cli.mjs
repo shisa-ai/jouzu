@@ -236,7 +236,14 @@ function assertPackedSurfaces(installedCli, probe, cwd, env, profile) {
 	const referenceDir = resolve(env.JOUZU_HOME, "agent", "skills", "jouzu-reference");
 	const entry = readFileSync(resolve(referenceDir, "SKILL.md"), "utf8");
 	const links = [...entry.matchAll(/\]\((references\/[a-z-]+\.md)\)/g)].map((match) => match[1]);
-	assert.equal(links.length, 4, `${profile}: expected four offline references`);
+	// The profile manifest decides which references ship, so adding one needs no change here.
+	const prefix = "skills/jouzu-reference/";
+	const shipped = JSON.parse(readFileSync(resolve(root, "packages/cli/profiles/core/manifest.json"), "utf8"))
+		.assets.map((asset) => asset.target)
+		.filter((target) => target.startsWith(`${prefix}references/`))
+		.map((target) => target.slice(prefix.length));
+	assert.ok(shipped.length > 0, "core: the profile manifest lists offline references");
+	assert.deepEqual([...links].sort(), shipped.sort(), `${profile}: the skill links every offline reference`);
 	for (const link of links) {
 		assert.match(readFileSync(resolve(referenceDir, link), "utf8"), /^# /);
 	}
