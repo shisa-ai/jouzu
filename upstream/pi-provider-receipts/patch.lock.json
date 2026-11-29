@@ -13,11 +13,27 @@
 		},
 		"dist/api/openai-completions.js": {
 			"before": "345425e239d136010a8fa5fdc21060bebd2f04378c2f714973dde46083e3bb81",
-			"after": "5545d3160d1f15ea170f2eb6f4b6b05910a0b7f50d9a51d270062e4aaf9c13e8"
+			"after": "09c22d052192ff0f69530580014ee906b62182ab23407a1c3921055d5f24da04"
+		},
+		"dist/api/openai-responses.js": {
+			"before": "14abe6fe44bc6b40268c44c6d7372ae46bb23662db95be8b28d3d0cb905636dd",
+			"after": "52c377464608b01d09effd72dd542639c97f0cbc59fee1bd5cf9378cc9dab33e"
 		},
 		"dist/utils/oauth-page.js": {
 			"before": "82ff736f89ccd7a5a780e97eba656aa73ee2a435eb231938b340ffd9167086c1",
 			"after": "6d758fcb9fde90c98d1adf325f6421b51341becf7880057b09374c94210b387c"
+		},
+		"dist/utils/error-body.js": {
+			"before": "801ecb214fdd46b059454c515f09624c3c968eb669722dcec846b79017bd04f2",
+			"after": "410609f18fe551b2a4e94566ea6ff3472828703a025a272978c629b0f1c1736f"
+		},
+		"dist/utils/error-body.d.ts": {
+			"before": "574370734ade69dcd0eb29b698e462d158ec99d26a80235909d4d76c81e8425e",
+			"after": "03a95b2821bbea211012ae829882b6b8f1ad12ede22cd3640936d6fc10e555a7"
+		},
+		"dist/utils/retry.js": {
+			"before": "57563ceb37f1ab529be296b5567d1f76fbf0011f002be14ca3f35e38fa6c247f",
+			"after": "cfe37809005b21badbf2ff2c7b257c266560d0eb82b4ee92b2deb3af6b45be71"
 		}
 	}
 }
