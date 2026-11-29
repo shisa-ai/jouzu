@@ -52,6 +52,8 @@
 		"packages/cli/test/flow-assembly-holds.test.mjs :: a composed wake is recorded as notification-only": "child-process",
 		"packages/cli/test/flow-home-move-rpc.test.mjs :: a session continues with its Flow state after the Jouzu home moves": "child-process",
 		"packages/cli/test/flow-stop-rpc.test.mjs :: Stop is final at every point of a prompt and never leaves Flow work behind": "child-process",
+		"packages/cli/test/flow-stop-rpc.test.mjs :: a Stop stays the user's when compaction aborts the run again before it settles": "child-process",
+		"packages/cli/test/flow-stop-rpc.test.mjs :: a message sent after a stopped run ended but before it settled is not reported held": "child-process",
 		"packages/cli/test/flow-stop-rpc.test.mjs :: a message sent together with a Stop runs after it, without a hold and with the stopped message kept": "child-process",
 		"packages/cli/test/print-settle.test.mjs :: print drains an installed background wait through the final model reply": "integration",
 		"packages/cli/test/flow-assembly-pair.test.mjs :: a live wait blocks lane continuations and delivers its decision once": "integration",
