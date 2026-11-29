@@ -11,6 +11,7 @@
 ### Changed
 
 - Retry transient provider failures for up to 50 attempts with jittered backoff: 1s, 2s, 4s, 15s, 30s, 60s, 2m, 4m, then 8m. Compaction, branch summaries, and bug-report summaries keep a 3-retry, 60-second budget. See [Configuration](docs/configuration.md#provider-retries).
+- Show recognized Shisa inference errors as the server's message and one error code instead of a JSON object. Authentication, balance, plan-access, and exhausted free-allowance failures end the turn without another attempt; rate, traffic, capacity, and temporary verification failures stay in the retry budget. The error code decides, not billing or quota wording in the message. See [Shisa](docs/shisa.md#inference-errors).
 
 ### Fixed
 

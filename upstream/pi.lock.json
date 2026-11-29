@@ -31,7 +31,7 @@
 		},
 		{
 			"path": "upstream/pi-provider-receipts/patch.lock.json",
-			"sha256": "89bd9732f53bb74d752acb1d828f75e744878581b6215bfce5b3397cff44af2e"
+			"sha256": "beda0ba8e86d95dc7b446068939adb03a17955d591f3dd7b32217bf272e0f7c7"
 		},
 		{
 			"path": "upstream/pi-terminal-clipboard/patch.lock.json",

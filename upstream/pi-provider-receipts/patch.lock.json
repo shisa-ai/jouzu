@@ -13,11 +13,11 @@
 		},
 		"dist/api/openai-completions.js": {
 			"before": "345425e239d136010a8fa5fdc21060bebd2f04378c2f714973dde46083e3bb81",
-			"after": "09c22d052192ff0f69530580014ee906b62182ab23407a1c3921055d5f24da04"
+			"after": "34cc5a0a7eaf185559f834cef50db4bbd4e1071fdf33496df442a3a7231200a0"
 		},
 		"dist/api/openai-responses.js": {
 			"before": "14abe6fe44bc6b40268c44c6d7372ae46bb23662db95be8b28d3d0cb905636dd",
-			"after": "52c377464608b01d09effd72dd542639c97f0cbc59fee1bd5cf9378cc9dab33e"
+			"after": "e11f08b1495280100d067886babaf97823bf80beba7d6effe55ee01cfb17a152"
 		},
 		"dist/utils/oauth-page.js": {
 			"before": "82ff736f89ccd7a5a780e97eba656aa73ee2a435eb231938b340ffd9167086c1",
@@ -25,15 +25,15 @@
 		},
 		"dist/utils/error-body.js": {
 			"before": "801ecb214fdd46b059454c515f09624c3c968eb669722dcec846b79017bd04f2",
-			"after": "410609f18fe551b2a4e94566ea6ff3472828703a025a272978c629b0f1c1736f"
+			"after": "01b946b0f3f6ccaeac2794bbbc47e9b98efd50f5e2efc300d85c7e14afc45611"
 		},
 		"dist/utils/error-body.d.ts": {
 			"before": "574370734ade69dcd0eb29b698e462d158ec99d26a80235909d4d76c81e8425e",
-			"after": "03a95b2821bbea211012ae829882b6b8f1ad12ede22cd3640936d6fc10e555a7"
+			"after": "70c96402423c24d486c6a1bfd4d2bde58619f09d2a3e5a21b50851e09cc94573"
 		},
 		"dist/utils/retry.js": {
 			"before": "57563ceb37f1ab529be296b5567d1f76fbf0011f002be14ca3f35e38fa6c247f",
-			"after": "cfe37809005b21badbf2ff2c7b257c266560d0eb82b4ee92b2deb3af6b45be71"
+			"after": "83473f5a9f6f25d24c598c3f3e7110d530f15c646e122e99d98a8253269a5d69"
 		}
 	}
 }

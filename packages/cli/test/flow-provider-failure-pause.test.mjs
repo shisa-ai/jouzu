@@ -98,6 +98,15 @@ for (const [code, attempts] of [
 		await f.session.prompt("Do the work");
 		await f.session.waitForIdle();
 		assert.equal(f.bodies.length, attempts);
+		const failures = f.session.sessionManager
+			.getEntries()
+			.filter((entry) => entry.type === "message" && entry.message.stopReason === "error");
+		assert.deepEqual(
+			failures.map((entry) => entry.message.diagnostics.map(({ type, details }) => ({ type, details }))),
+			Array.from({ length: attempts }, () => [
+				{ type: "structured_provider_error", details: { status: 429, errorCode: code } },
+			]),
+		);
 		assert.ok(isProviderPause(f.ingress.automatedPause() ?? ""));
 		assert.ok(f.ingress.automatedPause().includes(`429: Service action needed. Try later. (${code})`));
 		assert.doesNotMatch(f.ingress.automatedPause(), /\u202e|"type":/);

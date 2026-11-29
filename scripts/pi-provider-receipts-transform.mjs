@@ -36,8 +36,13 @@ export function isBuiltinApiProvider(api) {
 		);
 	} else if (path === "dist/api/openai-completions.js") {
 		change(
+			'import { formatProviderError, normalizeProviderError } from "../utils/error-body.js";',
+			'import { appendStructuredErrorDiagnostic, formatProviderError, normalizeProviderError } from "../utils/error-body.js";',
+		);
+		change(
 			"            output.errorMessage = formatProviderError(normalizeProviderError(error));",
 			`            const normalizedError = normalizeProviderError(error);
+            appendStructuredErrorDiagnostic(output, normalizedError);
             output.errorMessage = formatProviderError(normalizedError);`,
 		);
 		change(
@@ -72,8 +77,14 @@ export function isBuiltinApiProvider(api) {
 		);
 	} else if (path === "dist/api/openai-responses.js") {
 		change(
+			'import { formatProviderError, normalizeProviderError } from "../utils/error-body.js";',
+			'import { appendStructuredErrorDiagnostic, formatProviderError, normalizeProviderError } from "../utils/error-body.js";',
+		);
+		change(
 			"            const errorMessage = formatProviderError(normalizeProviderError(error),",
-			"            const normalizedError = normalizeProviderError(error);\n            const errorMessage = formatProviderError(normalizedError,",
+			`            const normalizedError = normalizeProviderError(error);
+            appendStructuredErrorDiagnostic(output, normalizedError);
+            const errorMessage = formatProviderError(normalizedError,`,
 		);
 		for (const code of [
 			"subscription_sharing_usage_limit_exceeded",
@@ -85,6 +96,10 @@ export function isBuiltinApiProvider(api) {
 			);
 		}
 	} else if (path === "dist/utils/error-body.js") {
+		change(
+			'import { ownedSlice } from "./text.js";',
+			'import { appendAssistantMessageDiagnostic } from "./diagnostics.js";\nimport { ownedSlice } from "./text.js";',
+		);
 		change(
 			"    const body = extractBody(sdkError);",
 			`    const structuredError = extractStructuredError(sdkError, status);
@@ -112,16 +127,31 @@ export function isBuiltinApiProvider(api) {
 		text += String.raw`
 // Match the HTTP payload contract, not a provider name. Other shapes retain
 // the original SDK fallback, including status-less streaming errors.
-const STRUCTURED_ERROR_STATUS = new Map([
-    ["invalid_api_key", 401],
-    ["insufficient_balance", 402],
-    ["model_not_in_plan", 403],
-    ["free_allowance_exhausted", 429],
-    ["rate_limit_exceeded", 429],
-    ["request_ingress_limited", 429],
-    ["backend_at_capacity", 429],
-    ["auth_verification_busy", 503],
+const STRUCTURED_ERRORS = new Map([
+    ["invalid_api_key", { status: 401, retryable: false }],
+    ["insufficient_balance", { status: 402, retryable: false }],
+    ["model_not_in_plan", { status: 403, retryable: false }],
+    ["free_allowance_exhausted", { status: 429, retryable: false }],
+    ["rate_limit_exceeded", { status: 429, retryable: true }],
+    ["request_ingress_limited", { status: 429, retryable: true }],
+    ["backend_at_capacity", { status: 429, retryable: true }],
+    ["auth_verification_busy", { status: 503, retryable: true }],
 ]);
+const STRUCTURED_ERROR_DIAGNOSTIC = "structured_provider_error";
+// Record the admitted code beside errorMessage, so retry decisions do not read display text.
+export function appendStructuredErrorDiagnostic(output, norm) {
+    if (!norm.structuredError) return;
+    appendAssistantMessageDiagnostic(output, {
+        type: STRUCTURED_ERROR_DIAGNOSTIC,
+        timestamp: Date.now(),
+        details: { status: norm.status, errorCode: norm.structuredError.code },
+    });
+}
+// Session data: diagnostics details are untyped JSON. Undefined means no admitted code was recorded.
+export function structuredErrorRetryable(message) {
+    const diagnostic = message.diagnostics?.find((entry) => entry.type === STRUCTURED_ERROR_DIAGNOSTIC);
+    return STRUCTURED_ERRORS.get(diagnostic?.details?.errorCode)?.retryable;
+}
 function parseStructuredBody(body) {
     if (typeof body === "string") {
         if (body.length > 16384 || new TextEncoder().encode(body).length > 16384) return undefined;
@@ -137,7 +167,7 @@ function extractStructuredError(error, status) {
     if (!isPlainNonEmptyObject(candidate)) return undefined;
     const { code, type, message } = candidate;
     if (typeof code !== "string" || !/^[a-z][a-z0-9_]{0,63}$/.test(code) ||
-        !STRUCTURED_ERROR_STATUS.has(code) || STRUCTURED_ERROR_STATUS.get(code) !== status ||
+        STRUCTURED_ERRORS.get(code)?.status !== status ||
         type !== code || typeof message !== "string" || !sanitizeStructuredMessage(message)) return undefined;
     return { code, message };
 }
@@ -161,19 +191,28 @@ function clipStructuredText(text, budget) {
     /** Admitted HTTP code and message, rendered safely by formatProviderError. */
     structuredError?: { code: string; message: string };`,
 		);
+		change(
+			"export declare function formatProviderError(",
+			`/** Record an admitted HTTP error code on the failed message. */
+export declare function appendStructuredErrorDiagnostic(
+    output: { diagnostics?: AssistantMessageDiagnostic[] },
+    norm: NormalizedProviderError,
+): void;
+/** The recorded code's retry decision, or undefined when no admitted code was recorded. */
+export declare function structuredErrorRetryable(message: { diagnostics?: AssistantMessageDiagnostic[] }): boolean | undefined;
+export declare function formatProviderError(`,
+		);
+		text = `import type { AssistantMessageDiagnostic } from "./diagnostics.ts";\n${text}`;
 	} else if (path === "dist/utils/retry.js") {
 		change(
 			"    const errorMessage = message.errorMessage;",
-			String.raw`    const errorMessage = message.errorMessage;
-    if (/ \((?:free_allowance_exhausted|insufficient_balance|model_not_in_plan|invalid_api_key)\)$/.test(errorMessage))
-        return false;`,
+			`    // A recorded code decides; text patterns apply only without one.
+    const structured = structuredErrorRetryable(message);
+    if (structured !== undefined)
+        return structured;
+    const errorMessage = message.errorMessage;`,
 		);
-		change(
-			"    return RETRYABLE_PROVIDER_ERROR_PATTERN.test(errorMessage);",
-			String.raw`    if (/ \((?:rate_limit_exceeded|request_ingress_limited|backend_at_capacity|auth_verification_busy)\)$/.test(errorMessage))
-        return true;
-    return RETRYABLE_PROVIDER_ERROR_PATTERN.test(errorMessage);`,
-		);
+		text = `import { structuredErrorRetryable } from "./error-body.js";\n${text}`;
 	} else if (path === "dist/utils/oauth-page.js") {
 		text = transformOAuthBranding(text);
 	} else throw new Error(`Unknown provider receipt path: ${path}`);

@@ -50,7 +50,7 @@ Run `/logout shisa`, select Shisa in `/logout`, or press `D` on the Settings row
 
 For recognized HTTP errors on the Shisa catalog's OpenAI-compatible inference route, Jouzu shows the server's message followed by its code, such as `(free_allowance_exhausted)`. Matching uses the response's code, type and HTTP status, not the provider name; another provider returning the same structure receives the same treatment.
 
-Authentication, balance, plan-access and free-allowance failures stop the agent from starting another attempt after a failed response. Follow the message's account action or wait for allowance replenishment as appropriate. Rate, incoming-request traffic, capacity and temporary authentication-verification failures remain eligible for the configured retry budget, unless the message matches an existing billing or quota restriction.
+Authentication, balance, plan-access and free-allowance failures stop the agent from starting another attempt after a failed response. Follow the message's account action or wait for allowance replenishment as appropriate. Rate, incoming-request traffic, capacity and temporary authentication-verification failures remain eligible for the configured retry budget. The code decides; billing or quota wording in the message does not change it. Context-overflow detection still runs first.
 
 Retries inside the network request are controlled separately and remain unchanged: a funding HTTP 429 can still be retried there before the agent receives the failure. The conditional `/bug` hint may appear for account errors; it is not a diagnosis that Jouzu caused the failure.
 

@@ -23,7 +23,9 @@ const inner = (code, message = "Try the account action at https://platform.shisa
 
 for (const tree of ["../node_modules/", "../packages/cli/node_modules/"]) {
 	const base = new URL(`${tree}@earendil-works/pi-ai/dist/utils/`, import.meta.url);
-	const { normalizeProviderError, formatProviderError } = await import(new URL("error-body.js", base));
+	const { normalizeProviderError, formatProviderError, appendStructuredErrorDiagnostic } = await import(
+		new URL("error-body.js", base)
+	);
 	const { isRetryableAssistantError, retryAssistantCall } = await import(new URL("retry.js", base));
 	const { retryProviderRequest } = await import(new URL("provider-retry.js", base));
 	const { isContextOverflow } = await import(new URL("overflow.js", base));
@@ -32,6 +34,12 @@ for (const tree of ["../node_modules/", "../packages/cli/node_modules/"]) {
 	const sdk = (status, error, headers = new Headers()) => APIError.generate(status, { error }, undefined, headers);
 	const display = (error, prefix) => formatProviderError(normalizeProviderError(error), prefix);
 	const retry = (errorMessage, stopReason = "error") => isRetryableAssistantError({ stopReason, errorMessage });
+	const failed = (error, prefix) => {
+		const norm = normalizeProviderError(error);
+		const message = { stopReason: "error", errorMessage: formatProviderError(norm, prefix) };
+		appendStructuredErrorDiagnostic(message, norm);
+		return message;
+	};
 
 	test(`${tree} SDK entry points resolve the patched unbundled modules`, async () => {
 		const agentBase = new URL(`${tree}@earendil-works/pi-coding-agent/`, import.meta.url);
@@ -52,17 +60,24 @@ for (const tree of ["../node_modules/", "../packages/cli/node_modules/"]) {
 		for (const [status, code, transient] of cases) {
 			const value = inner(code);
 			for (const prefix of [undefined, "Gateway API error"]) {
-				const text = display(sdk(status, value), prefix);
-				assert.equal(text, `${prefix === undefined ? status : `${prefix} (${status})`}: ${value.message} (${code})`);
-				assert.equal(retry(text), transient);
-				assert.equal(retry(text, "aborted"), false);
-				assert.equal(retry(text, "stop"), false);
+				const message = failed(sdk(status, value), prefix);
+				assert.equal(
+					message.errorMessage,
+					`${prefix === undefined ? status : `${prefix} (${status})`}: ${value.message} (${code})`,
+				);
+				assert.deepEqual(
+					message.diagnostics.map(({ type, details }) => ({ type, details })),
+					[{ type: "structured_provider_error", details: { status, errorCode: code } }],
+				);
+				assert.equal(isRetryableAssistantError(message), transient);
+				assert.equal(isRetryableAssistantError({ ...message, stopReason: "aborted" }), false);
+				assert.equal(isRetryableAssistantError({ ...message, stopReason: "stop" }), false);
 			}
 			let attempts = 0;
 			await retryAssistantCall(
 				async () => {
 					attempts++;
-					return { stopReason: "error", errorMessage: display(sdk(status, value)) };
+					return failed(sdk(status, value));
 				},
 				{ enabled: true, maxRetries: 1, baseDelayMs: 0 },
 			);
@@ -95,6 +110,7 @@ for (const tree of ["../node_modules/", "../packages/cli/node_modules/"]) {
 			const fallback = norm.messageCarriesBody ? norm.message : `429: ${norm.body}`;
 			assert.equal(formatProviderError(norm), fallback);
 			assert.equal(norm.structuredError, undefined);
+			assert.equal(failed(sdk(429, rejected)).diagnostics, undefined);
 			assert.equal(retry(formatProviderError(norm)), true);
 		}
 		for (const status of [undefined, 400, 503]) {
@@ -133,14 +149,35 @@ for (const tree of ["../node_modules/", "../packages/cli/node_modules/"]) {
 		}
 	});
 
-	test(`${tree} canonical retry suffixes preserve exclusion precedence`, () => {
-		assert.equal(retry("429 overloaded (free_allowance_exhausted)"), false);
-		assert.equal(retry("no load words (backend_at_capacity)"), true);
-		assert.equal(retry("https://example.invalid/billing (backend_at_capacity)"), false);
-		assert.equal(retry("free allowance is low, retry after 429"), true);
-		assert.equal(retry("no load words (backend_at_capacity) trailing"), false);
+	test(`${tree} the recorded code decides retries and message text does not`, () => {
+		// Server wording cannot override the code in either direction.
+		const wording = "overloaded, see https://example.invalid/billing: quota exceeded, try your request again";
+		for (const [status, code, transient] of cases)
+			assert.equal(isRetryableAssistantError(failed(sdk(status, inner(code, wording)))), transient, code);
+		// Text that ends in a code is ordinary text; "rate_limit" matches the rate-limit wording itself.
+		for (const [, code, transient] of cases) {
+			assert.equal(retry(`no load words (${code})`), code === "rate_limit_exceeded", code);
+			assert.equal(retry(`429 overloaded (${code})`), true, code);
+			const other = { type: "other", timestamp: 1, details: { errorCode: code } };
+			for (const diagnostics of [[], [other], [{ type: "structured_provider_error", timestamp: 1 }]])
+				assert.equal(isRetryableAssistantError({ stopReason: "error", errorMessage: "429", diagnostics }), true);
+			const recorded = { ...other, type: "structured_provider_error" };
+			assert.equal(
+				isRetryableAssistantError({ stopReason: "error", errorMessage: "x", diagnostics: [other, recorded] }),
+				transient,
+			);
+		}
+		for (const errorCode of [undefined, 429, "constructor", "unknown"])
+			assert.equal(
+				isRetryableAssistantError({
+					stopReason: "error",
+					errorMessage: "429",
+					diagnostics: [{ type: "structured_provider_error", timestamp: 1, details: { errorCode } }],
+				}),
+				true,
+			);
 		for (const code of [1308, "1308", "GoUsageLimitError", "FreeUsageLimitError", "insufficient_quota"]) {
-			assert.equal(retry(display(sdk(429, { code, type: code, message: `429 ${code}` }))), false);
+			assert.equal(isRetryableAssistantError(failed(sdk(429, { code, type: code, message: `429 ${code}` }))), false);
 		}
 	});
 
@@ -352,11 +389,16 @@ for (const tree of ["../node_modules/", "../packages/cli/node_modules/"]) {
 				assert.equal(result.stopReason, "error");
 				if (api === "anthropic-messages") {
 					assert.match(result.errorMessage, /"type":/);
-					assert.equal(retry(result.errorMessage), true);
+					assert.equal(result.diagnostics, undefined);
+					assert.equal(isRetryableAssistantError(result), true);
 				} else {
 					assert.ok(result.errorMessage.endsWith(`${value.message} (${value.code})`), result.errorMessage);
 					assert.doesNotMatch(result.errorMessage, /"type":/);
-					assert.equal(retry(result.errorMessage), false);
+					assert.deepEqual(
+						result.diagnostics.map(({ type, details }) => ({ type, details })),
+						[{ type: "structured_provider_error", details: { status: 429, errorCode: value.code } }],
+					);
+					assert.equal(isRetryableAssistantError(result), false);
 				}
 			});
 		}
@@ -451,10 +493,7 @@ for (const tree of ["../node_modules/", "../packages/cli/node_modules/"]) {
 					hints++;
 				},
 			};
-			InteractiveMode.prototype.maybeSuggestBugReport.call(host, {
-				stopReason: "error",
-				errorMessage: display(sdk(status, inner(code))),
-			});
+			InteractiveMode.prototype.maybeSuggestBugReport.call(host, failed(sdk(status, inner(code))));
 			assert.equal(hints, transient ? 0 : 1);
 		}
 	});
@@ -473,7 +512,7 @@ for (const tree of ["../node_modules/", "../packages/cli/node_modules/"]) {
 					assert.equal(options.sessionId, "fixture-session");
 					assert.equal(options.cacheRetention, "none");
 					calls++;
-					return { result: async () => ({ stopReason: "error", errorMessage: display(sdk(status, inner(code))) }) };
+					return { result: async () => failed(sdk(status, inner(code))) };
 				},
 				{ enabled: true, maxRetries: 2, baseDelayMs: 0 },
 			);
