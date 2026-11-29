@@ -68,9 +68,9 @@ Jouzu does not distribute or install the following packages by default. The firs
 | `@the-forge-flow/camoufox-pi` | 0.2.1 | MIT |
 | `camoufox-js` | 0.13.0 | MPL-2.0 |
 | `ua-parser-js` | 2.0.10 | AGPL-3.0-or-later |
-| `impit` | 0.14.6 | Apache-2.0 |
+| `impit` | 0.14.9 | Apache-2.0 |
 | `playwright-core` | 1.62.1 | Apache-2.0 |
-| `better-sqlite3` | 13.0.3 | MIT |
+| `better-sqlite3` | 13.2.0 | MIT |
 | `@sinclair/typebox` | 0.34.52 | MIT |
 
 Camoufox downloads its browser binary on the first browser launch if the binary is absent. If `better-sqlite3` cannot load because of the host C or C++ library version, Jouzu launches Camoufox with WebGL disabled. `JOUZU_CAMOUFOX_LIBRARY_PATH` adds a compatible library directory only to the browser child.
