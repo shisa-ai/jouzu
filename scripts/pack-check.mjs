@@ -18,7 +18,7 @@ import { assertVoiceBundlePresent } from "./voice-package-boundary.mjs";
 
 export function assertExternalWebTransport(files, packageJson, record) {
 	if (
-		record?.version !== "3.2.0" ||
+		record?.version !== "3.3.0" ||
 		record.bundled !== false ||
 		packageJson.dependencies?.["wreq-js"] !== record.version ||
 		packageJson.bundleDependencies?.includes("wreq-js")

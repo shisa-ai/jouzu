@@ -12,11 +12,11 @@ Jouzu distributes the following release-owned Pi extensions and their default ru
 | `pi-multiloop` | `4b79f551c901f85c73141025c42e1df0b818009b` (after v0.4.1) | MIT; `LICENSE` |
 | `@sting8k/pi-vcc` | 0.12.1 | The upstream `README.md` declares MIT under its License heading; the package has no separate license file |
 | `pi-skill-dollar` | `d4225d96a9121a7d14735758464f18416b603d50` (v0.2.1) | MIT; `LICENSE` |
-| `@napi-rs/canvas` | 1.0.13 | MIT; `LICENSE`; installed by npm with the target platform's native binding |
+| `@napi-rs/canvas` | 1.2.1 | MIT; `LICENSE`; installed by npm with the target platform's native binding |
 | `partial-json` | 0.1.7 | MIT; `LICENSE` |
 | `esbuild` | 0.28.2 | MIT; `LICENSE.md` |
 | `typebox` | 1.3.27 | MIT; `license` |
-| `wreq-js` | 3.2.0 | MIT; `LICENSE` |
+| `wreq-js` | 3.3.0 | MIT; `LICENSE` |
 
 The bundled `pi-webaio` entrypoint supplies Jouzu's static `web_fetch` and `batch_web_fetch` tools without starting a browser. The package bundle also contains transitive dependencies. Their package metadata and included license or notice files remain with their source files under `node_modules`.
 
@@ -24,7 +24,7 @@ The bundled `pi-webaio` entrypoint supplies Jouzu's static `web_fetch` and `batc
 
 | Package | Version | License evidence |
 | --- | --- | --- |
-| `@agentclientprotocol/sdk` | 2.0.2 | Apache-2.0; `LICENSE` |
+| `@agentclientprotocol/sdk` | 2.12.0 | Apache-2.0; `LICENSE` |
 | `zod` | 4.6.7 | MIT; `LICENSE` |
 
 The inbound ACP adapter uses the SDK's stable v1 interface and Zod schema validation. Both packages are bundled with the CLI.
@@ -55,7 +55,7 @@ data retain Unicode 17.0.0 provenance; generated character classes use Unicode
 | Package | Version | License evidence |
 | --- | --- | --- |
 | `@picovoice/pvrecorder-node` | 1.2.9 | Apache-2.0 in `package.json`; source headers credit Copyright 2021–2023 Picovoice Inc. The npm package omits a separate license file; Jouzu's bundled `LICENSE` contains the Apache-2.0 terms. |
-| `ws` | 8.22.0 | MIT; `LICENSE` |
+| `ws` | 8.23.1 | MIT; `LICENSE` |
 
 PvRecorder's native binaries and JavaScript binding are distributed unchanged. They load only in the microphone helper process when voice capture or device enumeration is requested.
 

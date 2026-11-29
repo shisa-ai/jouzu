@@ -36,7 +36,7 @@
 			"tools": ["web_fetch", "batch_web_fetch"],
 			"dependencyRemovals": ["playwright", "wreq-js", "@modelcontextprotocol/sdk"],
 			"dependencyOverrides": {
-				"wreq-js": "3.2.0"
+				"wreq-js": "3.3.0"
 			}
 		},
 		{
@@ -130,22 +130,22 @@
 		},
 		{
 			"name": "wreq-js",
-			"version": "3.2.0",
-			"source": "https://registry.npmjs.org/wreq-js/-/wreq-js-3.2.0.tgz",
+			"version": "3.3.0",
+			"source": "https://registry.npmjs.org/wreq-js/-/wreq-js-3.3.0.tgz",
 			"repository": "https://github.com/sqdshguy/wreq-js",
 			"license": "MIT",
 			"licenseEvidence": "LICENSE",
-			"integrity": "sha512-dawhEbhvd5hxivKZSvv/mAQGO3mwZYESyctOvIIZ/H3DvQJzUM2UoFQsij0fg7hIClQ/GEQgg+2259UcFwhpMQ==",
+			"integrity": "sha512-mC8QPmEXPrW0ARQvT2WJgwrv9ISdOiAT/9KfoWcbFvvKaLWlI7NgrAmkAt3swPwCgVlCjD/O8XmQE+M56nM9jg==",
 			"bundled": false
 		},
 		{
 			"name": "@napi-rs/canvas",
-			"version": "1.0.13",
-			"source": "https://registry.npmjs.org/@napi-rs/canvas/-/canvas-1.0.13.tgz",
+			"version": "1.2.1",
+			"source": "https://registry.npmjs.org/@napi-rs/canvas/-/canvas-1.2.1.tgz",
 			"repository": "https://github.com/Brooooooklyn/canvas",
 			"license": "MIT",
 			"licenseEvidence": "LICENSE",
-			"integrity": "sha512-b87ugZpQ5ViwqVBkjervxpwa0GmJPsKHLBNoZN6GpjWeHzTbDUGryriq+2DYW2XbB+xCqSIINQysC0/I87nPbw==",
+			"integrity": "sha512-dTFJYKi4eE9Yr9FlLi7hN/Q+15VVmpnA1HrKkTzGQuWiVw5MWBL2reLXAaXUMENmzKxtlqYCtCp1NIeQqx+uEA==",
 			"bundled": false
 		}
 	],
