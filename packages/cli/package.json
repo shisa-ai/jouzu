@@ -66,7 +66,7 @@
 		"@lhl/pi-tasks": "git+https://github.com/lhl/pi-tasks.git#ec7eb8625a98b15926fba7377f22614c12b524d7",
 		"@napi-rs/canvas": "1.0.13",
 		"@picovoice/pvrecorder-node": "1.2.9",
-		"@sting8k/pi-vcc": "0.10.2",
+		"@sting8k/pi-vcc": "0.12.1",
 		"@vanillagreen/pi-background-tasks": "git+https://github.com/shisa-ai/kendex.git#1ab9fef053de921ea9d1741bf547cfed47808147",
 		"esbuild": "0.28.2",
 		"get-east-asian-width": "1.7.0",

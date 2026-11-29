@@ -6,59 +6,57 @@ const replaceOnce = (source, before, after) => {
 export const transforms = {
 	"src/hooks/before-compact.ts": (source) =>
 		replaceOnce(
-			replaceOnce(
-				`import { branchRequestIndices, goalMetadata } from "../core/jouzu-goals";\n${source}`,
-				"message: converted[0],",
-				"message: { ...converted[0], ...goalMetadata(agentMessages[i]) },",
-			),
+			`import { branchRequestIndices } from "../core/jouzu-goals";\n${source}`,
 			"      sourceIndices,\n      previousSummary: preparation.previousSummary,",
 			"      sourceIndices,\n      requestIndices: branchRequestIndices(branchEntries as any[], globalIndexById, firstKeptEntryId),\n      previousSummary: preparation.previousSummary,",
+		),
+	"src/core/summary-messages.ts": (source) =>
+		replaceOnce(
+			`import { goalMetadata } from "./jouzu-goals";\n${source}`,
+			"    return { ...converted, injected: true };\n  }\n  return converted;",
+			"    return { ...converted, injected: true, ...goalMetadata(message) };\n  }\n  return { ...converted, ...goalMetadata(message) };",
 		),
 	"src/types.ts": (source) =>
 		replaceOnce(
 			source,
-			'{ kind: "user"; text: string; sourceIndex?: number }',
-			'{ kind: "user"; text: string; sourceIndex?: number; goalEligible?: boolean; goalText?: string }',
+			'{ kind: "user"; text: string; sourceIndex?: number; injected?: boolean }',
+			'{ kind: "user"; text: string; sourceIndex?: number; injected?: boolean; goalEligible?: boolean; goalText?: string }',
 		),
 	"src/core/normalize.ts": (source) =>
 		replaceOnce(
 			source,
-			'if (text) blocks.push({ kind: "user", text, sourceIndex: msgIndex });',
-			'if (text) blocks.push({ kind: "user", text, sourceIndex: msgIndex, goalEligible: (msg as any).jouzuGoalEligible, goalText: (msg as any).jouzuGoalText });',
+			'if (text) blocks.push({ kind: "user", text, sourceIndex: msgIndex, ...(injected ? { injected } : {}) });',
+			'if (text) blocks.push({ kind: "user", text, sourceIndex: msgIndex, ...(injected ? { injected } : {}), goalEligible: (msg as any).jouzuGoalEligible, goalText: (msg as any).jouzuGoalText });',
 		),
-	"src/core/filter-noise.ts": (source) =>
-		replaceOnce(source, 'out.push({ kind: "user", text: cleaned });', "out.push({ ...b, text: cleaned });"),
-	"src/extract/goals.ts": (source) => {
-		source = `import { isGoalCandidate, isNotificationGoal } from "../core/jouzu-goals";\n${source}`;
-		source = replaceOnce(
+	"src/extract/user-messages.ts": (source) =>
+		replaceOnce(
 			source,
-			'if (b.kind !== "user") continue;',
-			'if (b.kind !== "user" || b.goalEligible === false || (b.goalEligible === undefined && isNotificationGoal(b.text))) continue;',
-		);
-		source = replaceOnce(
+			'    if (b.kind !== "user" || b.injected) continue;\n    const line = userLine(b.text);',
+			'    if (b.kind !== "user" || b.goalEligible === false || (b.injected && b.goalEligible !== true)) continue;\n    const line = userLine(b.goalText ?? b.text);',
+		),
+	"src/sections.ts": (source) =>
+		replaceOnce(source, "  filesAndChanges: string[];", "  filesAndChanges: string[];\n  sessionGoals?: string[];"),
+	"src/core/format.ts": (source) =>
+		replaceOnce(
 			source,
-			"const rawLines = nonEmptyLines(b.text);",
-			"const goalText = b.goalText ?? b.text;\n    const rawLines = nonEmptyLines(goalText);",
-		);
-		source = replaceOnce(
-			source,
-			`    const leading = b.text.slice(0, LEADING_CHARS);
-    if (SCOPE_CHANGE_RE.test(leading)) {
-      latestScopeChange = lines.slice(0, 3).map((l) => clip(l, MAX_GOAL_CHARS));
-    } else if (TASK_RE.test(leading) && lines[0].length > 15) {
-      latestScopeChange = lines.slice(0, 2).map((l) => clip(l, MAX_GOAL_CHARS));
-    }`,
-			`    if (isGoalCandidate(goalText)) {
-      latestScopeChange = lines.slice(0, 3).map((l) => clip(l, MAX_GOAL_CHARS));
-    }`,
-		);
-		return replaceOnce(source, "return goals.slice(0, 8);", "return goals.slice(0, 12);");
-	},
+			'  const headerParts = [\n    section("Files And Changes",',
+			'  const headerParts = [\n    section("Session Goal", data.sessionGoals ?? []),\n    section("Files And Changes",',
+		),
 	"src/core/summarize.ts": (source) => {
 		source = replaceOnce(
-			`import { mergeSessionGoals, retainRequestRefs, stripRequestRefs } from "./jouzu-goals";\n${source}`,
-			"  // Outstanding Context is volatile -- always use fresh only",
-			'  if (header === "Session Goal") return mergeSessionGoals(prev, fresh);\n  // Outstanding Context is volatile -- always use fresh only',
+			`import { extractGoals, mergeSessionGoals, retainRequestRefs, stripRequestRefs } from "./jouzu-goals";\n${source}`,
+			'const HEADER_NAMES = ["Files And Changes", "Commits", "Tracked Commands", "User Messages"];',
+			'const HEADER_NAMES = ["Session Goal", "Files And Changes", "Commits", "Tracked Commands", "User Messages"];',
+		);
+		source = replaceOnce(
+			source,
+			"const mergeHeaderSection = (header: string, prev: string, fresh: string): string => {",
+			'const mergeHeaderSection = (header: string, prev: string, fresh: string): string => {\n  if (header === "Session Goal") return mergeSessionGoals(prev, fresh);',
+		);
+		source = replaceOnce(
+			source,
+			"const fresh = formatSummary(data,",
+			"const fresh = formatSummary({ ...data, sessionGoals: extractGoals(blocks) },",
 		);
 		source = replaceOnce(
 			source,
@@ -76,15 +74,10 @@ export const transforms = {
 			"stripRecallNote(stripRequestRefs(input.previousSummary))",
 		);
 		source = replaceOnce(source, '  if (!merged) return "";', "  if (!merged) return requestRefs;");
-		source = replaceOnce(
+		return replaceOnce(
 			source,
 			"return wrapLongLines(merged + SEPARATOR + RECALL_NOTE);",
 			'return (requestRefs ? requestRefs + SEPARATOR : "") + wrapLongLines(merged + SEPARATOR + RECALL_NOTE);',
-		);
-		return replaceOnce(
-			source,
-			'  if (idx < 0) return "";',
-			`  if (idx < 0) return HEADER_NAMES.some((header) => text.startsWith(\`[\${header}]\`)) ? "" : text.trim();`,
 		);
 	},
 	// A provider that requires every declared property leaves the model no way to omit range, which
@@ -151,14 +144,14 @@ export const transforms = {
 				'request.ignored.join() === "page" ? IGNORED_REASON.recent : IGNORED_REASON[request.action.kind]}',
 			],
 			[
-				`  ignoredNote(request) + runAction(request, view, hints);
+				`  capOutput(ignoredNote(request) + runAction(request, view, hints));
 `,
 				`{
   const action = [request.action, ...(request.fallbacks ?? [])].find((candidate) => namesEntries(candidate, view));
-  if (!action || action === request.action) return ignoredNote(request) + runAction(request, view, hints);
-  return ignoredNote({ ...request, ignored: undefined }) +
+  if (!action || action === request.action) return capOutput(ignoredNote(request) + runAction(request, view, hints));
+  return capOutput(
     \`\${actionEntries(request.action)} is not in session history; \${action.kind === "search" ? "searched for the query" : "read the range"} instead.\\n\\n\` +
-    runAction({ ...request, action }, view, hints);
+    runAction({ ...request, action }, view, hints));
 };
 
 const actionEntries = (action: RecallRequest["action"]): string =>

@@ -1,12 +1,23 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { transform } from "esbuild";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
 
-const source = await readFile(new URL("../upstream/vcc-goals/runtime.ts", import.meta.url), "utf8");
-const { code } = await transform(source, { loader: "ts", format: "esm" });
+const contents = await readFile(new URL("../upstream/vcc-goals/runtime.ts", import.meta.url), "utf8");
+const { outputFiles } = await build({
+	stdin: {
+		contents,
+		loader: "ts",
+		resolveDir: fileURLToPath(new URL("../packages/cli/node_modules/@sting8k/pi-vcc/src/core/", import.meta.url)),
+	},
+	bundle: true,
+	platform: "node",
+	format: "esm",
+	write: false,
+});
 const { retainRequestRefs, stripRequestRefs, branchRequestIndices, goalMetadata } = await import(
-	`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`
+	`data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString("base64")}`
 );
 const user = (content) => ({ role: "user", content, ...goalMetadata({ role: "user", content }) });
 const legacy = (range) =>

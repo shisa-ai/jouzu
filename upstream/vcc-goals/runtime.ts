@@ -1,3 +1,7 @@
+import type { NormalizedBlock } from "../types";
+import { clip, nonEmptyLines } from "./content";
+import { collapseSkillText } from "./skill-collapse";
+
 // Preserve stable recall references independently of the lossy goal index.
 const REQUEST_REFS_RE = /^\[User request recall\]\s+Before continuing work, [^\n]*?vcc_recall expand:\[(\d+(?:,\d+)*)\]/;
 // Earlier versions recorded one range from the first to the last request.
@@ -118,6 +122,36 @@ export const isStatusReport = (text: string): boolean =>
  */
 export const isGoalCandidate = (text: string): boolean =>
   !isNotificationGoal(text) && !isStatusReport(text);
+
+// Keep the goal extraction rules from the previously patched pi-vcc.
+const NOISE_SHORT_RE = /^(ok|yes|no|sure|yeah|yep|go|hi|hey|thx|thanks|ok\b.*|y|n|k)\s*[.!?]*$/i;
+const NON_GOAL_RE =
+  /^\s*[\[│├└─╭╰]|```|^\s*(=[A-Z]+\(|function |const |let |var |import |export |class )|^(https?:|file:|\/[A-Za-z])|\\n|^\s*For each\b|\bin full\b[^\n]*\b(comments|issue|issues|PRs?|linked)\b/;
+const TEMPLATE_SIGNAL_RE =
+  /^\s*(For each\b|Do NOT implement\b|Analyze and propose\b|If Task\/context\b|Output:\s*$)/i;
+const MAX_GOAL_CHARS = 200;
+
+export const extractGoals = (blocks: NormalizedBlock[]): string[] => {
+  const goals: string[] = [];
+  let latestScopeChange: string[] | undefined;
+  for (const block of blocks) {
+    if (block.kind !== "user" || block.goalEligible === false ||
+        (block.goalEligible !== true && (block.injected || isNotificationGoal(block.text)))) continue;
+    const goalText = block.goalText ?? block.text;
+    const rawLines = nonEmptyLines(collapseSkillText(goalText));
+    const template = rawLines.findIndex((line) => TEMPLATE_SIGNAL_RE.test(line));
+    const lines = (template < 0 ? rawLines : rawLines.slice(0, template))
+      .filter((line) => line.length > 5 && line.length <= MAX_GOAL_CHARS &&
+        !NOISE_SHORT_RE.test(line) && !NON_GOAL_RE.test(line))
+      .map((line) => line.replace(/^\s*(?:[-*+]|\d+\.)\s+/, "").trim())
+      .filter((line) => line.length > 5);
+    if (!lines.length) continue;
+    if (!goals.length) goals.push(...lines.slice(0, 6));
+    else if (isGoalCandidate(goalText)) latestScopeChange = lines.slice(0, 3).map((line) => clip(line, MAX_GOAL_CHARS));
+  }
+  if (latestScopeChange?.length) goals.push("[Scope change]", ...latestScopeChange);
+  return goals;
+};
 
 export const mergeSessionGoals = (prev: string, fresh: string): string => {
   const parse = (section: string) => {

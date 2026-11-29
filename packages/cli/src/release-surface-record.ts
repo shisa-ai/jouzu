@@ -167,8 +167,8 @@ export const RELEASE_SURFACES: readonly ReleaseSurface[] = [
 	extensionSurface("pi-multiloop.commands", "pi-multiloop", "0.4.1", "upstream-owned"),
 	extensionSurface("pi-multiloop.tools", "pi-multiloop", "0.4.1", "out-of-scope"),
 	extensionSurface("pi-multiloop.status", "pi-multiloop", "0.4.1", "upstream-owned"),
-	extensionSurface("@sting8k/pi-vcc.commands", "@sting8k/pi-vcc", "0.7.2", "upstream-owned"),
-	extensionSurface("@sting8k/pi-vcc.tools", "@sting8k/pi-vcc", "0.7.2", "out-of-scope"),
+	extensionSurface("@sting8k/pi-vcc.commands", "@sting8k/pi-vcc", "0.12.1", "upstream-owned"),
+	extensionSurface("@sting8k/pi-vcc.tools", "@sting8k/pi-vcc", "0.12.1", "out-of-scope"),
 	extensionSurface("pi-skill-dollar.autocomplete", "pi-skill-dollar", "0.2.0", "upstream-owned"),
 	// Service-owned account screens.
 	serviceSurface("service.account.dashboard"),

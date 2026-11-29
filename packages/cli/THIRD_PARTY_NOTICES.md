@@ -10,7 +10,7 @@ Jouzu distributes the following release-owned Pi extensions and their default ru
 | `pi-code-previews` | 0.1.36 | MIT; `LICENSE` |
 | `@lhl/pi-tasks` | `ec7eb8625a98b15926fba7377f22614c12b524d7` | MIT; `LICENSE` |
 | `pi-multiloop` | `4b79f551c901f85c73141025c42e1df0b818009b` (after v0.4.1) | MIT; `LICENSE` |
-| `@sting8k/pi-vcc` | 0.10.2 | The upstream `README.md` declares MIT under its License heading; the package has no separate license file |
+| `@sting8k/pi-vcc` | 0.12.1 | The upstream `README.md` declares MIT under its License heading; the package has no separate license file |
 | `pi-skill-dollar` | `d4225d96a9121a7d14735758464f18416b603d50` (v0.2.1) | MIT; `LICENSE` |
 | `@napi-rs/canvas` | 1.0.13 | MIT; `LICENSE`; installed by npm with the target platform's native binding |
 | `partial-json` | 0.1.7 | MIT; `LICENSE` |

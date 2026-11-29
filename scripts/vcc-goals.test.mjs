@@ -15,7 +15,7 @@ async function load(t) {
 	const outfile = join(temp, "vcc.mjs");
 	await build({
 		stdin: {
-			contents: `export { compile, compileRanked } from ${JSON.stringify(join(packageRoot, "src/core/summarize.ts"))}; export { normalize } from ${JSON.stringify(join(packageRoot, "src/core/normalize.ts"))}; export { filterNoise } from ${JSON.stringify(join(packageRoot, "src/core/filter-noise.ts"))}; export { extractGoals } from ${JSON.stringify(join(packageRoot, "src/extract/goals.ts"))}; export { normalizeToolParams, parseToolRequest } from ${JSON.stringify(join(packageRoot, "src/core/recall-request.ts"))}; export { openRecallView, runRecall } from ${JSON.stringify(join(packageRoot, "src/core/recall-run.ts"))};`,
+			contents: `export { compile, compileRanked } from ${JSON.stringify(join(packageRoot, "src/core/summarize.ts"))}; export { normalize } from ${JSON.stringify(join(packageRoot, "src/core/normalize.ts"))}; export { filterNoise } from ${JSON.stringify(join(packageRoot, "src/core/filter-noise.ts"))}; export { extractGoals } from ${JSON.stringify(join(packageRoot, "src/core/jouzu-goals.ts"))}; export { normalizeToolParams, parseToolRequest } from ${JSON.stringify(join(packageRoot, "src/core/recall-request.ts"))}; export { openRecallView, runRecall } from ${JSON.stringify(join(packageRoot, "src/core/recall-run.ts"))};`,
 			resolveDir: packageRoot,
 		},
 		bundle: true,
@@ -100,6 +100,19 @@ test("notification content survives normalization but is excluded from goals and
 	assert.equal(blocks[0].goalEligible, false);
 	assert.match(blocks[0].text, /Implement the notification/);
 	assert.deepEqual(extractGoals(blocks), ["Fix the login timeout."]);
+});
+
+test("the user messages section excludes injected results but retains mixed-input user text", async (t) => {
+	const { compile } = await load(t);
+	const summary = compile({
+		messages: [
+			user("Keep the original user request."),
+			{ ...user("Never report this worker result as a request.", false), injected: true },
+			{ ...user("Injected frame with a worker result."), injected: true, jouzuGoalText: "Retain this correction." },
+		],
+	});
+	const userMessages = summary.match(/\[User Messages\]\n([\s\S]*?)(?=\n\n|$)/)?.[1];
+	assert.equal(userMessages, "- Keep the original user request.\n- Retain this correction.");
 });
 
 test("legacy completion blocks cannot become goals and ordinary user discussion remains eligible", async (t) => {
@@ -465,13 +478,13 @@ test("recall reads a placeholder range as the omission it stands for", async (t)
 });
 
 /** A session with a system entry at #0, as Pi writes it, and user requests at #1 and #3. */
-async function recallSession(t, { systemEntry = true } = {}) {
+async function recallSession(t, { systemEntry = true, firstRequest = "Fix the login timeout" } = {}) {
 	const api = await load(t);
 	const temp = await mkdtemp(join(tmpdir(), "jouzu-vcc-recall-"));
 	t.after(() => rm(temp, { recursive: true, force: true }));
 	const entries = [
 		...(systemEntry ? [{ role: "system", content: "Instructions" }] : []),
-		{ role: "user", content: "Fix the login timeout" },
+		{ role: "user", content: firstRequest },
 		{ role: "assistant", content: [{ type: "text", text: "Login fixed" }] },
 		{ role: "user", content: "Now fix logout" },
 		{ role: "assistant", content: [{ type: "text", text: "Logout fixed" }] },
@@ -533,6 +546,18 @@ test("a query runs whenever the entries named beside it do not exist", async (t)
 		recall({ ...filled, range: [0, 0], expand: [], query: "login" }),
 		/searched for the query|Ignored/,
 	);
+});
+
+test("recall caps expanded requests by UTF-8 bytes without splitting a character", async (t) => {
+	const recall = await recallSession(t, { firstRequest: "際".repeat(22_000) });
+	const response = recall({ expand: [1], query: "login" });
+	const clipped = response.match(
+		/^Warning: output clipped at (\d+) of \d+ bytes[^\n]*\n\n([\s\S]*)\n\.\.\.\[clipped at 50 KB\]$/,
+	);
+	assert.ok(clipped);
+	assert.equal(Buffer.byteLength(clipped[2], "utf8"), Number(clipped[1]));
+	assert.ok(Number(clipped[1]) <= 50 * 1024);
+	assert.doesNotMatch(response, /\uFFFD/);
 });
 
 test("entries that exist are returned even when another selector is filled in", async (t) => {

@@ -130,10 +130,25 @@ test("decides a re-inspection by comparing each recorded pin with the installed 
 		rechecks.some((row) => row.owner === "pi"),
 		false,
 	);
-	assert.ok(rechecks.some((row) => row.owner === "@sting8k/pi-vcc"));
 	assert.equal(
 		rechecks.some((row) => row.owner === "service"),
 		false,
+	);
+	const owner = "@sting8k/pi-vcc";
+	assert.equal(
+		rechecks.some((row) => row.owner === owner),
+		false,
+		"the installed pi-vcc has been inspected",
+	);
+	const currentVersion = "0.0.0-fixture";
+	assert.deepEqual(
+		releaseSurfacesNeedingRecheck({ ...versions, [owner]: currentVersion }).filter((row) => row.owner === owner),
+		RELEASE_SURFACES.filter((row) => row.owner === owner).map(({ surfaceId, version }) => ({
+			surfaceId,
+			owner,
+			recordedVersion: version,
+			currentVersion,
+		})),
 	);
 });
 
