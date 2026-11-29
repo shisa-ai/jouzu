@@ -72,8 +72,9 @@ Set `exposure` to `direct` to declare a server's tools immediately, or `hidden` 
 [pi-vcc](https://github.com/sting8k/pi-vcc), based on [VCC](https://github.com/lllyasviel/VCC), compacts the conversation without a model call when it nears or exceeds the context window.
 
 - Compaction shortens the active transcript. Running work continues.
-- Summaries retain a recall range for indexed user requests and later corrections. The assistant is instructed to read those requests before continuing, following pagination and expanding truncated entries. This reference survives repeated compaction even when goal bullets or transcript excerpts omit details. Requests without a recall index are not assigned one; a recall reference cannot guarantee that the assistant follows the instruction.
+- Summaries list the recall index of each user request and later correction, and tell the assistant to read them once, in order, before continuing. The list survives repeated compaction even when goal bullets or transcript excerpts omit details. It holds up to 40 requests: the first five and the latest 35. Requests without a recall index are not assigned one, and objectives set with `/goal` or `/multiloop` arrive in their own messages. A recall reference cannot guarantee that the assistant follows the instruction.
 - `vcc_recall` retrieves details from the current session, including entries removed from the active transcript. It cannot start compaction.
+- Some providers make the assistant fill in every tool argument. `vcc_recall` reads a `[0, 0]` range beside a query, entry list, or mode as no range, so each kind of call stays available.
 - `compact_context` lets the assistant request compaction explicitly. Compaction waits until the current run settles and queued messages have been handled. After successful compaction, the agent continues; a failure reports the problem without automatically continuing.
 
 ## Bundled and added packages

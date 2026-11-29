@@ -15,7 +15,7 @@ async function load(t) {
 	const outfile = join(temp, "vcc.mjs");
 	await build({
 		stdin: {
-			contents: `export { compile, compileRanked } from ${JSON.stringify(join(packageRoot, "src/core/summarize.ts"))}; export { normalize } from ${JSON.stringify(join(packageRoot, "src/core/normalize.ts"))}; export { filterNoise } from ${JSON.stringify(join(packageRoot, "src/core/filter-noise.ts"))}; export { extractGoals } from ${JSON.stringify(join(packageRoot, "src/extract/goals.ts"))};`,
+			contents: `export { compile, compileRanked } from ${JSON.stringify(join(packageRoot, "src/core/summarize.ts"))}; export { normalize } from ${JSON.stringify(join(packageRoot, "src/core/normalize.ts"))}; export { filterNoise } from ${JSON.stringify(join(packageRoot, "src/core/filter-noise.ts"))}; export { extractGoals } from ${JSON.stringify(join(packageRoot, "src/extract/goals.ts"))}; export { normalizeToolParams, parseToolRequest } from ${JSON.stringify(join(packageRoot, "src/core/recall-request.ts"))}; export { ignoredNote, openRecallView, runRecall } from ${JSON.stringify(join(packageRoot, "src/core/recall-run.ts"))};`,
 			resolveDir: packageRoot,
 		},
 		bundle: true,
@@ -40,7 +40,7 @@ test("long request recall boundary survives compiler merges and later scope corr
 			messages: [user("Automated output\n".repeat(180), false)],
 			sourceIndices: [50 + i],
 		});
-		assert.match(summary, /range:\[42,42\]/);
+		assert.match(summary, /expand:\[42\]/);
 		assert.equal(summary.split("[User request recall]").length, 2);
 	}
 	summary = compile({
@@ -48,7 +48,7 @@ test("long request recall boundary survives compiler merges and later scope corr
 		messages: [user("変更: 最後の条件だけを取り消し、他の要件は維持してください。")],
 		sourceIndices: [90],
 	});
-	assert.match(summary, /range:\[42,90\]/);
+	assert.match(summary, /expand:\[42,90\]/);
 	assert.match(summary, /Before continuing work/);
 	assert.doesNotMatch(summary, /\[\/User request recall\]\n\n---\n\n---/);
 });
@@ -62,15 +62,15 @@ test("ranked compaction retains image-only requests and references before noise 
 			jouzuGoalEligible: true,
 		};
 		let summary = compiler({ messages: [image], sourceIndices: [0] });
-		assert.match(summary, /range:\[0,0\]/);
+		assert.match(summary, /expand:\[0\]/);
 		summary = compiler({
 			previousSummary: summary,
 			messages: [user("Continue from where you left off. Keep the data."), user("notification", false)],
 			sourceIndices: [42, 99],
 		});
-		assert.match(summary, /range:\[0,42\]/);
+		assert.match(summary, /expand:\[0,42\]/);
 		const withoutIndices = compiler({ previousSummary: summary, messages: [user("No global index")] });
-		assert.match(withoutIndices, /range:\[0,42\]/);
+		assert.match(withoutIndices, /expand:\[0,42\]/);
 		assert.equal(withoutIndices.split("[User request recall]").length, 2);
 		assert.doesNotMatch(withoutIndices, /\[\/User request recall\]\n\n---\n\n---/);
 		assert.doesNotMatch(compiler({ messages: [user("No global index")] }), /\[User request recall\]/);
@@ -80,7 +80,7 @@ test("ranked compaction retains image-only requests and references before noise 
 test("a recall marker survives when noise filtering removes the whole request", async (t) => {
 	const { compileRanked } = await load(t);
 	const summary = compileRanked({ messages: [user("Continue from where you left off.")], sourceIndices: [12] });
-	assert.match(summary, /range:\[12,12\]/);
+	assert.match(summary, /expand:\[12\]/);
 	assert.equal(compileRanked({ previousSummary: summary, messages: [] }), summary);
 });
 
@@ -305,7 +305,7 @@ test("actual compaction hook separates custom results and mixed flow user frames
 	assert.doesNotMatch(goalSection(summary), /unrelated suggestion|delete the project/);
 	assert.match(summary, /unrelated suggestion/);
 	assert.match(summary, /delete the project/);
-	assert.match(summary, /range:\[0,0\]/, "custom entries have no recall index, so none is invented for them");
+	assert.match(summary, /expand:\[0\]/, "custom entries have no recall index, so none is invented for them");
 
 	const assistant = (id) => ({
 		type: "message",
@@ -336,7 +336,7 @@ test("actual compaction hook separates custom results and mixed flow user frames
 		},
 		{ sessionManager: { getEntries: () => all } },
 	);
-	assert.match(next.compaction.summary, /range:\[0,3\]/, "references use global file order, not branch positions");
+	assert.match(next.compaction.summary, /expand:\[0,3\]/, "references use global file order, not branch positions");
 	const history = join(temp, "session.jsonl");
 	await writeFile(history, `${all.map((entry) => JSON.stringify(entry)).join("\n")}\n`);
 	const recalled = loadAllMessages(history, true, new Set(["user-1", "reply", "correction", "final"]));
@@ -439,4 +439,65 @@ test("same-window instructions survive regardless of language or phrasing", asyn
 		assert.match(goalSection(summary), /\[Scope change\]/, instruction);
 		assert.ok(goalSection(summary).includes(instruction), instruction);
 	}
+});
+
+test("recall reads a placeholder range as the omission it stands for", async (t) => {
+	const { normalizeToolParams, parseToolRequest } = await load(t);
+	const parse = (args) => parseToolRequest(normalizeToolParams(args));
+	// What a provider that requires every declared property makes the model send.
+	const filled = { expand: [], mode: "hybrid", page: 1, query: "", range: [0, 0], scope: "lineage" };
+	for (const range of [[0, 0], [], null]) {
+		const search = parse({ ...filled, query: "login timeout", range });
+		assert.deepEqual(search.action, { kind: "search", query: "login timeout", page: 1 }, JSON.stringify(range));
+		assert.equal(search.ignored, undefined);
+		assert.equal(search.dropped, undefined);
+		const expand = parse({ ...filled, expand: [4], range });
+		assert.deepEqual(expand.action, { kind: "expand", indices: [4] });
+		assert.equal(expand.ignored, undefined);
+		assert.equal(parse({ ...filled, mode: "touched", range }).action.kind, "touched");
+	}
+	const declined = { query: null, range: null, expand: null, page: null, scope: null, mode: null };
+	assert.deepEqual(parse({ ...declined, query: "x" }), parse({ query: "x" }));
+	assert.equal(parse(declined).action.kind, "recent");
+	// Entry #0 stays reachable, and a real range still runs alone.
+	assert.deepEqual(parse(filled).action, { kind: "range", range: [0, 0], page: 1 });
+	assert.deepEqual(parse({ ...filled, query: "x", range: [0, 5] }).action.range, [0, 5]);
+	assert.deepEqual(parse({ ...filled, query: "x", range: [0, 5] }).ignored, ["query"]);
+});
+
+test("an ignored recall parameter names the call that would use it", async (t) => {
+	const { normalizeToolParams, parseToolRequest, ignoredNote } = await load(t);
+	const note = (args) => ignoredNote(parseToolRequest(normalizeToolParams(args)));
+	assert.match(note({ query: "x", range: [1, 1] }), /Ignored: query .*range:\[0, 0\]/);
+	assert.match(note({ query: "x", expand: [1] }), /Ignored: query .*expand:\[\]/);
+	assert.doesNotMatch(note({ query: "x", range: [1, 1] }), /separate call/);
+});
+
+test("a search for the user label lists the user's requests", async (t) => {
+	const { parseToolRequest, openRecallView, runRecall } = await load(t);
+	const temp = await mkdtemp(join(tmpdir(), "jouzu-vcc-recall-"));
+	t.after(() => rm(temp, { recursive: true, force: true }));
+	const entries = Array.from({ length: 50 }, (_, i) => ({
+		type: "message",
+		id: `entry-${i}`,
+		message:
+			i % 2
+				? { role: "assistant", content: [{ type: "text", text: `Reply ${i}` }] }
+				: { role: "user", content: `Request ${i}` },
+	}));
+	const history = join(temp, "session.jsonl");
+	await writeFile(history, `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`);
+	const hints = { outOfRange: () => "", nextPage: (_query, _scope, page) => `next ${page}` };
+	const run = (args) =>
+		runRecall(parseToolRequest(args), openRecallView(history, "all", { getBranch: () => [] }), hints);
+	for (const query of ["[user]", "\\[user\\]", " [User] "]) {
+		const first = run({ query, scope: "all" });
+		assert.match(first, /Page 1\/2 \(25 user requests, scope: all\)/, query);
+		assert.match(first, /#0 \[user\] Request 0/);
+		assert.match(first, /next 2/);
+		assert.doesNotMatch(first, /Reply/);
+	}
+	assert.match(run({ query: "[user]", page: 2, scope: "all" }), /Request 48/);
+	assert.match(run({ query: "[user]", page: 3, scope: "all" }), /outside the available range 1-2/);
+	assert.match(run({ query: "Reply 7", scope: "all" }), /Reply 7/);
 });

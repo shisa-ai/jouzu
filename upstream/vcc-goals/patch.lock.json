@@ -5,7 +5,7 @@
 	"files": {
 		"src/hooks/before-compact.ts": {
 			"before": "048341c255d659c067c61ec21ad2dbb8129aaaa5bd474867079fe0f1b22b9ece",
-			"after": "8adeea07a660635988597795d7d59944c301f618662e73468f614fb4736ed039"
+			"after": "226c5769e6dba7cdc6e2d679dc1999ce82537904ea2637e9e1de0917bfdcb753"
 		},
 		"src/types.ts": {
 			"before": "c83ce45299faba53f5fb2a7a8534ea82de45088b03280bcad35b2729f46b11b8",
@@ -25,8 +25,20 @@
 		},
 		"src/core/summarize.ts": {
 			"before": "cbc7a38411e1d115058e3a4fcd1ceaf09a33762e8c6444a55ee6f7936bc66a92",
-			"after": "a8524d8a26276e6ccdc9631f1bc5cd27be073503426052d3e8af5cf3e0377003"
+			"after": "323edee751cbea37822513c6ea28bfeb5a307753ca142521a52974f5429d7a51"
+		},
+		"src/core/recall-request.ts": {
+			"before": "b43ea721353a89ae6a68c5f7bee41193e2e05385d03e7ea106682c4521870323",
+			"after": "0e36350f10941d22ebf2624513211be6872f0627d59df4f1b5996ef46d0954c2"
+		},
+		"src/core/recall-run.ts": {
+			"before": "c62cf3368f02d2e189d98ccebd3395c536040bdd4f96658018905f38f75a1e59",
+			"after": "2124df944db6545523176e740d54d89cad114b0d32fefc6a48c9fe9cab609088"
+		},
+		"src/tools/recall.ts": {
+			"before": "90d2bf0714ed3ddf2a6611918f08377a407c5f2c16e620ae814c6587cd464535",
+			"after": "8c15b11b41a154bca71671e1c1cd6cd8136440607542959e988c9390bba2e26e"
 		}
 	},
-	"runtime": "f530aa6e2f5261ee72476e145a152f0b8693018c763d44b067a070bda27fd072"
+	"runtime": "7ea49e9704b4d2fe130c090a63ea9551212cd1afe74b432ae87e2805238667e2"
 }
