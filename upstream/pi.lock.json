@@ -19,7 +19,7 @@
 	"deviations": [
 		{
 			"path": "upstream/vcc-goals/patch.lock.json",
-			"sha256": "5ffa69789c75312de7536e191cefc7b68da97476f53a9d7cec1e281597d1c217"
+			"sha256": "4a64198b1ccd22a96227efed1cfeb0f7f2a6c40d9c89adf25e2987e54a2a1bff"
 		},
 		{
 			"path": "upstream/pi-content-policy/patch.lock.json",

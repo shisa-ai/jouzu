@@ -98,18 +98,96 @@ export const transforms = {
   if (Array.isArray(p.range) && p.range.length === 0) delete p.range;
   const drop =`,
 		);
-		return replaceOnce(
+		source = replaceOnce(
+			source,
+			"  dropped?: string[];\n}",
+			"  dropped?: string[];\n  /** Other selected operations, in order, to run when the action names no existing entry. */\n  fallbacks?: RecallAction[];\n}",
+		);
+		source = replaceOnce(
 			source,
 			"  const hasRange = Array.isArray(params.range) && params.range.length > 0;",
 			`  const touched = normalizeRecallMode(params.mode) === "touched";
   const declinedRange = (Boolean(q) || indices.length > 0 || touched) &&
-    Array.isArray(params.range) && params.range.every((n) => n === 0);
-  const hasRange = Array.isArray(params.range) && params.range.length > 0 && !declinedRange;
-  if ([Boolean(q), indices.length > 0, hasRange, touched].filter(Boolean).length > 1)
-    throw new Error("Choose one recall operation: query, range, expand, or mode:'touched'. Omit the others or leave them empty (range:[0, 0], expand:[], query:'', mode:'hybrid').");`,
+    Array.isArray(params.range) && params.range.every((n) => typeof n === "number" && n <= 0);
+  const hasRange = Array.isArray(params.range) && params.range.length > 0 && !declinedRange;`,
+		);
+		// One operation runs. It is never an error to fill in another, and a value that names no entry
+		// must not stop an operation that can answer.
+		return replaceOnce(
+			source,
+			`  if (set.expand) return req({ kind: "expand", indices }, ["expand"]);
+  if (hasRange) return req({ kind: "range", range: params.range!, page: Math.max(1, params.page ?? 1) }, ["range", "page"]);
+  if (q) return req({ kind: "search", query: params.query!, page: Math.max(1, params.page ?? 1) }, ["query", "page"]);
+`,
+			`  const page = Math.max(1, params.page ?? 1);
+  const search: RecallAction[] = q ? [{ kind: "search", query: params.query!, page }] : [];
+  const range: RecallAction[] = hasRange ? [{ kind: "range", range: params.range!, page }] : [];
+  if (set.expand) {
+    const [lo, hi] = hasRange ? (params.range as number[]) : [];
+    const sameEntries = hasRange && indices.every((n) => n >= lo && n <= hi);
+    return { ...req({ kind: "expand", indices }, sameEntries ? ["expand", "range"] : ["expand"]), fallbacks: [...range, ...search] };
+  }
+  if (hasRange) return { ...req(range[0], ["range", "page"]), fallbacks: search };
+  if (q) return req(search[0], ["query", "page"]);
+`,
 		);
 	},
 	"src/core/recall-run.ts": (source) => {
+		for (const [before, after] of [
+			[
+				`touched: "mode:'touched' runs alone"`,
+				`touched: "mode:'touched' runs alone; to use the others, omit it or send mode:'hybrid'"`,
+			],
+			[
+				'expand: "expand runs alone; send the rest in a separate call"',
+				'expand: "expand runs alone; to use the others, omit it or send expand:[]"',
+			],
+			[
+				'range: "range runs alone; send the rest in a separate call"',
+				'range: "range runs alone; to search with query, omit it or send range:[0, 0]"',
+			],
+			[
+				"IGNORED_REASON[request.action.kind]}",
+				'request.ignored.join() === "page" ? IGNORED_REASON.recent : IGNORED_REASON[request.action.kind]}',
+			],
+			[
+				`  ignoredNote(request) + runAction(request, view, hints);
+`,
+				`{
+  const action = [request.action, ...(request.fallbacks ?? [])].find((candidate) => namesEntries(candidate, view));
+  if (!action || action === request.action) return ignoredNote(request) + runAction(request, view, hints);
+  return ignoredNote({ ...request, ignored: undefined }) +
+    \`\${actionEntries(request.action)} is not in session history; \${action.kind === "search" ? "searched for the query" : "read the range"} instead.\\n\\n\` +
+    runAction({ ...request, action }, view, hints);
+};
+
+const actionEntries = (action: RecallRequest["action"]): string =>
+  action.kind === "expand" ? action.indices.map((i) => \`#\${i}\`).join(", ")
+    : action.kind === "range" ? \`#\${action.range[0]}..#\${action.range[1]}\`
+    : "";
+
+/** Whether an action has any entry to return, on this path or on an edited or retried one. */
+const namesEntries = (action: RecallRequest["action"], view: RecallView): boolean => {
+  const exists = (test: (index: number) => boolean) => view.widen().load(false).rendered.some((m) => test(m.index));
+  if (action.kind === "expand") return exists((n) => action.indices.includes(n));
+  if (action.kind === "range") return exists((n) => n >= (action.range[0] as number) && n <= (action.range[1] as number));
+  return true;
+};
+`,
+			],
+			[
+				`    case "range":
+      return runRange(action.range, action.page, view);
+`,
+				`    case "range":
+      // Every argument at its default: there is nothing at #0, so show what an empty call shows.
+      if (action.range.every((n) => typeof n === "number" && n <= 0) && !namesEntries(action, view))
+        return runAction({ ...request, action: { kind: "recent" } }, view, hints);
+      return runRange(action.range, action.page, view);
+`,
+			],
+		])
+			source = replaceOnce(source, before, after);
 		// Recall output labels entries by role, so a search for the label means the entries under it.
 		return replaceOnce(
 			source,

@@ -15,7 +15,7 @@ async function load(t) {
 	const outfile = join(temp, "vcc.mjs");
 	await build({
 		stdin: {
-			contents: `export { compile, compileRanked } from ${JSON.stringify(join(packageRoot, "src/core/summarize.ts"))}; export { normalize } from ${JSON.stringify(join(packageRoot, "src/core/normalize.ts"))}; export { filterNoise } from ${JSON.stringify(join(packageRoot, "src/core/filter-noise.ts"))}; export { extractGoals } from ${JSON.stringify(join(packageRoot, "src/extract/goals.ts"))}; export { normalizeToolParams, parseToolRequest } from ${JSON.stringify(join(packageRoot, "src/core/recall-request.ts"))}; export { ignoredNote, openRecallView, runRecall } from ${JSON.stringify(join(packageRoot, "src/core/recall-run.ts"))};`,
+			contents: `export { compile, compileRanked } from ${JSON.stringify(join(packageRoot, "src/core/summarize.ts"))}; export { normalize } from ${JSON.stringify(join(packageRoot, "src/core/normalize.ts"))}; export { filterNoise } from ${JSON.stringify(join(packageRoot, "src/core/filter-noise.ts"))}; export { extractGoals } from ${JSON.stringify(join(packageRoot, "src/extract/goals.ts"))}; export { normalizeToolParams, parseToolRequest } from ${JSON.stringify(join(packageRoot, "src/core/recall-request.ts"))}; export { openRecallView, runRecall } from ${JSON.stringify(join(packageRoot, "src/core/recall-run.ts"))};`,
 			resolveDir: packageRoot,
 		},
 		bundle: true,
@@ -464,19 +464,117 @@ test("recall reads a placeholder range as the omission it stands for", async (t)
 	assert.deepEqual(parse({ ...filled, range: [0, 5] }).action.range, [0, 5]);
 });
 
-test("recall rejects conflicting operations instead of choosing one", async (t) => {
-	const { normalizeToolParams, parseToolRequest } = await load(t);
-	const selectors = [{ query: "x" }, { range: [1, 1] }, { expand: [1] }, { mode: "touched" }];
-	for (let i = 0; i < selectors.length; i++) {
-		assert.doesNotThrow(() => parseToolRequest(normalizeToolParams(selectors[i])));
-		for (const other of selectors.slice(i + 1))
-			assert.throws(
-				() => parseToolRequest(normalizeToolParams({ ...selectors[i], ...other })),
-				/Choose one recall operation/,
-			);
+/** A session with a system entry at #0, as Pi writes it, and user requests at #1 and #3. */
+async function recallSession(t, { systemEntry = true } = {}) {
+	const api = await load(t);
+	const temp = await mkdtemp(join(tmpdir(), "jouzu-vcc-recall-"));
+	t.after(() => rm(temp, { recursive: true, force: true }));
+	const entries = [
+		...(systemEntry ? [{ role: "system", content: "Instructions" }] : []),
+		{ role: "user", content: "Fix the login timeout" },
+		{ role: "assistant", content: [{ type: "text", text: "Login fixed" }] },
+		{ role: "user", content: "Now fix logout" },
+		{ role: "assistant", content: [{ type: "text", text: "Logout fixed" }] },
+	].map((message, index) => ({ type: "message", id: `entry-${index}`, message }));
+	const history = join(temp, "session.jsonl");
+	await writeFile(history, `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`);
+	const hints = { outOfRange: () => "Use another page.", nextPage: () => "" };
+	const manager = { getBranch: () => [] };
+	return (args) => {
+		const request = api.parseToolRequest(api.normalizeToolParams(args));
+		return api.runRecall(request, api.openRecallView(history, "all", manager), hints);
+	};
+}
+
+test("recall answers every combination of selectors", async (t) => {
+	const recall = await recallSession(t);
+	const values = {
+		query: [undefined, null, "", "login", "[user]", "#1:app.ts"],
+		range: [undefined, null, [], [0, 0], [-1, -1], [1, 1], [1, 3], [900, 901]],
+		expand: [undefined, null, [], [1], [1, 3], [900]],
+		mode: [undefined, "hybrid", "touched"],
+		page: [undefined, 1, 2],
+	};
+	let combinations = [{}];
+	for (const [name, options] of Object.entries(values))
+		combinations = combinations.flatMap((args) =>
+			options.map((value) => (value === undefined ? args : { ...args, [name]: value })),
+		);
+	assert.equal(combinations.length, 6 * 8 * 6 * 3 * 3);
+	for (const args of combinations) {
+		const text = recall(args);
+		assert.ok(typeof text === "string" && text.length > 0, JSON.stringify(args));
 	}
-	assert.throws(() => parseToolRequest({ query: "#1:file.ts", expand: [1] }), /Choose one recall operation/);
-	assert.throws(() => parseToolRequest({ query: "x", range: [0, 5] }), /Choose one recall operation/);
+});
+
+test("a query runs whenever the entries named beside it do not exist", async (t) => {
+	const recall = await recallSession(t);
+	const filled = { mode: "hybrid", page: 1, scope: "lineage" };
+	// Values a model sends for an argument it has no way to leave out.
+	for (const placeholder of [
+		{ range: [0, 0], expand: [] },
+		{ range: [-1, -1], expand: [] },
+		{ range: [0, -1], expand: [] },
+		{ range: [900, 901], expand: [] },
+		{ range: [999999, 999999], expand: [] },
+		{ range: [0, 0], expand: [0] },
+		{ range: [0, 0], expand: [900] },
+		{ range: [900, 900], expand: [900] },
+	]) {
+		const text = recall({ ...filled, ...placeholder, query: "login" });
+		assert.match(text, /matches .*for "login"/, JSON.stringify(placeholder));
+		assert.match(text, /Fix the login timeout/);
+	}
+	assert.match(
+		recall({ ...filled, range: [900, 901], expand: [], query: "login" }),
+		/^#900\.\.#901 .*searched for the query/,
+	);
+	assert.doesNotMatch(
+		recall({ ...filled, range: [0, 0], expand: [], query: "login" }),
+		/searched for the query|Ignored/,
+	);
+});
+
+test("entries that exist are returned even when another selector is filled in", async (t) => {
+	const recall = await recallSession(t);
+	const filled = { mode: "hybrid", page: 1, scope: "lineage", query: "", expand: [], range: [0, 0] };
+	// The read a compaction summary asks for, with the other arguments filled in various ways.
+	for (const extra of [
+		{},
+		{ range: [1, 3] },
+		{ range: [1, 1] },
+		{ query: "[user]" },
+		{ query: "login", range: [2, 2] },
+	])
+		assert.match(recall({ ...filled, expand: [1, 3], ...extra }), /Expanded #1, #3/, JSON.stringify(extra));
+	assert.doesNotMatch(
+		recall({ ...filled, expand: [1, 3], range: [1, 3] }),
+		/Ignored/,
+		"the range names the same entries",
+	);
+	assert.match(recall({ ...filled, range: [1, 3], query: "login" }), /Range #1\.\.#3/);
+});
+
+test("a call with every argument at its default shows recent entries", async (t) => {
+	const recall = await recallSession(t);
+	const filled = { mode: "hybrid", page: 1, scope: "lineage", query: "", expand: [], range: [0, 0] };
+	assert.equal(recall(filled).replace("Scope: all\n\n", ""), recall({}).replace("Scope: all\n\n", ""));
+	assert.match(recall({ ...filled, range: [-1, -1] }), /Logout fixed/);
+	const older = await recallSession(t, { systemEntry: false });
+	assert.match(older({ ...filled }), /#0 \[user\] Fix the login timeout/, "entry #0 stays reachable where it exists");
+});
+
+test("an ignored recall parameter names the call that would use it", async (t) => {
+	const recall = await recallSession(t);
+	assert.match(recall({ query: "login", range: [1, 1] }), /^Ignored: query .*range:\[0, 0\]/);
+	assert.match(recall({ query: "login", expand: [1] }), /^Ignored: query .*expand:\[\]/);
+	assert.match(recall({ query: "login", mode: "touched" }), /^Ignored: query .*mode:'hybrid'/);
+	assert.match(recall({ expand: [1], page: 2 }), /^Ignored: page \(page applies to/);
+	for (const args of [
+		{ query: "login", range: [1, 1] },
+		{ expand: [1], page: 2 },
+	])
+		assert.doesNotMatch(recall(args), /separate call/);
 });
 
 test("a search for the user label lists the user's requests", async (t) => {
