@@ -461,16 +461,22 @@ test("recall reads a placeholder range as the omission it stands for", async (t)
 	assert.equal(parse(declined).action.kind, "recent");
 	// Entry #0 stays reachable, and a real range still runs alone.
 	assert.deepEqual(parse(filled).action, { kind: "range", range: [0, 0], page: 1 });
-	assert.deepEqual(parse({ ...filled, query: "x", range: [0, 5] }).action.range, [0, 5]);
-	assert.deepEqual(parse({ ...filled, query: "x", range: [0, 5] }).ignored, ["query"]);
+	assert.deepEqual(parse({ ...filled, range: [0, 5] }).action.range, [0, 5]);
 });
 
-test("an ignored recall parameter names the call that would use it", async (t) => {
-	const { normalizeToolParams, parseToolRequest, ignoredNote } = await load(t);
-	const note = (args) => ignoredNote(parseToolRequest(normalizeToolParams(args)));
-	assert.match(note({ query: "x", range: [1, 1] }), /Ignored: query .*range:\[0, 0\]/);
-	assert.match(note({ query: "x", expand: [1] }), /Ignored: query .*expand:\[\]/);
-	assert.doesNotMatch(note({ query: "x", range: [1, 1] }), /separate call/);
+test("recall rejects conflicting operations instead of choosing one", async (t) => {
+	const { normalizeToolParams, parseToolRequest } = await load(t);
+	const selectors = [{ query: "x" }, { range: [1, 1] }, { expand: [1] }, { mode: "touched" }];
+	for (let i = 0; i < selectors.length; i++) {
+		assert.doesNotThrow(() => parseToolRequest(normalizeToolParams(selectors[i])));
+		for (const other of selectors.slice(i + 1))
+			assert.throws(
+				() => parseToolRequest(normalizeToolParams({ ...selectors[i], ...other })),
+				/Choose one recall operation/,
+			);
+	}
+	assert.throws(() => parseToolRequest({ query: "#1:file.ts", expand: [1] }), /Choose one recall operation/);
+	assert.throws(() => parseToolRequest({ query: "x", range: [0, 5] }), /Choose one recall operation/);
 });
 
 test("a search for the user label lists the user's requests", async (t) => {

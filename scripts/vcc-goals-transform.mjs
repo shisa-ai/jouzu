@@ -104,20 +104,12 @@ export const transforms = {
 			`  const touched = normalizeRecallMode(params.mode) === "touched";
   const declinedRange = (Boolean(q) || indices.length > 0 || touched) &&
     Array.isArray(params.range) && params.range.every((n) => n === 0);
-  const hasRange = Array.isArray(params.range) && params.range.length > 0 && !declinedRange;`,
+  const hasRange = Array.isArray(params.range) && params.range.length > 0 && !declinedRange;
+  if ([Boolean(q), indices.length > 0, hasRange, touched].filter(Boolean).length > 1)
+    throw new Error("Choose one recall operation: query, range, expand, or mode:'touched'. Omit the others or leave them empty (range:[0, 0], expand:[], query:'', mode:'hybrid').");`,
 		);
 	},
 	"src/core/recall-run.ts": (source) => {
-		source = replaceOnce(
-			source,
-			'expand: "expand runs alone; send the rest in a separate call"',
-			'expand: "expand runs alone; to use the others, omit it or send expand:[]"',
-		);
-		source = replaceOnce(
-			source,
-			'range: "range runs alone; send the rest in a separate call"',
-			'range: "range runs alone; to search with query, omit it or send range:[0, 0]"',
-		);
 		// Recall output labels entries by role, so a search for the label means the entries under it.
 		return replaceOnce(
 			source,

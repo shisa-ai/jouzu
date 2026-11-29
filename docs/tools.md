@@ -73,7 +73,7 @@ Set `exposure` to `direct` to declare a server's tools immediately, or `hidden` 
 
 - Compaction shortens the active transcript. Running work continues.
 - Summaries list the recall index of each user request and later correction, and tell the assistant to read them once, in order, before continuing. The list survives repeated compaction even when goal bullets or transcript excerpts omit details. It holds up to 40 requests: the first five and the latest 35. Requests without a recall index are not assigned one, and objectives set with `/goal` or `/multiloop` arrive in their own messages. A recall reference cannot guarantee that the assistant follows the instruction.
-- `vcc_recall` retrieves details from the current session, including entries removed from the active transcript. It cannot start compaction.
+- `vcc_recall` retrieves details from the current session, including entries removed from the active transcript. Choose one operation per call: `query`, `range`, `expand`, or `mode: "touched"`. Conflicting operations return an error without retrieving history. It cannot start compaction.
 - Some providers make the assistant fill in every tool argument. `vcc_recall` reads a `[0, 0]` range beside a query, entry list, or mode as no range, so each kind of call stays available.
 - `compact_context` lets the assistant request compaction explicitly. Compaction waits until the current run settles and queued messages have been handled. After successful compaction, the agent continues; a failure reports the problem without automatically continuing.
 
