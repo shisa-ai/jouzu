@@ -79,18 +79,19 @@ Set `exposure` to `direct` to declare a server's tools immediately, or `hidden` 
 
 ## Repeated calls
 
-Jouzu ends a turn when the assistant keeps making the same tool calls and learns nothing from them. A repeat counts only when the tools, arguments, and results all match the calls right before it; for `vcc_recall`, matching arguments are enough. Any other call, a new message from you, or compaction starts the count again.
+Jouzu ends a turn when the assistant keeps making the same tool calls and learns nothing from them. It counts rounds: one set of calls repeated, or a cycle of two or three sets. A round counts only when its tools, arguments, and results all match the round before it; for `vcc_recall`, matching arguments are enough. Any other call, a new result, a reply, a new message from you, or compaction starts the count again. Calls with different arguments are not repeats, even when they fail the same way.
 
-| Identical calls in a row | `read`, `grep`, `find`, `ls`, `edit`, `write`, `vcc_recall` | `bash`, `powershell` |
+| Identical rounds in a row | `read`, `grep`, `find`, `ls`, `edit`, `write`, `vcc_recall` | `bash`, `powershell` |
 | --- | --- | --- |
 | 3 and 4 | The result says that repeating it returns nothing new | No change |
-| 5 to 7 | Blocked; the assistant is told to do something else | A suggestion to wait without polling, on every fifth call; never blocked |
-| 8 | Blocked, and the turn ends | Same |
+| 5 to 7 | Blocked; the assistant is told to do something else | A suggestion to wait without polling, on every fifth round |
+| 8 | Blocked, and the turn ends | Same as above |
 
 - Ending the turn pauses automated work, such as a goal, until your next message or `/flow resume`. See [Flow control](flow-control.md#commands).
 - With flow control off, the turn still ends, but a goal can start another one.
 - A subagent that is stopped this way reports that it ended without a complete answer.
-- Other tools are not limited.
+- For every tool, 50 identical rounds in a row end the turn. A round whose tools take two seconds or longer is waiting for something, so it starts that count again.
+- Other tools have no other limit.
 
 ## Bundled and added packages
 

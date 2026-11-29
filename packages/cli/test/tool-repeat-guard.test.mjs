@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isRepeatPause, repeatPause } from "../dist/flow-control/flow-pause.js";
 import { flowPauseCode } from "../dist/flow-control/flow-status-extension.js";
-import { createToolRepeatGuardExtension } from "../dist/tool-repeat-guard.js";
+import { createToolRepeatGuardExtension, REPEAT_LIMIT, REPEAT_WAIT_MS } from "../dist/tool-repeat-guard.js";
 import {
 	assembledSession,
 	capturedNotices,
@@ -15,7 +15,9 @@ function guard({ hold } = {}) {
 	const handlers = new Map();
 	const notices = [];
 	const held = [];
+	let clock = 0;
 	createToolRepeatGuardExtension({
+		now: () => clock,
 		hold: (tools) => {
 			held.push(tools);
 			return hold ?? true;
@@ -28,6 +30,8 @@ function guard({ hold } = {}) {
 		emit,
 		notices,
 		held,
+		/** Let tool time pass before the next result. */
+		toolMs: 0,
 		/** Run one batch; each call is [name, args, resultText, isError]. */
 		turn(...calls) {
 			const content = calls.map(([name, args]) => ({
@@ -40,6 +44,7 @@ function guard({ hold } = {}) {
 			return calls.map(([name, args, text = "same", isError = false, structuredContent], index) => {
 				const toolCallId = content[index].id;
 				const decision = emit("tool_call", { toolName: name, toolCallId, input: args });
+				if (!decision?.block) clock += this.toolMs;
 				const result = [{ type: "text", text: decision?.block ? decision.reason : text }];
 				const changed = decision?.block
 					? undefined
@@ -168,6 +173,101 @@ test("tools outside the guard keep their exact results", () => {
 			assert.equal(result.blocked, false, tool);
 			assert.equal(result.changed, undefined, tool);
 		}
+	}
+});
+
+/** What the guard did with each batch of a repeated round. */
+const actions = (g, count, round) =>
+	Array.from({ length: count }, (_, index) => {
+		const [result] = g.turn(...round[index % round.length]);
+		return result.stopped ? "stop" : result.blocked ? "block" : result.note ? "note" : "run";
+	});
+
+test("a cycle of two or three calls is counted in whole rounds", () => {
+	const call = (range) => [["vcc_recall", { query: "x", range, expand: [] }, `entries ${range}`]];
+	for (const [length, expected] of [
+		[2, { run: 5, note: 4, block: 6, stop: 1 }],
+		[3, { run: 8, note: 6, block: 9, stop: 1 }],
+	]) {
+		const g = guard();
+		const round = Array.from({ length }, (_, index) => call([index + 1, index + 1]));
+		const seen = actions(g, 8 * length, round);
+		const counts = Object.fromEntries(Object.keys(expected).map((key) => [key, seen.filter((a) => a === key).length]));
+		assert.deepEqual(counts, expected, `${length}: ${seen.join(" ")}`);
+		assert.equal(seen.indexOf("block"), 5 * length - 1, "blocked when the fifth round completes");
+		assert.equal(seen.at(-1), "stop", "the eighth round ends the turn");
+	}
+});
+
+test("a cycle with any news, any other tool, or more steps is not a loop", () => {
+	const changing = guard();
+	for (let i = 0; i < 40; i++)
+		assert.equal(changing.turn(["read", { path: i % 2 ? "a" : "b" }, i % 2 ? "same" : `line ${i}`])[0].blocked, false);
+	const working = guard();
+	for (let i = 0; i < 20; i++) {
+		assert.equal(working.turn(["read", { path: "a" }])[0].blocked, false);
+		assert.equal(working.turn(["bash", { command: "npm test" }, "1 failing"])[0].blocked, false);
+	}
+	const reviewing = guard();
+	const files = ["a", "b", "c", "d", "e"].map((path) => [["read", { path }, `text of ${path}`]]);
+	assert.ok(
+		actions(reviewing, 40, files).every((action) => action === "run"),
+		"rereading a set of files is review",
+	);
+});
+
+test("failing the same way with different arguments is trying alternatives", () => {
+	for (const tool of ["edit", "read", "vcc_recall", "web_search"]) {
+		const g = guard();
+		for (const result of g.repeat(40, (index) => [[tool, { attempt: index }, "not found", true]]))
+			assert.ok(!result.blocked && !result.note, tool);
+	}
+});
+
+test("every tool has a limit on quick identical rounds", () => {
+	assert.equal(REPEAT_LIMIT, 50);
+	assert.equal(REPEAT_WAIT_MS, 2000);
+	for (const tool of ["bash", "subagent", "bg_task", "mcp_status"]) {
+		const g = guard();
+		const results = g.repeat(REPEAT_LIMIT, () => [[tool, { action: "list" }, "unchanged"]]);
+		assert.deepEqual(
+			results.flatMap((result, index) => (result.blocked ? [index + 1] : [])),
+			[REPEAT_LIMIT],
+			tool,
+		);
+		assert.equal(results.at(-1).stopped, true);
+		assert.deepEqual(g.held, [tool]);
+	}
+	const cycle = guard();
+	const round = [[["bash", { command: "jobs" }]], [["bg_task", { action: "list" }]]];
+	const seen = actions(cycle, 2 * REPEAT_LIMIT, round);
+	assert.equal(seen.indexOf("stop"), 2 * REPEAT_LIMIT - 1);
+	assert.ok(!seen.includes("block"));
+});
+
+test("waiting, news, and separate replies never reach the limit", () => {
+	const waiting = guard();
+	waiting.toolMs = REPEAT_WAIT_MS;
+	for (const result of waiting.repeat(4 * REPEAT_LIMIT, () => [["bash", { command: "sleep 2; tail -1 log" }]]))
+		assert.equal(result.blocked, false, "a command that waits between checks");
+	const news = guard();
+	for (const result of news.repeat(4 * REPEAT_LIMIT, (index) => [["bash", { command: "df" }, `free ${index}`]]))
+		assert.equal(result.blocked, false);
+	const heartbeat = guard();
+	for (let i = 0; i < 4 * REPEAT_LIMIT; i++) {
+		assert.equal(
+			heartbeat.turn(["bash", { command: "status" }])[0].blocked,
+			false,
+			"a scheduled check that reports each time",
+		);
+		heartbeat.emit("message_end", {
+			message: { role: "assistant", content: [{ type: "text", text: "Still running" }] },
+		});
+	}
+	const mixed = guard();
+	for (let i = 0; i < 4 * REPEAT_LIMIT; i++) {
+		mixed.toolMs = i % (REPEAT_LIMIT - 10) === 0 ? REPEAT_WAIT_MS : 0;
+		assert.equal(mixed.turn(["bash", { command: "check" }])[0].blocked, false, "a wait starts the count again");
 	}
 });
 

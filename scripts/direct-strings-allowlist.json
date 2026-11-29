@@ -415,14 +415,14 @@
 	{
 		"file": "packages/cli/src/tool-repeat-guard.ts",
 		"kind": "conditional-branch",
-		"text": "Stopped: this {…} call was repeated {…} times in a row with nothing new. The turn ends here.",
+		"text": "Stopped: the same calls, including this {…}, were repeated {…} times in a row with nothing new. The turn ends here.",
 		"category": "model-facing",
 		"reason": "Text the repeat guard returns to the model inside a tool result; it stays English. The user-facing stop notice is localized."
 	},
 	{
 		"file": "packages/cli/src/tool-repeat-guard.ts",
 		"kind": "conditional-branch",
-		"text": "Blocked: this {…} call was already made {…} times in a row and returned nothing new. Use the result you have, change the arguments, or continue with other work. Repeating it ends the turn.",
+		"text": "Blocked: the same calls, including this {…}, were already made {…} times in a row and returned nothing new. Use the results you have, change the arguments, or continue with other work. Repeating them ends the turn.",
 		"category": "model-facing",
 		"reason": "Text the repeat guard returns to the model inside a tool result; it stays English. The user-facing stop notice is localized."
 	},
@@ -436,7 +436,7 @@
 	{
 		"file": "packages/cli/src/tool-repeat-guard.ts",
 		"kind": "assignment-literal",
-		"text": "This {…} call was made {…} times in a row and returned nothing new. Use this result, change the arguments, or continue with other work. Further repeats are blocked.",
+		"text": "The same calls, including this {…}, were made {…} times in a row and returned nothing new. Use this result, change the arguments, or continue with other work. Further repeats are blocked.",
 		"category": "model-facing",
 		"reason": "Text the repeat guard returns to the model inside a tool result; it stays English. The user-facing stop notice is localized."
 	},
