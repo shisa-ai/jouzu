@@ -29,6 +29,7 @@ turns. A stuck reservation can prevent the next reply from starting.
 
 - Interrupting a reply also pauses automatic work until your next message or `/flow resume`.
 - A reply that still ends with a provider error or is truncated after retries and context recovery pauses automatic work. The pause explains the failure; your next message or `/flow resume` releases it.
+- A turn that ends because the assistant [kept repeating the same tool call](tools.md#repeated-calls) pauses automatic work until your next message or `/flow resume`.
 - Local commands stay available while flow control holds model input: during recovery, and while a model request is still in flight. Running one, such as `/flow` or `/about`, does not resume automatic replies by itself; use `/flow resume`, `/flow clear`, `/flow reset confirm`, or send a message. If the session is replaced or its branch changes while a command is still waiting on recovery state, the command does not start.
 - At the session-input boundary, a command runs locally only when the message starts with its name followed by a space or the end of the message; everything after the first space is the command's argument. Other text, such as `/flow` followed by a tab, `/flows`, an unknown name, or a prompt sent with template expansion off, is a message: flow control holds or delivers it like any other input. The interactive editor trims surrounding whitespace and accepts a full-width slash before dispatch, so leading spaces do not quote an interactive command. RPC input is not trimmed; external adapter input is always literal.
 - `/flow clear` repairs a reservation without discarding flow evidence. If that does not fix the problem, `/flow reset confirm` is the destructive fallback: it discards all queued messages and flow delivery state, cancels waits, and leaves underlying jobs running.
@@ -108,6 +109,7 @@ used another language.
 | `paused` | `command` | Held from `/flow` |
 | `paused` | `provider` | A provider request failed after automatic recovery stopped |
 | `paused` | `admission` | A flow-control check refused an input |
+| `paused` | `repeat` | The assistant kept repeating the same tool call |
 | `recovery` | `host-recovery` | Host recovery is still in progress |
 | `recovery` | `request-decision` | A withheld request needs `/flow retry` or `/flow clear` |
 | `recovery` | `interrupted-outcome` | An interrupted turn has an unknown outcome |

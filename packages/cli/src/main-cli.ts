@@ -87,6 +87,7 @@ import { createShisaExtension } from "./shisa-link/extension.js";
 import { offerShisaOnboarding } from "./shisa-link/onboarding.js";
 import { ensureQuietStartupDefault, suppressPiReleaseNotes } from "./startup-settings.js";
 import { createToolArgumentExtension } from "./tool-arguments.js";
+import { createToolRepeatGuardExtension } from "./tool-repeat-guard.js";
 import { osLocaleCandidates, readLocalizationSettings, resolveUiLocale, UiLocaleUsageError } from "./ui-locale.js";
 import { JouzuUpdater } from "./updater.js";
 import {
@@ -803,6 +804,10 @@ export async function runMainCli(args: string[]): Promise<void> {
 				createDirectToolPolicyExtension(),
 				// First argument handler, so later handlers and the tool see normalized input.
 				createToolArgumentExtension(),
+				createToolRepeatGuardExtension({
+					hold: (tools) => flow?.holdRepeatedCalls(tools) ?? false,
+					catalog: preRuntime.catalog.bundle,
+				}),
 				{
 					name: "jouzu-dashboard-events",
 					factory: (api) => {

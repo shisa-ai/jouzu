@@ -20,6 +20,7 @@ import { loadBundledProfile } from "../profiles.js";
 import { inspectReleaseExtensions, omitOptionalReleaseExtensionFailures } from "../release-extensions.js";
 import { createResponsesToolSchemaExtension } from "../responses-tool-schema.js";
 import { createToolArgumentExtension } from "../tool-arguments.js";
+import { createToolRepeatGuardExtension } from "../tool-repeat-guard.js";
 import { buildRoleLanguageSection, roleLanguageContract, snapshotLanguageContract } from "./language.js";
 import type { WorkerLaunch } from "./protocol.js";
 
@@ -223,6 +224,8 @@ export async function expandedChildResourceLoader(
 		},
 		extensionFactories: [
 			createToolArgumentExtension(),
+			// A stopped child reports that it ended without an answer, so it has nothing to hold.
+			createToolRepeatGuardExtension({ hold: () => true }),
 			...extensionFactories,
 			createResponsesToolSchemaExtension(),
 			{

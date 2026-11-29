@@ -77,6 +77,21 @@ Set `exposure` to `direct` to declare a server's tools immediately, or `hidden` 
 - Some providers make the assistant fill in every tool argument. `vcc_recall` reads a `[0, 0]` range beside a query, entry list, or mode as no range, so each kind of call stays available.
 - `compact_context` lets the assistant request compaction explicitly. Compaction waits until the current run settles and queued messages have been handled. After successful compaction, the agent continues; a failure reports the problem without automatically continuing.
 
+## Repeated calls
+
+Jouzu ends a turn when the assistant keeps making the same tool calls and learns nothing from them. A repeat counts only when the tools, arguments, and results all match the calls right before it; for `vcc_recall`, matching arguments are enough. Any other call, a new message from you, or compaction starts the count again.
+
+| Identical calls in a row | `read`, `grep`, `find`, `ls`, `edit`, `write`, `vcc_recall` | `bash`, `powershell` |
+| --- | --- | --- |
+| 3 and 4 | The result says that repeating it returns nothing new | No change |
+| 5 to 7 | Blocked; the assistant is told to do something else | A suggestion to wait without polling, on every fifth call; never blocked |
+| 8 | Blocked, and the turn ends | Same |
+
+- Ending the turn pauses automated work, such as a goal, until your next message or `/flow resume`. See [Flow control](flow-control.md#commands).
+- With flow control off, the turn still ends, but a goal can start another one.
+- A subagent that is stopped this way reports that it ended without a complete answer.
+- Other tools are not limited.
+
 ## Bundled and added packages
 
 - Bundled tools and their dependencies ship inside the `jouzu` package. A normal launch installs nothing from npm or Git.

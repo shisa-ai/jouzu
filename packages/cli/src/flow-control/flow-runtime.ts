@@ -4,7 +4,7 @@ import type { CatalogBundle } from "../locale-catalog.js";
 import type { BackgroundJobSnapshot } from "./background-adapter.js";
 import { createBackgroundControllerExtension } from "./background-extension.js";
 import { createCompactionControllerExtension } from "./compaction-extension.js";
-import { REOPENED_PAUSE } from "./flow-pause.js";
+import { REOPENED_PAUSE, repeatPause } from "./flow-pause.js";
 import type { FlowStatus } from "./flow-status.js";
 import { projectFlowStatus } from "./flow-status.js";
 import { captureFlowStatusContext } from "./flow-status-context.js";
@@ -67,6 +67,8 @@ export interface FlowControlRuntime {
 	enabled(): boolean;
 	/** Flush and detach (`false`), or attach again (`true`). */
 	setEnabled(enabled: boolean): Promise<{ flushed: number; waits: number }>;
+	/** Hold automated work after a turn ended on repeated tool calls; false when flow control is off. */
+	holdRepeatedCalls(tools: string): boolean;
 	dashboardStatus(): Promise<FlowStatus | undefined>;
 	/** Display-only producer inventories for the work dashboard; undefined while unavailable. */
 	dashboardWork: {
@@ -156,6 +158,11 @@ export function createFlowControlRuntime(options: FlowControlRuntimeOptions): Fl
 			jobs: () => background.jobs(),
 			watchJobs: (changed) => background.watchJobs(changed),
 			tasks: () => tasks.attachedInventory(),
+		},
+		holdRepeatedCalls(tools) {
+			if (!enabled()) return false;
+			if (ingress().pauseAutomated(repeatPause(tools))) void status.announcePause().catch(options.onError);
+			return true;
 		},
 		async dashboardStatus() {
 			if (!enabled()) return undefined;
