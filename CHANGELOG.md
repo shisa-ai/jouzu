@@ -28,6 +28,7 @@
 - Stop a runtime that exits during a background model catalog refresh from delaying the next start by about 30 seconds. On exit, Jouzu waits for catalog saves that are already running and starts no new ones.
 - Choose the model of a new RPC or ACP session the way an interactive start does: the project default, the last used model, and the activated catalog's recommendation now apply before the first available model. See [Which model a new session uses](docs/models.md#which-model-a-new-session-uses).
 - Stop starting new sessions on a model your plan does not include. A request refused with `model_not_in_plan` no longer counts as the last used model, a saved model that cannot be selected gives way to the next step instead of the first available model, and the catalog recommendation applies to every new session in a process until a choice is saved. See [Which model a new session uses](docs/models.md#which-model-a-new-session-uses).
+- Resolve a path given to `write` the way `edit` does. For a `file://` URL, `write` created a folder named `file:` in the workspace; for an absolute path with `..` after a link, it could write to a different file than `edit` would change.
 
 ### Security
 
