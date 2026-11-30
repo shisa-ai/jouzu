@@ -588,3 +588,37 @@ test("previous model stack follows branch history without returning stale curren
 		{ provider: "p", modelId: "b" },
 	]);
 });
+
+test("forgetting a use restores the model used before it and keeps saved choices", () => {
+	const { root, paths } = context();
+	try {
+		const store = new ModelPickerStore(paths);
+		const kept = { provider: "p", modelId: "kept" };
+		const refused = { provider: "p", modelId: "refused" };
+		store.recordDispatch(kept, "project-a", { thinkingLevel: "high", now: new Date("2026-11-01T00:00:00Z") });
+		store.recordDispatch(refused, "project-a", { now: new Date("2026-11-02T00:00:00Z") });
+		store.recordDispatch(refused, "project-b", { now: new Date("2026-11-03T00:00:00Z") });
+		store.setProjectDefault(refused, "project-b");
+		store.setModelThinkingLevel(refused, "low");
+		const before = store.load().state;
+		store.forgetUse(refused);
+		const { state } = store.load();
+		assert.deepEqual(state.last, { ...kept, usedAt: "2026-11-01T00:00:00.000Z", thinkingLevel: "high" });
+		assert.deepEqual(
+			state.recents.global.map(({ modelId }) => modelId),
+			["kept"],
+		);
+		assert.deepEqual(Object.keys(state.recents.projects), ["project-a"]);
+		assert.deepEqual(state.defaults, before.defaults);
+		assert.deepEqual(state.favorites, before.favorites);
+		assert.deepEqual(state.thinkingLevels, before.thinkingLevels);
+
+		store.forgetUse(refused);
+		assert.deepEqual(store.load().state, state, "a model that was not used changes nothing");
+		store.forgetUse(kept);
+		assert.equal(store.load().state.last, undefined);
+		assert.deepEqual(store.load().state.recents, { global: [], projects: {} });
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});

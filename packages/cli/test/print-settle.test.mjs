@@ -117,6 +117,7 @@ test("launcher ingress wrappers forward print settlement and cancellation", asyn
 		wrapModelSelectionIngress(delegate, {
 			enteringAutomaticSelection: () => false,
 			beforeSelection: async () => {},
+			drain: async () => {},
 		}),
 	);
 	await wrapped.settlePrint(signal);

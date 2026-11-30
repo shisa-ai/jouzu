@@ -207,6 +207,21 @@ async function harness(t, behavior = {}) {
 			response.end(JSON.stringify(behavior.catalogDocument ?? fixtureRaw));
 			return;
 		}
+		if (request.url === "/v1/chat/completions" && behavior.chat) {
+			if (behavior.chat !== "ok") {
+				const [status, code] = behavior.chat;
+				json(status, { error: { code, type: code, message: "Try the account page." } });
+				return;
+			}
+			response.writeHead(200, { "content-type": "text/event-stream" });
+			for (const choice of [
+				{ index: 0, delta: { role: "assistant", content: "ok" } },
+				{ index: 0, delta: {}, finish_reason: "stop" },
+			])
+				response.write(`data: ${JSON.stringify({ id: "1", object: "chat.completion.chunk", choices: [choice] })}\n\n`);
+			response.end("data: [DONE]\n\n");
+			return;
+		}
 		json(404, { error: "not_found" });
 	});
 	await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -1001,4 +1016,184 @@ test("a manual choice before hints arrive prevents a late default override", asy
 	behavior.catalogDocument = priorityCatalog({ sequence: "2" });
 	await h.picker.refreshShisaAccount({ signedIn: true });
 	assert.equal(h.session.model?.id, "flash");
+});
+
+const priorityReference = (modelId) => ({
+	catalogId: fixtureRaw.catalogId,
+	offeringId: `${fixtureRaw.modelOfferings[0].providerId}/${modelId}`,
+	provider: fixtureRaw.modelOfferings[0].providerId,
+	modelId,
+});
+const cachedPriorities = {
+	cached: true,
+	env: { SHISA_API_KEY: "fixture-key" },
+	catalogDocument: priorityCatalog(),
+	pickerOptions: firstUseOptions,
+};
+const startupWarnings = (h) => h.notifications.filter(({ level }) => level === "warning").map(({ message }) => message);
+
+for (const choice of ["project", "last"]) {
+	test(`a ${choice} model that is no longer offered gives way to the recommendation`, async (t) => {
+		const h = await harness(t, {
+			...cachedPriorities,
+			prepare(paths, home) {
+				const store = new ModelPickerStore(paths);
+				if (choice === "project") store.setProjectDefault(priorityReference("gone"), deriveProjectKey(home));
+				else store.recordDispatch(priorityReference("gone"), deriveProjectKey(home));
+			},
+		});
+		assert.equal(h.session.model?.id, "flash-next");
+		assert.equal(h.session.thinkingLevel, "medium", "catalog thinking default accompanies its model");
+		assert.equal(startupWarnings(h).length, 1);
+		assert.match(startupWarnings(h)[0], /is unavailable: .*gone/u);
+		const { state } = new ModelPickerStore(h.paths).load();
+		if (choice === "last") assert.equal(state.last?.modelId, "gone", "starting does not rewrite the saved model");
+	});
+}
+
+test("a project default that is no longer offered gives way to the last used model", async (t) => {
+	const h = await harness(t, {
+		...cachedPriorities,
+		prepare(paths, home) {
+			const store = new ModelPickerStore(paths);
+			store.setProjectDefault(priorityReference("gone"), deriveProjectKey(home));
+			store.recordDispatch(priorityReference("flash"), deriveProjectKey(home));
+		},
+	});
+	assert.equal(h.session.model?.id, "flash");
+	assert.equal(startupWarnings(h).length, 1);
+	await h.picker.reloadCatalogs();
+	assert.equal(h.session.model?.id, "flash", "a refresh keeps the restored model");
+});
+
+test("a last used model whose selection fails gives way to the recommendation", async (t) => {
+	const h = await harness(t, {
+		...cachedPriorities,
+		prepare: (paths, home) =>
+			new ModelPickerStore(paths).recordDispatch({ provider: "local", modelId: "m" }, deriveProjectKey(home)),
+		prepareRuntime(runtime) {
+			const checkAuth = runtime.checkAuth.bind(runtime);
+			runtime.checkAuth = async (provider, ...rest) =>
+				provider === "local" ? undefined : checkAuth(provider, ...rest);
+		},
+		// Registered after the catalog, so Pi's own first model is not the saved one.
+		extensions: [
+			{
+				name: "local-provider",
+				factory: (pi) =>
+					pi.registerProvider("local", {
+						api: "openai-completions",
+						baseUrl: "http://127.0.0.1:9/v1",
+						apiKey: "fixture-key",
+						models: [
+							{
+								id: "m",
+								name: "m",
+								reasoning: false,
+								input: ["text"],
+								contextWindow: 4096,
+								maxTokens: 32,
+								cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+							},
+						],
+					}),
+			},
+		],
+	});
+	assert.equal(h.session.model?.id, "flash-next");
+	assert.equal(startupWarnings(h).length, 1);
+	assert.match(startupWarnings(h)[0], /No API key for local\/m/u);
+});
+
+test("one saved model in both places is tried and reported once", async (t) => {
+	const h = await harness(t, {
+		...cachedPriorities,
+		prepare(paths, home) {
+			const store = new ModelPickerStore(paths);
+			store.setProjectDefault(priorityReference("gone"), deriveProjectKey(home));
+			store.recordDispatch(priorityReference("gone"), deriveProjectKey(home));
+		},
+	});
+	assert.equal(startupWarnings(h).length, 1);
+});
+
+test("the user-wide default comes before the recommendation when the last used model is gone", async (t) => {
+	const h = await harness(t, {
+		...cachedPriorities,
+		settings: { defaultProvider: "saved-provider", defaultModel: "saved-model" },
+		prepare: (paths, home) =>
+			new ModelPickerStore(paths).recordDispatch(priorityReference("gone"), deriveProjectKey(home)),
+	});
+	assert.notEqual(h.session.model?.id, "flash-next");
+	await h.picker.reloadCatalogs();
+	assert.notEqual(h.session.model?.id, "flash-next");
+});
+
+test("a last used model that arrives with a later catalog comes before the recommendation", async (t) => {
+	const h = await harness(t, {
+		catalogDocument: priorityCatalog(),
+		pickerOptions: firstUseOptions,
+		prepare: (paths, home) =>
+			new ModelPickerStore(paths).recordDispatch(priorityReference("flash"), deriveProjectKey(home)),
+	});
+	assert.equal(h.session.model?.id, "unknown");
+	assert.equal(startupWarnings(h).length, 1);
+	await login(h);
+	assert.equal(h.session.model?.id, "flash");
+	assert.equal(startupWarnings(h).length, 1, "a later success adds no warning");
+});
+
+test("a choice made after a failed restore is kept when catalogs refresh", async (t) => {
+	const h = await harness(t, {
+		catalogDocument: priorityCatalog(),
+		pickerOptions: firstUseOptions,
+		prepare: (paths, home) =>
+			new ModelPickerStore(paths).recordDispatch(priorityReference("gone"), deriveProjectKey(home)),
+	});
+	await login(h);
+	assert.equal(h.session.model?.id, "flash-next");
+	const flash = (await h.runtime.getAvailable()).find((model) => model.id === "flash");
+	await h.session.setModel(flash);
+	await h.picker.refreshShisaAccount({ signedIn: true });
+	assert.equal(h.session.model?.id, "flash");
+});
+
+for (const [status, code, forgotten] of [
+	[403, "model_not_in_plan", true],
+	[402, "insufficient_balance", false],
+	[429, "free_allowance_exhausted", false],
+	[401, "invalid_api_key", false],
+	[403, "other_denial", false],
+]) {
+	test(`a request refused with ${code} ${forgotten ? "is not a use" : "still counts as a use"}`, async (t) => {
+		const behavior = { catalogDocument: priorityCatalog(), pickerOptions: firstUseOptions, chat: [status, code] };
+		const h = await harness(t, behavior);
+		await login(h);
+		const last = () => new ModelPickerStore(h.paths).load().state.last?.modelId;
+		await h.session.prompt("hello");
+		assert.equal(h.session.messages.at(-1).stopReason, "error");
+		assert.equal(last(), forgotten ? undefined : "flash-next");
+
+		behavior.chat = "ok";
+		await h.session.prompt("again");
+		assert.equal(last(), "flash-next", "a later accepted request counts");
+	});
+}
+
+test("a refused model leaves the model used before it as the last used model", async (t) => {
+	const behavior = { catalogDocument: priorityCatalog(), pickerOptions: firstUseOptions, chat: "ok" };
+	const h = await harness(t, behavior);
+	await login(h);
+	await h.session.prompt("hello");
+	behavior.chat = [403, "model_not_in_plan"];
+	const flash = (await h.runtime.getAvailable()).find((model) => model.id === "flash");
+	await h.session.setModel(flash);
+	await h.session.prompt("again");
+	const { state } = new ModelPickerStore(h.paths).load();
+	assert.equal(state.last?.modelId, "flash-next");
+	assert.deepEqual(
+		state.recents.global.map(({ modelId }) => modelId),
+		["flash-next"],
+	);
+	assert.equal(h.session.model?.id, "flash", "the current session keeps its model");
 });
