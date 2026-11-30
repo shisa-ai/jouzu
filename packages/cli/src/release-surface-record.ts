@@ -16,9 +16,9 @@
 
 /** The pinned Pi provenance this record was taken from. */
 export const RELEASE_SURFACE_PI_PROVENANCE = {
-	version: "1.5.2",
-	tag: "v1.5.2",
-	commit: "b4afdddf44e059c67ccf5097e5317d913521b470",
+	version: "1.7.0",
+	tag: "v1.7.0",
+	commit: "fb0fe823539f6d04850f6e34748c01f01f212e1f",
 } as const;
 
 /** `pi`, `service`, or a bundled release-extension package ID. */
@@ -140,9 +140,9 @@ export const RELEASE_SURFACES: readonly ReleaseSurface[] = [
 	piSurface("pi.transcript.assistantMessage"),
 	piSurface("pi.transcript.toolExecution"),
 	// Bundled release extensions.
-	extensionSurface("pi-schedule-prompt.commands", "pi-schedule-prompt", "0.4.1", "upstream-owned"),
-	extensionSurface("pi-schedule-prompt.tools", "pi-schedule-prompt", "0.4.1", "out-of-scope"),
-	extensionSurface("pi-schedule-prompt.status", "pi-schedule-prompt", "0.4.1", "upstream-owned"),
+	extensionSurface("pi-schedule-prompt.commands", "pi-schedule-prompt", "0.5.1", "upstream-owned"),
+	extensionSurface("pi-schedule-prompt.tools", "pi-schedule-prompt", "0.5.1", "out-of-scope"),
+	extensionSurface("pi-schedule-prompt.status", "pi-schedule-prompt", "0.5.1", "upstream-owned"),
 	extensionSurface(
 		"@vanillagreen/pi-background-tasks.tools",
 		"@vanillagreen/pi-background-tasks",
@@ -167,8 +167,8 @@ export const RELEASE_SURFACES: readonly ReleaseSurface[] = [
 	extensionSurface("pi-multiloop.commands", "pi-multiloop", "0.4.1", "upstream-owned"),
 	extensionSurface("pi-multiloop.tools", "pi-multiloop", "0.4.1", "out-of-scope"),
 	extensionSurface("pi-multiloop.status", "pi-multiloop", "0.4.1", "upstream-owned"),
-	extensionSurface("@sting8k/pi-vcc.commands", "@sting8k/pi-vcc", "0.7.2", "upstream-owned"),
-	extensionSurface("@sting8k/pi-vcc.tools", "@sting8k/pi-vcc", "0.7.2", "out-of-scope"),
+	extensionSurface("@sting8k/pi-vcc.commands", "@sting8k/pi-vcc", "0.12.1", "upstream-owned"),
+	extensionSurface("@sting8k/pi-vcc.tools", "@sting8k/pi-vcc", "0.12.1", "out-of-scope"),
 	extensionSurface("pi-skill-dollar.autocomplete", "pi-skill-dollar", "0.2.0", "upstream-owned"),
 	// Service-owned account screens.
 	serviceSurface("service.account.dashboard"),

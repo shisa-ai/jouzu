@@ -15,6 +15,7 @@ jouzu-cli-flow-control-offNotice1 = 此工作階段的流程控制已關閉：�
 jouzu-cli-flow-control-offNotice2 = 作業和任務透過各自的通知路徑執行並回報。
 jouzu-cli-flow-control-offNotice3 = 執行 /flow on 可重新開啟；/flow runtime 仍可回報建置資訊。
 jouzu-cli-flow-control-providerPause = 流程控制已因 { $reason } 而暫停。傳送下一則訊息即可恢復自動處理。執行 /flow 查看詳情。
+jouzu-cli-flow-control-repeatStopped = 助理反覆執行相同的 { $tool } 呼叫，已停止本次回覆。
 jouzu-cli-flow-control-heldInput = 流程控制正在保留您的訊息：{ $reason }。執行 /flow 查看解除操作。
 jouzu-cli-flow-control-recoveryHold = 流程控制正在保留自動工作：{ $reason }。執行 /flow 查看解除操作。
 jouzu-cli-flow-control-cannotSwitch = 此工作階段無法切換流程控制。

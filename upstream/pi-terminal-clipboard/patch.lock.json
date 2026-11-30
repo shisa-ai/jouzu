@@ -1,11 +1,11 @@
 {
 	"schemaVersion": 1,
 	"package": "@earendil-works/pi-coding-agent",
-	"version": "1.5.2",
+	"version": "1.7.0",
 	"files": {
 		"dist/utils/clipboard.js": {
-			"before": "0b296fef43d637ac463a5be20702118400a73eec6fbf9fb6986c1febbb089909",
-			"after": "e41b1212f49be33a7aa1a1d4aa97eb653ad08fe85da8e0743c3d728597eb76b7"
+			"before": "5122633de7e29a0ea275b508259cb981bb0948a68e6f5e974e130cb529aaea9d",
+			"after": "dd7ba5ef75ce4df631b2f77aca5493eafc2617cf7af7d756d46c4ec1c19cbbeb"
 		}
 	},
 	"additions": {

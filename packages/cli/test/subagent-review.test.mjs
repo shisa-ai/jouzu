@@ -46,6 +46,12 @@ function fixture(t) {
 
 test("review completion ignores untracked scheduler runtime writes without hiding source coverage", async (t) => {
 	const f = fixture(t);
+	const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = join(f.root, "agent");
+	t.after(() => {
+		if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+	});
 	const storage = new CronStorage(f.cwd);
 	storage.save({ version: 1, jobs: [{ id: "fixture", enabled: false, runCount: 0 }] });
 	let child;
@@ -184,13 +190,21 @@ for (const [name, code, coverage] of [
 		const before = f.snapshot();
 		f.write(name, "racing file");
 		const original = fs.lstatSync;
+		// The snapshot joins names to Git's resolved root, which differs from the fixture path when the
+		// temporary directory is reached through a symlink, as on macOS.
+		const target = join(f.git("rev-parse", "--show-toplevel").trim(), name);
+		let failures = 0;
 		t.mock.method(fs, "lstatSync", (path, ...args) => {
-			if (path === join(f.cwd, name)) throw Object.assign(new Error("fixture stat failure"), { code });
+			if (path === target) {
+				failures++;
+				throw Object.assign(new Error("fixture stat failure"), { code });
+			}
 			return original(path, ...args);
 		});
 		syncBuiltinESMExports();
 		try {
 			const after = captureReviewCandidate(f.cwd);
+			assert.equal(failures, 1, "the snapshot reached the failing path");
 			assert.equal(after.coverage, coverage);
 			if (coverage === "git-worktree") assert.deepEqual(after, before);
 		} finally {

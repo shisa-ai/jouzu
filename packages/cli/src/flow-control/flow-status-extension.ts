@@ -10,6 +10,7 @@ import {
 	INTERRUPTED_PAUSE,
 	isAdmissionPause,
 	isProviderPause,
+	isRepeatPause,
 	REOPENED_PAUSE,
 } from "./flow-pause.js";
 import { styleFlowReport } from "./flow-report-style.js";
@@ -67,6 +68,7 @@ export function flowPauseCode(reason: string): string {
 	if (reason === REOPENED_PAUSE) return "reopened";
 	if (reason === COMMAND_PAUSE) return "command";
 	if (isProviderPause(reason)) return "provider";
+	if (isRepeatPause(reason)) return "repeat";
 	if (isAdmissionPause(reason)) return "admission";
 	return "other";
 }
@@ -184,14 +186,14 @@ export function createFlowStatusExtension(options: FlowStatusOptions): InlineExt
 	return {
 		name: "jouzu-flow-status",
 		/**
-		 * Announce a newly raised pause. Interrupts are reported only when input is held; provider
-		 * failures are always reported so the user knows future automatic turns need intervention.
+		 * Announce a newly raised pause. Interrupts are reported only when input is held; provider failures
+		 * and repeated calls are always reported so the user knows future automatic turns need intervention.
 		 */
 		async announcePause() {
 			void publishStatus();
 			const reason = options.ingress().automatedPause();
 			if (!reason || !announce || !flowOn(options)) return;
-			if (isProviderPause(reason)) {
+			if (isProviderPause(reason) || isRepeatPause(reason)) {
 				announce(text("providerPause", { reason: flowPauseText(reason, catalog, 200) }));
 				return;
 			}

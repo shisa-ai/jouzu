@@ -1621,6 +1621,7 @@ jouzu-cli-flow-pause-command = { $command } で保留中
 jouzu-cli-flow-pause-admission = フロー制御の受け付けに失敗しました（{ $code }）
 jouzu-cli-flow-pause-provider = プロバイダーへのリクエストが失敗しました
 jouzu-cli-flow-pause-providerDetail = プロバイダーへのリクエストが失敗しました（{ $detail }）
+jouzu-cli-flow-pause-repeat = アシスタントが同じ { $tool } 呼び出しを繰り返しました
 jouzu-cli-flow-status-resumeAutomation = `/flow resume` で自動実行を再開するか、新しいメッセージを送信してください。
 jouzu-cli-flow-status-otherRecoveryBlockersHeading = その他の復旧ブロッカー
 jouzu-cli-flow-status-statusIncompleteHeading = 状態が不完全

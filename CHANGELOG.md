@@ -7,19 +7,25 @@
 - List up to three recent sessions from the current folder, and other folders with sessions, under the startup banner. `/resume <number>` opens a listed session and `/resume <text>` opens the picker with that search. Set `JOUZU_STARTUP_SESSIONS` to `project` or `off` to narrow or hide the list. See [Configuration](docs/configuration.md#recent-sessions-at-startup).
 - Publish read-only TextGuard and flow-control state as JSON status (`jouzu-textguard`, `jouzu-flow`) to RPC clients, and to ACP hosts that opt in, as `_jouzu/status` notifications: mode, items waiting for review, holds with stable reason codes, and uncertain attempts. See [TextGuard](docs/textguard.md#notifications), [Flow control](docs/flow-control.md#rpc-and-acp-clients), and [ACP](docs/acp.md#jouzu-status).
 - Report a provider's rejection of an image in the conversation and add `/images omit` and `/images restore`, so a session whose image a provider refuses can continue. RPC clients receive the state as `jouzu-images` status JSON. See [Models](docs/models.md#images-a-provider-rejects).
+- End a turn when the assistant keeps repeating the same tool call with nothing new, and pause automated work such as goals until your next message. Identical rounds of `read`, `grep`, `find`, `ls`, `edit`, `write`, or `vcc_recall` calls are noted at three, blocked at five, and end the turn at eight, including cycles of two or three calls. For every tool, 50 quick identical rounds end the turn. Clients see the pause code `repeat`. See [Repeated calls](docs/tools.md#repeated-calls).
 
 ### Changed
 
 - Retry transient provider failures for up to 50 attempts with jittered backoff: 1s, 2s, 4s, 15s, 30s, 60s, 2m, 4m, then 8m. Compaction, branch summaries, and bug-report summaries keep a 3-retry, 60-second budget. See [Configuration](docs/configuration.md#provider-retries).
+- Show recognized Shisa inference errors as the server's message and one error code instead of a JSON object. Authentication, balance, plan-access, and exhausted free-allowance failures end the turn without another attempt; rate, traffic, capacity, and temporary verification failures stay in the retry budget. The error code decides, not billing or quota wording in the message. See [Shisa](docs/shisa.md#inference-errors).
 
 ### Fixed
 
 - Send TextGuard messages to RPC and ACP clients as notifications instead of stderr.
 - Announce a flow-control recovery hold once per hold, and never after it was released.
 - Make Stop final. A prompt stopped before its turn starts is cancelled instead of running later; RPC answers it with the disposition `aborted`, and ACP reports `cancelled`. A model request the Stop reaches before the provider receives it no longer holds later messages for a recovery decision. See [Flow control](docs/flow-control.md#stopping-a-turn).
+- Send automated input, such as a task continuation or a job result, once automatic work resumes when a Stop, session switch or quit reached it before the provider received it. It was dropped before. `/flow resolve <attempt> retry` now also offers that attempt's work again; before, the work stayed blocked. See [Flow control](docs/flow-control.md#stopping-a-turn).
 - Keep Flow state usable when the Jouzu home folder moves or is reached through another absolute path. See [Flow control](docs/flow-control.md#branches-and-resuming).
 - Wait for another live process that is applying the profile at startup instead of exiting with a misleading "profile state is unreadable" error.
 - Leave nothing behind for a session that is started and closed without a message. Flow state and the session file are written the first time Flow records something; background-task state and the child-agent owner lock are created on first use. See [Flow control](docs/flow-control.md#branches-and-resuming).
+- Let models leave out optional tool arguments on OpenAI Responses endpoints. Jouzu now sends `strict: false` with each function tool that does not set it; without it, the endpoint could require every argument, and models filled the unused ones with placeholder values. A model configured with `supportsStrictMode: false` does not receive the field. Gateway catalogs can set `supportsStrictMode` for Chat Completions models.
+- Keep `vcc_recall` searchable when a provider makes the assistant fill in every argument. A placeholder range disabled the search, and the assistant could repeat the call without end. A call that names entries that do not exist now runs its query, and one with every argument at its default shows recent entries. See [Tools](docs/tools.md#compaction).
+- Point the assistant to each user request after compaction instead of one range that also covered everything between them, which could load most of the compacted history again. See [Tools](docs/tools.md#compaction).
 - Stop a runtime that exits during a background model catalog refresh from delaying the next start by about 30 seconds. On exit, Jouzu waits for catalog saves that are already running and starts no new ones.
 
 ## 0.2.6 - 2026-11-16

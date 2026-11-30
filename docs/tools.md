@@ -72,9 +72,26 @@ Set `exposure` to `direct` to declare a server's tools immediately, or `hidden` 
 [pi-vcc](https://github.com/sting8k/pi-vcc), based on [VCC](https://github.com/lllyasviel/VCC), compacts the conversation without a model call when it nears or exceeds the context window.
 
 - Compaction shortens the active transcript. Running work continues.
-- Summaries retain a recall range for indexed user requests and later corrections. The assistant is instructed to read those requests before continuing, following pagination and expanding truncated entries. This reference survives repeated compaction even when goal bullets or transcript excerpts omit details. Requests without a recall index are not assigned one; a recall reference cannot guarantee that the assistant follows the instruction.
-- `vcc_recall` retrieves details from the current session, including entries removed from the active transcript. It cannot start compaction.
+- Summaries list the recall index of each user request and later correction, and tell the assistant to read them once, in order, before continuing. The list survives repeated compaction even when goal bullets or transcript excerpts omit details. It holds up to 40 requests: the first five and the latest 35. Requests without a recall index are not assigned one, and objectives set with `/goal` or `/multiloop` arrive in their own messages. A recall reference cannot guarantee that the assistant follows the instruction.
+- `vcc_recall` retrieves details from the current session, including entries removed from the active transcript. Each call runs one operation: `mode: "touched"`, `expand`, `range`, or `query`, in that order when several are filled in. The result names what it did not use. It cannot start compaction.
+- Some providers make the assistant fill in every tool argument. `vcc_recall` reads a `[0, 0]` or negative range beside another operation as no range. When the entries a call names do not exist and it has another operation, it runs that one and says so. A call with every argument at its default shows recent entries.
 - `compact_context` lets the assistant request compaction explicitly. Compaction waits until the current run settles and queued messages have been handled. After successful compaction, the agent continues; a failure reports the problem without automatically continuing.
+
+## Repeated calls
+
+Jouzu ends a turn when the assistant keeps making the same tool calls and learns nothing from them. It counts rounds: one set of calls repeated, or a cycle of two or three sets. A round counts only when its tools, arguments, and results all match the round before it; for `vcc_recall`, matching arguments are enough. Any other call, a new result, a reply, a new message from you, or compaction starts the count again. Calls with different arguments are not repeats, even when they fail the same way.
+
+| Identical rounds in a row | `read`, `grep`, `find`, `ls`, `edit`, `write`, `vcc_recall` | `bash`, `powershell` |
+| --- | --- | --- |
+| 3 and 4 | The result says that repeating it returns nothing new | No change |
+| 5 to 7 | Blocked; the assistant is told to do something else | A suggestion to wait without polling, on every fifth round |
+| 8 | Blocked, and the turn ends | Same as above |
+
+- Ending the turn pauses automated work, such as a goal, until your next message or `/flow resume`. See [Flow control](flow-control.md#commands).
+- With flow control off, the turn still ends, but a goal can start another one.
+- A subagent that is stopped this way reports that it ended without a complete answer.
+- For every tool, 50 identical rounds in a row end the turn. A round whose tools take two seconds or longer is waiting for something, so it starts that count again.
+- Other tools have no other limit.
 
 ## Bundled and added packages
 

@@ -1,45 +1,45 @@
 {
 	"schemaVersion": 2,
 	"repository": "https://github.com/earendil-works/pi",
-	"tag": "v1.5.2",
-	"tagCommit": "b4afdddf44e059c67ccf5097e5317d913521b470",
-	"commit": "b4afdddf44e059c67ccf5097e5317d913521b470",
+	"tag": "v1.7.0",
+	"tagCommit": "fb0fe823539f6d04850f6e34748c01f01f212e1f",
+	"commit": "fb0fe823539f6d04850f6e34748c01f01f212e1f",
 	"packages": {
 		"@earendil-works/pi-coding-agent": {
-			"version": "1.5.2",
-			"integrity": "sha512-mUWI04rqF1Vd/m1q+Ps1XeWsTXEVvRUnsmRa83I3Dzua0Tx5bYS93imeqtIfrXf7PkkaR6ERz+AuQhIJlom5yA=="
+			"version": "1.7.0",
+			"integrity": "sha512-opRelA1oqV/o+cByICMYU87oiHuICeCkghHMqsZsDwDz9F6qo8HFhoH4J/wZkr6tBeFor7ryOSwEmpZsusYrbA=="
 		},
 		"@earendil-works/pi-server": {
 			"version": "1.1.0",
 			"integrity": "sha512-L7yMVtBezWHo8KppSPULW89u1Tiu3c5bkU5/LIL25UgsTAZHU0K6U1iD6gJrbHAdTnl1wt6HBhqz7ZkjpzmkWg=="
 		}
 	},
-	"reviewedAt": "2026-11-15",
+	"reviewedAt": "2026-11-29",
 	"compatibilityStatus": "qualified",
 	"deviations": [
 		{
 			"path": "upstream/vcc-goals/patch.lock.json",
-			"sha256": "c9b79429a98d2629fb1ad5f0a78b1ceda695bb8d7339355ff40b077c79649e21"
+			"sha256": "e3870fec689fb581170f8f26a86013eb2aedd4ed0cfb19f7177f0cb1b9d97bdd"
 		},
 		{
 			"path": "upstream/pi-content-policy/patch.lock.json",
-			"sha256": "31ac37a4b816fb92faf74c0c2bb45a60021f49835fc384db4542445be8082748"
+			"sha256": "187117e2740e43c4b32ff57bbab763b426a69ff84b7c94cb37200d616fb190be"
 		},
 		{
 			"path": "upstream/pi-flow-control/patch.lock.json",
-			"sha256": "43a349c177753de92823168384e29efa3f2a1c69408289cf34cd03fd14fbe709"
+			"sha256": "e04e30c62cfa2902b38f6405d416c35b2c940a8d49ab23cad7845297a407cb7f"
 		},
 		{
 			"path": "upstream/pi-provider-receipts/patch.lock.json",
-			"sha256": "09d974014777fd7402bd986af930d21633fd63cba44052b864f682b3c23eb4dc"
+			"sha256": "beda0ba8e86d95dc7b446068939adb03a17955d591f3dd7b32217bf272e0f7c7"
 		},
 		{
 			"path": "upstream/pi-terminal-clipboard/patch.lock.json",
-			"sha256": "910f0212597dc0cbcccdc1a9b89a2cdcbef1aafd8368d930b55867dd28bb4fc6"
+			"sha256": "703b9461cc329eb82145878a6592c168a9d0cdb7f4388dc7eeb8e027428e588f"
 		},
 		{
 			"path": "upstream/pi-path-utils/patch.lock.json",
-			"sha256": "e11b16f62514d439923401f2c6f54d6999e5cc11c95bed71ea2735897663d3e7"
+			"sha256": "73b52ce2d110d8a922a5afc9a06d94839167bcf168772723e47612bced00a761"
 		},
 		{
 			"path": "upstream/background-flow/patch.lock.json",

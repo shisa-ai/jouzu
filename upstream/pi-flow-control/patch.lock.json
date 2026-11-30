@@ -1,15 +1,15 @@
 {
 	"schemaVersion": 1,
 	"package": "@earendil-works/pi-agent-core",
-	"version": "1.5.2",
+	"version": "1.7.0",
 	"files": {
 		"dist/agent.js": {
 			"before": "f45ae001e2b14fced8ae151f0a00303b5fbdb5fc4b25418d45de6a5546f48a8c",
 			"after": "ffb0ac1340aa4749b984640530e52edacd3e2f77db57972dbbbe22212f5984cf"
 		},
 		"dist/agent-loop.js": {
-			"before": "22ee81f9977e211044c1ad41a763876c793ca7fc1c5b39b9fa7f76f3cb281129",
-			"after": "f2b40fc13bfc2821966f57fce056b2f3fbb6f9cbf8eb60d9104ceed8f1a05908"
+			"before": "804c6b15e67f265cb1fe5f09b4e0c7a3fd502e3e5f086ae0378ca6864436b75e",
+			"after": "ca4478b05f82ba01050ef8bfa87361d6fe4cba5402149404f91f0b5292e44c5b"
 		},
 		"dist/agent.d.ts": {
 			"before": "05968f90cf20eec86cfd352c6a87dff94f7e177d8579c3864697e8a7bb773ace",

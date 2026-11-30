@@ -113,9 +113,25 @@ export const PI_SETTINGS_ITEM_IDS: Readonly<
 		labelId: "jouzu.cli.piUi.settings.mermaidRendering.label",
 		descriptionId: "jouzu.cli.piUi.settings.mermaidRendering.description",
 	},
-	"cache-miss-notices": {
-		labelId: "jouzu.cli.piUi.settings.cacheMissNotices.label",
-		descriptionId: "jouzu.cli.piUi.settings.cacheMissNotices.description",
+	notices: {
+		labelId: "jouzu.cli.piUi.settings.notices.label",
+		descriptionId: "jouzu.cli.piUi.settings.notices.description",
+	},
+	cacheMisses: {
+		labelId: "jouzu.cli.piUi.settings.cacheMisses.label",
+		descriptionId: "jouzu.cli.piUi.settings.cacheMisses.description",
+	},
+	cacheWarming: {
+		labelId: "jouzu.cli.piUi.settings.cacheWarmingNotice.label",
+		descriptionId: "jouzu.cli.piUi.settings.cacheWarmingNotice.description",
+	},
+	compactionCosts: {
+		labelId: "jouzu.cli.piUi.settings.compactionCosts.label",
+		descriptionId: "jouzu.cli.piUi.settings.compactionCosts.description",
+	},
+	reasoningDrops: {
+		labelId: "jouzu.cli.piUi.settings.reasoningDrops.label",
+		descriptionId: "jouzu.cli.piUi.settings.reasoningDrops.description",
 	},
 	"collapse-changelog": {
 		labelId: "jouzu.cli.piUi.settings.collapseChangelog.label",
@@ -124,10 +140,6 @@ export const PI_SETTINGS_ITEM_IDS: Readonly<
 	"quiet-startup": {
 		labelId: "jouzu.cli.piUi.settings.quietStartup.label",
 		descriptionId: "jouzu.cli.piUi.settings.quietStartup.description",
-	},
-	"install-telemetry": {
-		labelId: "jouzu.cli.piUi.settings.installTelemetry.label",
-		descriptionId: "jouzu.cli.piUi.settings.installTelemetry.description",
 	},
 	"default-project-trust": {
 		labelId: "jouzu.cli.piUi.settings.defaultProjectTrust.label",
@@ -174,7 +186,7 @@ export const PI_SETTINGS_ITEM_IDS: Readonly<
 		labelId: "jouzu.cli.piUi.settings.theme.label",
 		descriptionId: "jouzu.cli.piUi.settings.theme.description",
 	},
-	"anthropic-extra-usage": {
+	anthropicExtraUsage: {
 		labelId: "jouzu.cli.piUi.settings.anthropicExtraUsage.label",
 		descriptionId: "jouzu.cli.piUi.settings.anthropicExtraUsage.description",
 	},
@@ -220,8 +232,6 @@ const EXACT_TEXT_IDS: readonly string[] = Object.freeze([
 	"jouzu.cli.piUi.theme.lightDescription",
 	"jouzu.cli.piUi.theme.darkTitle",
 	"jouzu.cli.piUi.theme.darkDescription",
-	"jouzu.cli.piUi.submenu.hintFilterBack",
-	"jouzu.cli.piUi.submenu.hintBack",
 	"jouzu.cli.piUi.trust.title",
 	"jouzu.cli.piUi.trust.savedNone",
 	"jouzu.cli.piUi.trust.sessionTrusted",
@@ -379,6 +389,12 @@ function buildTextTranslator(catalog: CatalogBundle): (raw: string) => string {
 				);
 			}
 		}
+		const submenuHint = /^(Type to filter · )?(.+?) to select · (.+?) to go back$/u.exec(trimmed);
+		if (submenuHint) {
+			const [, filter, confirm, cancel] = submenuHint;
+			const id = filter ? "jouzu.cli.piUi.submenu.hintFilterBack" : "jouzu.cli.piUi.submenu.hintBack";
+			return raw.replace(trimmed, catalogText(catalog, id, { confirm, cancel }));
+		}
 		const exact = exactMap.get(trimmed);
 		if (exact) return raw.replace(trimmed, exact);
 
@@ -447,8 +463,6 @@ function buildTranslators(catalog: CatalogBundle): Translators {
 	const hintMap = new Map<string, string>([
 		[catalogText(en, "jouzu.cli.piUi.settings.empty"), catalogText(catalog, "jouzu.cli.piUi.settings.empty")],
 		[catalogText(en, "jouzu.cli.piUi.settings.noMatch"), catalogText(catalog, "jouzu.cli.piUi.settings.noMatch")],
-		[catalogText(en, "jouzu.cli.piUi.settings.hintSearch"), catalogText(catalog, "jouzu.cli.piUi.settings.hintSearch")],
-		[catalogText(en, "jouzu.cli.piUi.settings.hintPlain"), catalogText(catalog, "jouzu.cli.piUi.settings.hintPlain")],
 	]);
 	const selectNoMatchEn = catalogText(en, "jouzu.cli.piUi.select.noMatch");
 	const selectNoMatchLocal = catalogText(catalog, "jouzu.cli.piUi.select.noMatch");
@@ -470,7 +484,18 @@ function buildTranslators(catalog: CatalogBundle): Translators {
 
 	return {
 		text,
-		settingsHint: (value) => translateSpaced(value, hintMap),
+		settingsHint: (value) => {
+			const match = /^(\s*)(Type to search · )?(.+?) to change · (.+?) to cancel$/u.exec(value);
+			if (!match) return translateSpaced(value, hintMap);
+			const [, leading, search, change, cancel] = match;
+			return (
+				leading +
+				catalogText(catalog, search ? "jouzu.cli.piUi.settings.hintSearch" : "jouzu.cli.piUi.settings.hintPlain", {
+					change,
+					cancel,
+				})
+			);
+		},
 		selectNoMatch: (value) =>
 			value.includes(selectNoMatchEn) ? value.replace(selectNoMatchEn, selectNoMatchLocal) : value,
 		oauthTitle: (value) => {
@@ -593,6 +618,7 @@ function localizeSettingsValues(list: SettingsList, catalog: CatalogBundle): Arr
 				key = original;
 			const fixed: Record<string, Record<string, string>> = {
 				warnings: { configure: "configure" },
+				notices: { configure: "configure" },
 				"model-thinking": { none: "none" },
 				"http-idle-timeout": { disabled: "disabled" },
 				"default-project-trust": { Ask: "ask", "Always trust": "alwaysTrust", "Never trust": "neverTrust" },

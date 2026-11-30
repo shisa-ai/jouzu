@@ -88,6 +88,35 @@ test("deferred Responses tool declarations are normalized without altering conve
 	assert.equal(result.input[2].tools[0].defer_loading, true);
 });
 
+test("Responses function tools state non-strict sampling unless the tool or model decides", () => {
+	const bare = () => ({ type: "function", name: "recall", parameters: { type: "object", properties: {} } });
+	const payload = {
+		tools: [
+			bare(),
+			{ ...bare(), strict: true },
+			{ ...bare(), strict: null },
+			{ type: "namespace", name: "n", tools: [bare()] },
+		],
+		input: [{ type: "additional_tools", role: "developer", tools: [bare()] }],
+	};
+	const original = structuredClone(payload);
+	const result = normalizeResponsesToolSchemas(model, payload);
+	assert.equal(result.tools[0].strict, false, "an omitted strict lets Responses make optional arguments required");
+	assert.equal(result.tools[1].strict, true);
+	assert.equal(result.tools[2].strict, null);
+	assert.equal(result.tools[3].tools[0].strict, false);
+	assert.equal(result.input[0].tools[0].strict, false);
+	assert.deepEqual(payload, original);
+	assert.equal(normalizeResponsesToolSchemas(model, result), result);
+	const opted = { tools: [bare()] };
+	assert.equal(
+		normalizeResponsesToolSchemas({ ...model, compat: { supportsStrictMode: false } }, opted),
+		opted,
+		"a model that explicitly rejects the field never receives it",
+	);
+	assert.equal(normalizeResponsesToolSchemas({ api: "openai-completions" }, opted), opted);
+});
+
 test("normalization uses the prepared Responses protocol and leaves other payloads alone", () => {
 	const payload = { tools: [tool()] };
 	for (const api of ["openai-responses", "openai-codex-responses", "azure-openai-responses"]) {
@@ -143,6 +172,8 @@ test("Pi sends normalized tool schemas through the Responses transport without c
 	).result();
 	assert.equal(body.tools[0].parameters.properties.level.format, undefined);
 	assert.equal(body.tools[0].parameters.properties.settings.anyOf[0].properties.delay.format, undefined);
+	assert.equal(body.tools[0].strict, false);
+	assert.equal(body.tools[0].parameters.required.includes("level"), false);
 	assert.deepEqual(schema, before);
 	assert.equal(body.reasoning.effort, "xhigh");
 	assert.equal(body.max_output_tokens, 128000);

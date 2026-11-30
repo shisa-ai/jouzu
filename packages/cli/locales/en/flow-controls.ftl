@@ -15,6 +15,7 @@ jouzu-cli-flow-control-offNotice1 = Flow control is off for this session: nothin
 jouzu-cli-flow-control-offNotice2 = Jobs and tasks run and report through their own delivery paths.
 jouzu-cli-flow-control-offNotice3 = Run /flow on to turn flow control back on; /flow runtime still reports builds.
 jouzu-cli-flow-control-providerPause = Flow control paused after { $reason }. Automated work resumes on your next message. Run /flow for details.
+jouzu-cli-flow-control-repeatStopped = Stopped this reply: the assistant kept repeating the same { $tool } call.
 jouzu-cli-flow-control-heldInput = Flow control is holding your message: { $reason }. Run /flow for the control that releases it.
 jouzu-cli-flow-control-recoveryHold = Flow control is holding automated work: { $reason }. Run /flow for the control that releases it.
 jouzu-cli-flow-control-cannotSwitch = This session cannot switch flow control.

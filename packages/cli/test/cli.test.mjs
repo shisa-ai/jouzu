@@ -731,8 +731,8 @@ test("machine-readable startup stays protocol-only and asks no question", () => 
 			.filter(Boolean)
 			.map((line) => JSON.parse(line));
 		assert.deepEqual(
-			events.map((event) => event.type),
-			["session"],
+			events.map((event) => (event.type === "entry_appended" ? [event.type, event.entry?.customType] : event.type)),
+			["session", ["entry_appended", "jouzu-language-contract-v1"]],
 		);
 		assert.doesNotMatch(json.stdout, /\?/u);
 		assert.doesNotMatch(json.stderr, /\?/u);

@@ -1644,6 +1644,7 @@ jouzu-cli-flow-pause-command = held from { $command }
 jouzu-cli-flow-pause-admission = flow admission failed ({ $code })
 jouzu-cli-flow-pause-provider = a provider request failed
 jouzu-cli-flow-pause-providerDetail = a provider request failed ({ $detail })
+jouzu-cli-flow-pause-repeat = the assistant kept repeating the same { $tool } call
 jouzu-cli-flow-status-resumeAutomation = Resume automation with /flow resume, or send a new message.
 jouzu-cli-flow-status-otherRecoveryBlockersHeading = Other recovery blockers
 jouzu-cli-flow-status-statusIncompleteHeading = Status incomplete

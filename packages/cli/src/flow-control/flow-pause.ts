@@ -15,6 +15,7 @@ export const COMMAND_PAUSE = "held from /flow";
 
 const ADMISSION_PREFIX = "flow admission failed (";
 const PROVIDER_PREFIX = "a provider request failed";
+const REPEAT_PREFIX = "the assistant kept repeating the same tool call (";
 
 /** A flow invariant refused an input; the code names which one. */
 export const admissionPause = (code: string): string => `${ADMISSION_PREFIX}${code})`;
@@ -27,6 +28,10 @@ export const isAdmissionPause = (reason: string): boolean => reason.startsWith(A
 export const providerPause = (detail: string): string =>
 	detail ? `${PROVIDER_PREFIX} (${flowDiagnosticText(detail)})` : PROVIDER_PREFIX;
 export const isProviderPause = (reason: string): boolean => reason.startsWith(PROVIDER_PREFIX);
+
+/** The assistant repeated a tool call that returned nothing new until the turn was ended. */
+export const repeatPause = (tools: string): string => `${REPEAT_PREFIX}${flowDiagnosticText(tools, 64)})`;
+export const isRepeatPause = (reason: string): boolean => reason.startsWith(REPEAT_PREFIX);
 
 const PAUSE_TEXT_ID = "jouzu.cli.flow.pause";
 
@@ -42,6 +47,8 @@ export function flowPauseText(reason: string, catalog: CatalogBundle = defaultCa
 	if (reason === COMMAND_PAUSE) return text("command", { command: "/flow" });
 	if (isAdmissionPause(reason) && reason.endsWith(")"))
 		return text("admission", { code: flowDiagnosticText(reason.slice(ADMISSION_PREFIX.length, -1), 64) });
+	if (isRepeatPause(reason) && reason.endsWith(")"))
+		return text("repeat", { tool: flowDiagnosticText(reason.slice(REPEAT_PREFIX.length, -1), 64) });
 	if (reason === PROVIDER_PREFIX) return text("provider");
 	if (reason.startsWith(`${PROVIDER_PREFIX} (`) && reason.endsWith(")"))
 		return text("providerDetail", {

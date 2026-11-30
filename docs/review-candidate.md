@@ -16,10 +16,9 @@ files:
 - `.pi/schedule-prompts.json`
 - `.pi/schedule-prompts.json.tmp`
 
-The scheduler writes its job store and atomic-write temporary file at these
-paths. Changes to either excluded file, including job definitions stored there,
-do not change the review fingerprint. Track a file if its changes must be part of
-the review candidate.
+The scheduler stores jobs in the Jouzu agent directory. The exclusions above
+cover leftover workspace files from `pi-schedule-prompt` before `0.5.0`. Track
+one of these files if its changes must be part of the review candidate.
 
 Tracked files at those paths remain covered, including staged and unstaged edits
 and deletions. Symlinks and other project files remain covered. The exclusion does

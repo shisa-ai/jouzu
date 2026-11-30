@@ -1,55 +1,55 @@
 {
 	"schemaVersion": 1,
 	"package": "@earendil-works/pi-coding-agent",
-	"version": "1.5.2",
+	"version": "1.7.0",
 	"files": {
 		"dist/main.js": {
-			"before": "29d5564f1a397eeb8a9c771b8e42c4fb88420e676bddbd096854a3ad84f4d49e",
-			"after": "06152cf9671940a5ad1de3a6fe34e79689bf666d56610985e551507ba403a5a7"
+			"before": "4351b7e992e1b55f41c8bfcdb155d7436b3e12db9cad4d0f5e3f8d022f220c43",
+			"after": "a0f68e13873d9f6173b108214514f8af6bfb4605bab1c29811e315d133e512ff"
 		},
 		"dist/modes/print-mode.js": {
-			"before": "d299d32642059b61e040e4da815f6d47e2db35f8b2a2f2d8b3e2103c0260ce78",
-			"after": "3f533101a276008b03e37583771237e5aa367021ae0ee9fe1d569b003c55da9d"
+			"before": "8cb15a868520ecc391c2ff426ff10fc992949cf402db6bfd739878afe02298ad",
+			"after": "7dc08b2f99208c6f890dc881f3dd629698d4e3fda12a14879ebd14050eb32e4a"
 		},
 		"dist/main.d.ts": {
-			"before": "cf197873ee07f73d5682fe2236e24989714d1f5c1acf8820264e570a5c17dadc",
-			"after": "7eb9bccc179c74aa02f070818f74bdef21b0abb271ecfb902844733c5e7c6946"
+			"before": "d453efb8ec8cd64f53ced057ed3c92b1adbb4505fd6f3b3a5b80570e334b4983",
+			"after": "b79d3e71753199878d972a3429e54d105e43f4e9b0060fc70c2b9b9e51e6dc82"
 		},
 		"dist/modes/interactive/interactive-mode.js": {
-			"before": "a316502682c68544e1950b80e3b19d584c7a43331cfb7029765b5c04d18e4465",
-			"after": "25155418f332cd5058445470929023f7d2026ce7a967f445025409acd4bfec4b"
+			"before": "7e5b0d760ee281e0b6c263a7460c716ab2806c5b1f576a21d2aea0780e03f388",
+			"after": "6fa991229971acb346a4d5388cd150f3b8bb57f16333b57ac97e2ba168bb0315"
 		},
 		"dist/modes/interactive/interactive-mode.d.ts": {
-			"before": "21887f2277e81d34ffb85e5bb669e8f4c929f5bc5a07c55fa069fd62569f5455",
-			"after": "93c915311c2e45f3131cbe3c7880571660ca663fba9f45c91ec4ea291be575ec"
+			"before": "dd1cc111af43d5efe0216444721670054bfb8215122e0b56cdf46bae4c1842be",
+			"after": "dc03681b4663d74121176a2494f898acb70b64f7f8e1eac59035e90e37270bd9"
 		},
 		"dist/modes/interactive/components/custom-editor.js": {
-			"before": "525e207f2da0a1bbda15dc529ed74b820971501ca6ae93d32c6590217e480573",
-			"after": "f616c69bcebc453783b0c94201935031f4507c9ae3eb74e22160ac0faf486942"
+			"before": "2252e212d921d42c260ada76047caad80516759a7094f5d55f7b884203da52b3",
+			"after": "998d0024abcd65e5cfeb1f657b3ac00d42608f5865b5e3dc2ec1d88406b42c80"
 		},
 		"dist/core/resource-loader.js": {
-			"before": "57ece4ebd0ef6429bf45e1a22a7c581813251a988afa67bf2d3158eb752cdecc",
-			"after": "fd89e24a305288afc71d146c517783b1f1cce7c3d7a56345c07993a25b27268f"
+			"before": "86a7f4c1112f11a198ce2f23b4abfd1fb534a003ce0afa226b2b6de655a32295",
+			"after": "e68a8524accc7647e6535c9814fcece960f6f6eaa619e5ea294cc111bf418932"
 		},
 		"dist/core/resource-loader.d.ts": {
-			"before": "31ea300ddc49d687682fecb164b6b1111870cb81c3a4b10ade7e072d22bd087a",
-			"after": "f740d2bee6e71a9d04614e7513716f89d79c0a4671ed0fe570bbb2c774e2ee65"
+			"before": "bd6440b1bfc47910e0c1517c0a81e4c306f3cd8c4385535fce3038ad45904e20",
+			"after": "afbf2dc57592dc4a2bec6626e3dfafbf8c6c687c8c746ecef02245f782218fc2"
 		},
 		"dist/core/sdk.js": {
-			"before": "c43e4e1d49ac3ec4b9f48465bf2081bc5980b55f23d44040d02e9046dea45725",
-			"after": "6ee5cf1d999836f6f2c7e581452339c039caa23ef4c4dee8db16347c2b5bb5df"
+			"before": "3a7c93000e0f84b4e6c8460dfdc3aab0f823bd6490cc1cf36183e5677feffb18",
+			"after": "7ee0b4e30bbae736978bb4621fcc9bd1923295b93cb2e7c4673562125c209cbb"
 		},
 		"dist/core/sdk.d.ts": {
 			"before": "2cb83c8604497198eda83ba4691d9c001c971c6b358af05f42355afc7666c669",
 			"after": "5f16411d2e23147bea01c39d1854fd34d147093e4050f8ab6e6e11c66764f328"
 		},
 		"dist/core/messages.js": {
-			"before": "8688b3f6eb28865f779cac998bd4754d1a4f08703200dfe0dd5a799aa0d42ef6",
-			"after": "5e3e23869301adc711db2011cf0b63bd9cc7b11fb26e5befc4cdd80e94b4ed29"
+			"before": "47736f10fc5853e140a065b7acef7a9e59d85818b82678150b9a921f9ca0308b",
+			"after": "926237a538706caedf1c3548aecb19a81ded7e17de266cdeca95cc010d344c78"
 		},
 		"dist/core/messages.d.ts": {
-			"before": "fdd51b8371984b68f2631f9f64f1259ac77f2d5153068ce75d6158bca27e7a66",
-			"after": "b3746474d2b20b87e8c169bc7d9960ac38298b8c82529b68e2aae0d2914bf37c"
+			"before": "49f13107d48bb353ad4307180f554e040250374d530ab0a9070477918bc4a114",
+			"after": "db82a62baf02985233aba21d3cd9a33d7c6df95c158dd65d89232c54f6b66266"
 		},
 		"dist/core/slash-commands.js": {
 			"before": "093860b01a21d07ee53457e566f46f238d80f51634092713fae832184e7dbb88",
@@ -60,8 +60,8 @@
 			"after": "8d6c43f56046a442a1a4b62b4f646854c5373f56af39c507a2785d7baffb881b"
 		},
 		"dist/core/compaction/compaction.js": {
-			"before": "f51e78ef1da66b5803fc91e185f07b968f8f989ab9326b7744958416aad3f6f6",
-			"after": "1d2d98cfe7531f5aa0ee269fd15889741bcc86cbc2602bf832eec5a53eca36b9"
+			"before": "8a2fe48e5d783b1e3f679cf625d1b691db3a17f7c3df3bbd537888b07df08feb",
+			"after": "330ead935034b924fc056843a8ff8cc62992baf215485778dfb6dd5652d793e9"
 		},
 		"dist/core/compaction/branch-summarization.js": {
 			"before": "f514c832eda6d5598dfae947372f30c67c5e5429bd0bbf8a28de312b7746d0c9",
@@ -72,44 +72,44 @@
 			"after": "c3ce97694653ccaa723b84e46b9f829d8d077b5415526ce84ca51a0169500e0a"
 		},
 		"dist/core/agent-session.js": {
-			"before": "ee756f6f74afe9f8930ebf216c95334605d913a275a0eec2c9702f101baef3c3",
-			"after": "7001bc0cb97f7f876059f92beaf6f69147a40d7a84a4b39e610faad2bc7616d6"
+			"before": "3b3fd8453952e6c892d80f1e04f38462736c4758681a38ca1a865bf73ccb844f",
+			"after": "ef93ae80215bdacd65db0b9091466be90c5cefe16d6d29097157895d96ab786e"
 		},
 		"dist/core/agent-session.d.ts": {
-			"before": "56d24887a400d77a77b428deb1cce25576cac27e18089e722f536d600fa32c3a",
-			"after": "a80f955ae3defa2eb51036e9a949fe6a4683928ef68552290691629bd1364873"
+			"before": "9aac1437bb0b1929e59df01f4f7eeacc9b8f3245563feb9f9fed966885537d3d",
+			"after": "37be6223dca13cefb27942ff5d3f44624d270d9781fa1e5bda9950478b912261"
 		},
 		"dist/core/agent-session-services.js": {
-			"before": "20b7aa4b0657b53fb522ea051df26f72901802e03cc06c89e0a8926388bca601",
-			"after": "2dbf32d506bb6d765224450602fb1a85be1ff3d182cca6d8b25eef6cf1416858"
+			"before": "da0600af052473518c210f548e6aa3cbb5d193f6f9f7ca5660970b498039dc3b",
+			"after": "28f3312138fd86fe4625f4714c44e12a8f13a35038796458d2c675777a3f13e4"
 		},
 		"dist/core/agent-session-services.d.ts": {
 			"before": "ab5dac8701f02587db54abc27d119ea44ebd3708f235d5daf8293abd7b2ea71e",
 			"after": "1102fea6f62342fa5a3daacad627df063aa60b694a1366245de8f740156d9b25"
 		},
 		"dist/core/agent-session-runtime.js": {
-			"before": "44beede45451cef172d7137077e7e84867b9aaa9f20575143fb9a93fcc00261a",
-			"after": "0e0e56a495bf14614c6c5342471833b97d868d1f95ccccaad4f2453fcee2b2fb"
+			"before": "d4a7b91eea5ca280870ebcf05dd8bfe67355dbb7136bd8365466ccae98685582",
+			"after": "af24520586cbb9372bf5ee943ff8b8848b2471613106dce5e9f63c8ee4c8cc84"
 		},
 		"dist/modes/rpc/rpc-mode.js": {
-			"before": "505297dba2df1de3003c0399b3312fd581359a4e27a5e9262b274b6cb5cb4ef3",
-			"after": "2f9f276cbc0cee768c64027c4267578305b70746acbc762f285b57ed168cec11"
+			"before": "ac22c3fc51f351427a575a703706bc72a191271d736fdd213c55a7e4ca50e20e",
+			"after": "0c8550e8c46fa3e955156fef5a78d9608a93b3ac7436bcad27da43f0996e35f8"
 		},
 		"dist/core/extensions/loader.js": {
-			"before": "55e794b969dd4692a553b21767fe876537fe06083586816f62848e76c553ef7c",
-			"after": "2da905b14614b04da347593a5eecf6c18e9604e18b2eebdd4ff954c1aca01bec"
+			"before": "062931f1fcbea5a248040b3b1b2b1c83a6930e3c18d179e0c5cac910dcac576a",
+			"after": "2d464acd6420a2ef6b587016bfdc7e282632c63b7b5918c3b42816f765feeadd"
 		},
 		"dist/core/extensions/runner.js": {
-			"before": "dc7fc776198ec315feecbc8fd5d471453271a3dbf4b1a6a41df342253759a191",
-			"after": "b2eb29d726a30cfcd55966f4084aa12e939a3f9f36685aff7016133f13497259"
+			"before": "f69b040c5144987a467176ccc4bc219423005e93149a569400c95ec6c69164a4",
+			"after": "660313a83f87d993acd5231f05c465573f0846bffa1e0519ae45e6f2bec320f9"
 		},
 		"dist/core/extensions/runner.d.ts": {
 			"before": "70d49293940ade7d2f4372279fd9844a069eab0c4bc95461a88e57068f82fef9",
 			"after": "c9b932667e41d3c80f91867e75e3e39100ee0e73da8bd7457e083c6ce628bb94"
 		},
 		"dist/core/extensions/types.d.ts": {
-			"before": "ac8610b705f18c95f2efb8665293cbca0f6efaa6c000f4247a3b965022d46b3f",
-			"after": "f3f83d370f440bd0893f0b0086b958c60c1630c027117e5603492bce83f30764"
+			"before": "d519fff2a095a6f1691cb1556d7fe0427b64eb18d4761076e4146b992af1fb3c",
+			"after": "8ec4e63f73352cbb241e887e4476f97cf36d9e7b02e88643f66133f63e9e787d"
 		},
 		"dist/core/skills.js": {
 			"before": "806fe63a39cdb5ab6ff4dbbc917e24a3019ead482ede621518ffffc134de2b15",
@@ -120,16 +120,16 @@
 			"after": "c386ceda89fc5e911e0606a330b2b7dd856e5d085f1e16f435d8d434d6302c6e"
 		},
 		"dist/core/session-manager.js": {
-			"before": "7e24f1c857c9f0e7be6485e9be12ba528fad9eea3423abf2c96fc27585a88b61",
-			"after": "a40ee2192d06a33197ca030e3418401460e5791d7689d4cf7f719731adb8eef1"
+			"before": "bd7a15cc87b3e0ee99c9093fcd4b66694eb6fb6a0db9a809fe03d4fa80242e1f",
+			"after": "43f8afe18f3f8b1e404522bfb9ffb6978cf948f3710e1ce24b5c93f4f3b0347e"
 		},
 		"dist/core/session-manager.d.ts": {
 			"before": "ec861a04237f371ef5998e1fe1d02c4acfbeef809ffc1167fa9f7952cad21c44",
 			"after": "f52d88ed2d43c6d9c8a7360374480507149cc1a65e4485933f41dbce79920a65"
 		},
 		"dist/core/model-runtime.js": {
-			"before": "b17018cb70007a194f10b2aaf5ec3631329db20cf853ddc9ce4088e6b4373ab1",
-			"after": "7fbf6687655cc64fa1849e10ca837dac7068b03a71f9ff92eae33d71ee59a097"
+			"before": "0f05531e14ed5309b109a63256e9c9a9a4068d6921cb372b7c8375a93414be58",
+			"after": "715c1feb028d2ab9f3c9f07df292ccd3f67b8aca118d0e27a57b3bf96ff77b09"
 		},
 		"dist/core/model-runtime.d.ts": {
 			"before": "9afd3e379b8fa12030075dbc6c983cc8652bd7c3a41ccd7e4d9e10b8c5017758",
@@ -140,32 +140,32 @@
 			"after": "a8f0cd2c06cd18532c056999f4a691a2907489a88a6c4bfa9730863174b0bcc3"
 		},
 		"dist/core/settings-manager.js": {
-			"before": "66edb495ff9767e7f2ce0d2f4e2d102532e4b396ad7bc7c3c648c7c12c0fe71d",
-			"after": "df0056b52df36dc3b54f9c49d5fad2c642e11b82231226a177e1f38f2477f504"
+			"before": "de9acadb8e801210a13057fe598208dbe2ffc34f26582156c8ec845a37945f11",
+			"after": "95d1163b7c0d475a195a8f88aea145e8806e9f8ed37d814953f3026e83bb48eb"
 		},
 		"dist/core/settings-defaults.js": {
-			"before": "e0567d94626f760007fd3511df8a4556c571d8e882b8fe8c2b69c87dbcb094e0",
-			"after": "17a894d2ab4eaa5c3495e169d1e0fba7cb36dbd61c94d8d72b5327ce20ff721f"
+			"before": "3319cd61f1e52e4aa3d76fdd4a0a65bf90bfeee01c513f48777bec462683356f",
+			"after": "d00fa1cb0d5b35f3d77ae08f78f8082cb8f5f8d1f715c88825ec16aae4bad228"
 		},
 		"dist/core/settings-defaults.d.ts": {
-			"before": "3797deac77ce0a8a85ec6544d313c716ca981ba633c6a86b97a7aa4766f493c4",
-			"after": "732e09b85f87031a5e3c05364951b53a323f48fc6e1e24e890e5a999a4ab3852"
+			"before": "aebb953541594c573d8d6ba0787c7d90b27d624219767e9ece8526a1be1348fb",
+			"after": "d6a8f0b2909ccdaf19cb0b14908599ba252d2b78acb09b88847a2fc706591c30"
 		},
 		"dist/core/settings-schema.js": {
-			"before": "d6cd7270a3421b5ab435eae10f9d08ef0c6995ee63f64e300b52ad94de9dab22",
-			"after": "bd5c679e25a86b6328147f8d4c33324d99d2e340fcf316237cb854b18ead5937"
+			"before": "3988ec00169b5fe2806260c998c4e54a4c3784dd01dbbea81baef47ed5ac4c74",
+			"after": "1eeaef39e24e71086beb507ef68e79916bc217207b72edffae81e7ed2223696c"
 		},
 		"dist/core/system-prompt.js": {
 			"before": "5f68e89c31ba3d4d1af8ad2bfd0c7c548879d47ee6ab4aabee50a826100da32c",
 			"after": "a4dafe636c2ff19abaa92e45c781b0e8c1835350c587d6615604832b4d277568"
 		},
 		"dist/cli/session-picker.js": {
-			"before": "b5b3cc89815cc11f4519af27b9abb5a972a110fcfa08096f70dc0623e763cd44",
-			"after": "6860508298a963234b57fe317e1beffc46798797b3cf7e56799c748fd2461d85"
+			"before": "2c237743eaa44a51682b7bb31a9c943727c868cd2e191ae20f33d2fb10b22d05",
+			"after": "97fbfa27c0e060490b7e10016a1b21f807f12c54247ad91cad3b7755e948c6c5"
 		},
 		"dist/modes/interactive/components/session-selector.js": {
-			"before": "fb45456c5f847dede4ddb2ff1046d0828275a3dde933591953fe804528c99ac5",
-			"after": "3c5824734ea11fa2b71c8683102d212fa3269fecc108a76e0c58abd9470bb445"
+			"before": "d2f14f3100d11d6c10cdf38a0145cddca0ade3a21c3f03aa767b83ceefc45320",
+			"after": "eae2770405c931d5985b1611f9ad6981d994bdeb1a4708d3bc29c88630f5326f"
 		},
 		"dist/core/models-store.js": {
 			"before": "acef4e29470ea2ed5adc4f8e8d4981e9214c79ebf4e7eba4ad705ff81da68ed4",

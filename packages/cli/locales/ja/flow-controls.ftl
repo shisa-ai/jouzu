@@ -15,6 +15,7 @@ jouzu-cli-flow-control-offNotice1 = このセッションのフロー制御は�
 jouzu-cli-flow-control-offNotice2 = ジョブとタスクは、それぞれの通知経路で実行・報告されます。
 jouzu-cli-flow-control-offNotice3 = /flow on で再度有効にできます。/flow runtime はビルド情報を表示できます。
 jouzu-cli-flow-control-providerPause = { $reason } のため、フロー制御を一時停止しました。次のメッセージで自動処理を再開します。詳細は /flow で確認してください。
+jouzu-cli-flow-control-repeatStopped = アシスタントが同じ { $tool } 呼び出しを繰り返したため、この応答を停止しました。
 jouzu-cli-flow-control-heldInput = メッセージを保留しています: { $reason }。解除する操作は /flow で確認してください。
 jouzu-cli-flow-control-recoveryHold = 自動処理を保留しています: { $reason }。解除する操作は /flow で確認してください。
 jouzu-cli-flow-control-cannotSwitch = このセッションではフロー制御のオン・オフを切り替えられません。

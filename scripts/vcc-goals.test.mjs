@@ -15,7 +15,7 @@ async function load(t) {
 	const outfile = join(temp, "vcc.mjs");
 	await build({
 		stdin: {
-			contents: `export { compile, compileRanked } from ${JSON.stringify(join(packageRoot, "src/core/summarize.ts"))}; export { normalize } from ${JSON.stringify(join(packageRoot, "src/core/normalize.ts"))}; export { filterNoise } from ${JSON.stringify(join(packageRoot, "src/core/filter-noise.ts"))}; export { extractGoals } from ${JSON.stringify(join(packageRoot, "src/extract/goals.ts"))};`,
+			contents: `export { compile, compileRanked } from ${JSON.stringify(join(packageRoot, "src/core/summarize.ts"))}; export { normalize } from ${JSON.stringify(join(packageRoot, "src/core/normalize.ts"))}; export { filterNoise } from ${JSON.stringify(join(packageRoot, "src/core/filter-noise.ts"))}; export { extractGoals } from ${JSON.stringify(join(packageRoot, "src/core/jouzu-goals.ts"))}; export { normalizeToolParams, parseToolRequest } from ${JSON.stringify(join(packageRoot, "src/core/recall-request.ts"))}; export { openRecallView, runRecall } from ${JSON.stringify(join(packageRoot, "src/core/recall-run.ts"))};`,
 			resolveDir: packageRoot,
 		},
 		bundle: true,
@@ -40,7 +40,7 @@ test("long request recall boundary survives compiler merges and later scope corr
 			messages: [user("Automated output\n".repeat(180), false)],
 			sourceIndices: [50 + i],
 		});
-		assert.match(summary, /range:\[42,42\]/);
+		assert.match(summary, /expand:\[42\]/);
 		assert.equal(summary.split("[User request recall]").length, 2);
 	}
 	summary = compile({
@@ -48,7 +48,7 @@ test("long request recall boundary survives compiler merges and later scope corr
 		messages: [user("変更: 最後の条件だけを取り消し、他の要件は維持してください。")],
 		sourceIndices: [90],
 	});
-	assert.match(summary, /range:\[42,90\]/);
+	assert.match(summary, /expand:\[42,90\]/);
 	assert.match(summary, /Before continuing work/);
 	assert.doesNotMatch(summary, /\[\/User request recall\]\n\n---\n\n---/);
 });
@@ -62,15 +62,15 @@ test("ranked compaction retains image-only requests and references before noise 
 			jouzuGoalEligible: true,
 		};
 		let summary = compiler({ messages: [image], sourceIndices: [0] });
-		assert.match(summary, /range:\[0,0\]/);
+		assert.match(summary, /expand:\[0\]/);
 		summary = compiler({
 			previousSummary: summary,
 			messages: [user("Continue from where you left off. Keep the data."), user("notification", false)],
 			sourceIndices: [42, 99],
 		});
-		assert.match(summary, /range:\[0,42\]/);
+		assert.match(summary, /expand:\[0,42\]/);
 		const withoutIndices = compiler({ previousSummary: summary, messages: [user("No global index")] });
-		assert.match(withoutIndices, /range:\[0,42\]/);
+		assert.match(withoutIndices, /expand:\[0,42\]/);
 		assert.equal(withoutIndices.split("[User request recall]").length, 2);
 		assert.doesNotMatch(withoutIndices, /\[\/User request recall\]\n\n---\n\n---/);
 		assert.doesNotMatch(compiler({ messages: [user("No global index")] }), /\[User request recall\]/);
@@ -80,7 +80,7 @@ test("ranked compaction retains image-only requests and references before noise 
 test("a recall marker survives when noise filtering removes the whole request", async (t) => {
 	const { compileRanked } = await load(t);
 	const summary = compileRanked({ messages: [user("Continue from where you left off.")], sourceIndices: [12] });
-	assert.match(summary, /range:\[12,12\]/);
+	assert.match(summary, /expand:\[12\]/);
 	assert.equal(compileRanked({ previousSummary: summary, messages: [] }), summary);
 });
 
@@ -100,6 +100,19 @@ test("notification content survives normalization but is excluded from goals and
 	assert.equal(blocks[0].goalEligible, false);
 	assert.match(blocks[0].text, /Implement the notification/);
 	assert.deepEqual(extractGoals(blocks), ["Fix the login timeout."]);
+});
+
+test("the user messages section excludes injected results but retains mixed-input user text", async (t) => {
+	const { compile } = await load(t);
+	const summary = compile({
+		messages: [
+			user("Keep the original user request."),
+			{ ...user("Never report this worker result as a request.", false), injected: true },
+			{ ...user("Injected frame with a worker result."), injected: true, jouzuGoalText: "Retain this correction." },
+		],
+	});
+	const userMessages = summary.match(/\[User Messages\]\n([\s\S]*?)(?=\n\n|$)/)?.[1];
+	assert.equal(userMessages, "- Keep the original user request.\n- Retain this correction.");
 });
 
 test("legacy completion blocks cannot become goals and ordinary user discussion remains eligible", async (t) => {
@@ -305,7 +318,7 @@ test("actual compaction hook separates custom results and mixed flow user frames
 	assert.doesNotMatch(goalSection(summary), /unrelated suggestion|delete the project/);
 	assert.match(summary, /unrelated suggestion/);
 	assert.match(summary, /delete the project/);
-	assert.match(summary, /range:\[0,0\]/, "custom entries have no recall index, so none is invented for them");
+	assert.match(summary, /expand:\[0\]/, "custom entries have no recall index, so none is invented for them");
 
 	const assistant = (id) => ({
 		type: "message",
@@ -336,7 +349,7 @@ test("actual compaction hook separates custom results and mixed flow user frames
 		},
 		{ sessionManager: { getEntries: () => all } },
 	);
-	assert.match(next.compaction.summary, /range:\[0,3\]/, "references use global file order, not branch positions");
+	assert.match(next.compaction.summary, /expand:\[0,3\]/, "references use global file order, not branch positions");
 	const history = join(temp, "session.jsonl");
 	await writeFile(history, `${all.map((entry) => JSON.stringify(entry)).join("\n")}\n`);
 	const recalled = loadAllMessages(history, true, new Set(["user-1", "reply", "correction", "final"]));
@@ -439,4 +452,181 @@ test("same-window instructions survive regardless of language or phrasing", asyn
 		assert.match(goalSection(summary), /\[Scope change\]/, instruction);
 		assert.ok(goalSection(summary).includes(instruction), instruction);
 	}
+});
+
+test("recall reads a placeholder range as the omission it stands for", async (t) => {
+	const { normalizeToolParams, parseToolRequest } = await load(t);
+	const parse = (args) => parseToolRequest(normalizeToolParams(args));
+	// What a provider that requires every declared property makes the model send.
+	const filled = { expand: [], mode: "hybrid", page: 1, query: "", range: [0, 0], scope: "lineage" };
+	for (const range of [[0, 0], [], null]) {
+		const search = parse({ ...filled, query: "login timeout", range });
+		assert.deepEqual(search.action, { kind: "search", query: "login timeout", page: 1 }, JSON.stringify(range));
+		assert.equal(search.ignored, undefined);
+		assert.equal(search.dropped, undefined);
+		const expand = parse({ ...filled, expand: [4], range });
+		assert.deepEqual(expand.action, { kind: "expand", indices: [4] });
+		assert.equal(expand.ignored, undefined);
+		assert.equal(parse({ ...filled, mode: "touched", range }).action.kind, "touched");
+	}
+	const declined = { query: null, range: null, expand: null, page: null, scope: null, mode: null };
+	assert.deepEqual(parse({ ...declined, query: "x" }), parse({ query: "x" }));
+	assert.equal(parse(declined).action.kind, "recent");
+	// Entry #0 stays reachable, and a real range still runs alone.
+	assert.deepEqual(parse(filled).action, { kind: "range", range: [0, 0], page: 1 });
+	assert.deepEqual(parse({ ...filled, range: [0, 5] }).action.range, [0, 5]);
+});
+
+/** A session with a system entry at #0, as Pi writes it, and user requests at #1 and #3. */
+async function recallSession(t, { systemEntry = true, firstRequest = "Fix the login timeout" } = {}) {
+	const api = await load(t);
+	const temp = await mkdtemp(join(tmpdir(), "jouzu-vcc-recall-"));
+	t.after(() => rm(temp, { recursive: true, force: true }));
+	const entries = [
+		...(systemEntry ? [{ role: "system", content: "Instructions" }] : []),
+		{ role: "user", content: firstRequest },
+		{ role: "assistant", content: [{ type: "text", text: "Login fixed" }] },
+		{ role: "user", content: "Now fix logout" },
+		{ role: "assistant", content: [{ type: "text", text: "Logout fixed" }] },
+	].map((message, index) => ({ type: "message", id: `entry-${index}`, message }));
+	const history = join(temp, "session.jsonl");
+	await writeFile(history, `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`);
+	const hints = { outOfRange: () => "Use another page.", nextPage: () => "" };
+	const manager = { getBranch: () => [] };
+	return (args) => {
+		const request = api.parseToolRequest(api.normalizeToolParams(args));
+		return api.runRecall(request, api.openRecallView(history, "all", manager), hints);
+	};
+}
+
+test("recall answers every combination of selectors", async (t) => {
+	const recall = await recallSession(t);
+	const values = {
+		query: [undefined, null, "", "login", "[user]", "#1:app.ts"],
+		range: [undefined, null, [], [0, 0], [-1, -1], [1, 1], [1, 3], [900, 901]],
+		expand: [undefined, null, [], [1], [1, 3], [900]],
+		mode: [undefined, "hybrid", "touched"],
+		page: [undefined, 1, 2],
+	};
+	let combinations = [{}];
+	for (const [name, options] of Object.entries(values))
+		combinations = combinations.flatMap((args) =>
+			options.map((value) => (value === undefined ? args : { ...args, [name]: value })),
+		);
+	assert.equal(combinations.length, 6 * 8 * 6 * 3 * 3);
+	for (const args of combinations) {
+		const text = recall(args);
+		assert.ok(typeof text === "string" && text.length > 0, JSON.stringify(args));
+	}
+});
+
+test("a query runs whenever the entries named beside it do not exist", async (t) => {
+	const recall = await recallSession(t);
+	const filled = { mode: "hybrid", page: 1, scope: "lineage" };
+	// Values a model sends for an argument it has no way to leave out.
+	for (const placeholder of [
+		{ range: [0, 0], expand: [] },
+		{ range: [-1, -1], expand: [] },
+		{ range: [0, -1], expand: [] },
+		{ range: [900, 901], expand: [] },
+		{ range: [999999, 999999], expand: [] },
+		{ range: [0, 0], expand: [0] },
+		{ range: [0, 0], expand: [900] },
+		{ range: [900, 900], expand: [900] },
+	]) {
+		const text = recall({ ...filled, ...placeholder, query: "login" });
+		assert.match(text, /matches .*for "login"/, JSON.stringify(placeholder));
+		assert.match(text, /Fix the login timeout/);
+	}
+	assert.match(
+		recall({ ...filled, range: [900, 901], expand: [], query: "login" }),
+		/^#900\.\.#901 .*searched for the query/,
+	);
+	assert.doesNotMatch(
+		recall({ ...filled, range: [0, 0], expand: [], query: "login" }),
+		/searched for the query|Ignored/,
+	);
+});
+
+test("recall caps expanded requests by UTF-8 bytes without splitting a character", async (t) => {
+	const recall = await recallSession(t, { firstRequest: "際".repeat(22_000) });
+	const response = recall({ expand: [1], query: "login" });
+	const clipped = response.match(
+		/^Warning: output clipped at (\d+) of \d+ bytes[^\n]*\n\n([\s\S]*)\n\.\.\.\[clipped at 50 KB\]$/,
+	);
+	assert.ok(clipped);
+	assert.equal(Buffer.byteLength(clipped[2], "utf8"), Number(clipped[1]));
+	assert.ok(Number(clipped[1]) <= 50 * 1024);
+	assert.doesNotMatch(response, /\uFFFD/);
+});
+
+test("entries that exist are returned even when another selector is filled in", async (t) => {
+	const recall = await recallSession(t);
+	const filled = { mode: "hybrid", page: 1, scope: "lineage", query: "", expand: [], range: [0, 0] };
+	// The read a compaction summary asks for, with the other arguments filled in various ways.
+	for (const extra of [
+		{},
+		{ range: [1, 3] },
+		{ range: [1, 1] },
+		{ query: "[user]" },
+		{ query: "login", range: [2, 2] },
+	])
+		assert.match(recall({ ...filled, expand: [1, 3], ...extra }), /Expanded #1, #3/, JSON.stringify(extra));
+	assert.doesNotMatch(
+		recall({ ...filled, expand: [1, 3], range: [1, 3] }),
+		/Ignored/,
+		"the range names the same entries",
+	);
+	assert.match(recall({ ...filled, range: [1, 3], query: "login" }), /Range #1\.\.#3/);
+});
+
+test("a call with every argument at its default shows recent entries", async (t) => {
+	const recall = await recallSession(t);
+	const filled = { mode: "hybrid", page: 1, scope: "lineage", query: "", expand: [], range: [0, 0] };
+	assert.equal(recall(filled).replace("Scope: all\n\n", ""), recall({}).replace("Scope: all\n\n", ""));
+	assert.match(recall({ ...filled, range: [-1, -1] }), /Logout fixed/);
+	const older = await recallSession(t, { systemEntry: false });
+	assert.match(older({ ...filled }), /#0 \[user\] Fix the login timeout/, "entry #0 stays reachable where it exists");
+});
+
+test("an ignored recall parameter names the call that would use it", async (t) => {
+	const recall = await recallSession(t);
+	assert.match(recall({ query: "login", range: [1, 1] }), /^Ignored: query .*range:\[0, 0\]/);
+	assert.match(recall({ query: "login", expand: [1] }), /^Ignored: query .*expand:\[\]/);
+	assert.match(recall({ query: "login", mode: "touched" }), /^Ignored: query .*mode:'hybrid'/);
+	assert.match(recall({ expand: [1], page: 2 }), /^Ignored: page \(page applies to/);
+	for (const args of [
+		{ query: "login", range: [1, 1] },
+		{ expand: [1], page: 2 },
+	])
+		assert.doesNotMatch(recall(args), /separate call/);
+});
+
+test("a search for the user label lists the user's requests", async (t) => {
+	const { parseToolRequest, openRecallView, runRecall } = await load(t);
+	const temp = await mkdtemp(join(tmpdir(), "jouzu-vcc-recall-"));
+	t.after(() => rm(temp, { recursive: true, force: true }));
+	const entries = Array.from({ length: 50 }, (_, i) => ({
+		type: "message",
+		id: `entry-${i}`,
+		message:
+			i % 2
+				? { role: "assistant", content: [{ type: "text", text: `Reply ${i}` }] }
+				: { role: "user", content: `Request ${i}` },
+	}));
+	const history = join(temp, "session.jsonl");
+	await writeFile(history, `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`);
+	const hints = { outOfRange: () => "", nextPage: (_query, _scope, page) => `next ${page}` };
+	const run = (args) =>
+		runRecall(parseToolRequest(args), openRecallView(history, "all", { getBranch: () => [] }), hints);
+	for (const query of ["[user]", "\\[user\\]", " [User] "]) {
+		const first = run({ query, scope: "all" });
+		assert.match(first, /Page 1\/2 \(25 user requests, scope: all\)/, query);
+		assert.match(first, /#0 \[user\] Request 0/);
+		assert.match(first, /next 2/);
+		assert.doesNotMatch(first, /Reply/);
+	}
+	assert.match(run({ query: "[user]", page: 2, scope: "all" }), /Request 48/);
+	assert.match(run({ query: "[user]", page: 3, scope: "all" }), /outside the available range 1-2/);
+	assert.match(run({ query: "Reply 7", scope: "all" }), /Reply 7/);
 });

@@ -198,6 +198,13 @@
 	{
 		"file": "packages/cli/src/flow-control/flow-pause.ts",
 		"kind": "variable-literal",
+		"text": "the assistant kept repeating the same tool call (",
+		"category": "protected-values",
+		"reason": "Prefix of the repeated-call pause reason compared across flow components; the user-facing text is localized separately."
+	},
+	{
+		"file": "packages/cli/src/flow-control/flow-pause.ts",
+		"kind": "variable-literal",
 		"text": "a provider request failed",
 		"category": "protected-values",
 		"reason": "Prefix of persisted provider failure reasons used to classify retry behavior."
@@ -404,6 +411,41 @@
 		"text": "Call {…} directly, not from another tool, so its result can be acknowledged.",
 		"category": "model-facing",
 		"reason": "The tool-block reason the direct-tool policy returns to the model as tool result text in the headless child session; it stays English."
+	},
+	{
+		"file": "packages/cli/src/tool-repeat-guard.ts",
+		"kind": "conditional-branch",
+		"text": "Stopped: the same calls, including this {…}, were repeated {…} times in a row with nothing new. The turn ends here.",
+		"category": "model-facing",
+		"reason": "Text the repeat guard returns to the model inside a tool result; it stays English. The user-facing stop notice is localized."
+	},
+	{
+		"file": "packages/cli/src/tool-repeat-guard.ts",
+		"kind": "conditional-branch",
+		"text": "Blocked: the same calls, including this {…}, were already made {…} times in a row and returned nothing new. Use the results you have, change the arguments, or continue with other work. Repeating them ends the turn.",
+		"category": "model-facing",
+		"reason": "Text the repeat guard returns to the model inside a tool result; it stays English. The user-facing stop notice is localized."
+	},
+	{
+		"file": "packages/cli/src/tool-repeat-guard.ts",
+		"kind": "assignment-literal",
+		"text": "This command returned the same output {…} times in a row. If you are waiting for something, use a background job or a wait instead of polling. Otherwise try something else.",
+		"category": "model-facing",
+		"reason": "Text the repeat guard returns to the model inside a tool result; it stays English. The user-facing stop notice is localized."
+	},
+	{
+		"file": "packages/cli/src/tool-repeat-guard.ts",
+		"kind": "assignment-literal",
+		"text": "The same calls, including this {…}, were made {…} times in a row and returned nothing new. Use this result, change the arguments, or continue with other work. Further repeats are blocked.",
+		"category": "model-facing",
+		"reason": "Text the repeat guard returns to the model inside a tool result; it stays English. The user-facing stop notice is localized."
+	},
+	{
+		"file": "packages/cli/src/tool-repeat-guard.ts",
+		"kind": "text-property",
+		"text": "[Jouzu] {…}",
+		"category": "model-facing",
+		"reason": "Text the repeat guard returns to the model inside a tool result; it stays English. The user-facing stop notice is localized."
 	},
 	{
 		"file": "packages/cli/src/compaction-request.ts",

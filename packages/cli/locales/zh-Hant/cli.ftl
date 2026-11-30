@@ -1490,6 +1490,7 @@ jouzu-cli-flow-pause-command = 已透過 { $command } 保留
 jouzu-cli-flow-pause-admission = 流程控制受理失敗（{ $code }）
 jouzu-cli-flow-pause-provider = 供應商要求失敗
 jouzu-cli-flow-pause-providerDetail = 供應商要求失敗（{ $detail }）
+jouzu-cli-flow-pause-repeat = 助理反覆執行相同的 { $tool } 呼叫
 jouzu-cli-flow-status-resumeAutomation = 使用 /flow resume 繼續自動化，或傳送新訊息。
 jouzu-cli-flow-status-otherRecoveryBlockersHeading = 其他復原封鎖項
 jouzu-cli-flow-status-statusIncompleteHeading = 狀態不完整

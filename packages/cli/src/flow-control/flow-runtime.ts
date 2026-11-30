@@ -4,7 +4,7 @@ import type { CatalogBundle } from "../locale-catalog.js";
 import type { BackgroundJobSnapshot } from "./background-adapter.js";
 import { createBackgroundControllerExtension } from "./background-extension.js";
 import { createCompactionControllerExtension } from "./compaction-extension.js";
-import { REOPENED_PAUSE } from "./flow-pause.js";
+import { REOPENED_PAUSE, repeatPause } from "./flow-pause.js";
 import type { FlowStatus } from "./flow-status.js";
 import { projectFlowStatus } from "./flow-status.js";
 import { captureFlowStatusContext } from "./flow-status-context.js";
@@ -46,6 +46,8 @@ export interface FlowControlRuntimeOptions {
 	/** Directory owning this installation's durable flow state. */
 	root: string;
 	agentDir?: string;
+	/** Child workers reconcile old receipts without loading the scheduler. */
+	workerScheduleStore?: string;
 	/** Reopened interactive histories wait for the user before automated work can run. */
 	interactive?: boolean;
 	/** Reported to the user; flow failures never silently bypass admission. */
@@ -67,6 +69,8 @@ export interface FlowControlRuntime {
 	enabled(): boolean;
 	/** Flush and detach (`false`), or attach again (`true`). */
 	setEnabled(enabled: boolean): Promise<{ flushed: number; waits: number }>;
+	/** Hold automated work after a turn ended on repeated tool calls; false when flow control is off. */
+	holdRepeatedCalls(tools: string): boolean;
 	dashboardStatus(): Promise<FlowStatus | undefined>;
 	/** Display-only producer inventories for the work dashboard; undefined while unavailable. */
 	dashboardWork: {
@@ -109,7 +113,13 @@ export function createFlowControlRuntime(options: FlowControlRuntimeOptions): Fl
 		onError: options.onError,
 		catalog,
 	});
-	const schedules = createScheduleWaitExtension({ ingress, enabled, onError: options.onError });
+	const schedules = createScheduleWaitExtension({
+		ingress,
+		enabled,
+		onError: options.onError,
+		agentDir: options.agentDir,
+		workerScheduleStore: options.workerScheduleStore,
+	});
 	const subagents = createSubagentWaitExtension({ ingress, enabled, onError: options.onError });
 	const waitTools = createFlowWaitExtension({
 		attachment: () => ingress().branch().attachment,
@@ -157,6 +167,11 @@ export function createFlowControlRuntime(options: FlowControlRuntimeOptions): Fl
 			watchJobs: (changed) => background.watchJobs(changed),
 			tasks: () => tasks.attachedInventory(),
 		},
+		holdRepeatedCalls(tools) {
+			if (!enabled()) return false;
+			if (ingress().pauseAutomated(repeatPause(tools))) void status.announcePause().catch(options.onError);
+			return true;
+		},
 		async dashboardStatus() {
 			if (!enabled()) return undefined;
 			const active = ingress();
@@ -200,6 +215,7 @@ export function createFlowControlRuntime(options: FlowControlRuntimeOptions): Fl
 				// replacement the user asked for, so report it and continue into the new session.
 				options.onError(error);
 			}
+			let projectTrusted: (() => boolean) | undefined;
 			attached = new PiSessionFlowIngress({
 				root: options.root,
 				takeRegistryOwnership: () => resume.take(sessionManager.getSessionId()),
@@ -247,8 +263,9 @@ export function createFlowControlRuntime(options: FlowControlRuntimeOptions): Fl
 							),
 						),
 					),
-				attachWaitSources: async (attachment: PiFlowAttachment) => {
-					schedules.attach(attachment, cwd);
+				attachWaitSources: async (attachment: PiFlowAttachment, session) => {
+					projectTrusted = () => session.settingsManager.isProjectTrusted();
+					schedules.attach(attachment, cwd, projectTrusted);
 					subagents.attach(attachment, sessionManager);
 					if (background.attach(attachment, sessionManager) === "unavailable")
 						options.onError(
@@ -268,7 +285,7 @@ export function createFlowControlRuntime(options: FlowControlRuntimeOptions): Fl
 				reattachProducers: async () => {
 					const current = attached;
 					if (!current) return;
-					schedules.attach(current.branch().attachment, cwd);
+					schedules.attach(current.branch().attachment, cwd, projectTrusted);
 					subagents.attach(current.branch().attachment, sessionManager);
 					if (background.attach(current.branch().attachment, sessionManager) === "unavailable")
 						options.onError(

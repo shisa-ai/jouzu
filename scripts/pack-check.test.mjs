@@ -356,8 +356,8 @@ test("the public PDF worker build comment does not exempt other home paths", () 
 });
 
 test("web transport stays external at every dependency depth", () => {
-	const metadata = { dependencies: { "wreq-js": "3.2.0" }, bundleDependencies: [] };
-	const record = { version: "3.2.0", bundled: false };
+	const metadata = { dependencies: { "wreq-js": "3.3.0" }, bundleDependencies: [] };
+	const record = { version: "3.3.0", bundled: false };
 	assert.doesNotThrow(() =>
 		assertExternalWebTransport([{ path: "node_modules/pi-webaio/dist/index.js" }], metadata, record),
 	);
@@ -373,7 +373,7 @@ test("web transport stays external at every dependency depth", () => {
 		/exact external/,
 	);
 	assert.throws(
-		() => assertExternalWebTransport([], { dependencies: { "wreq-js": "^3.2.0" } }, record),
+		() => assertExternalWebTransport([], { dependencies: { "wreq-js": "^3.3.0" } }, record),
 		/exact external/,
 	);
 });
