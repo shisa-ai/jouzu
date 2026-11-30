@@ -812,7 +812,11 @@ export async function runMainCli(args: string[]): Promise<void> {
 					hold: (tools) => flow?.holdRepeatedCalls(tools) ?? false,
 					catalog: preRuntime.catalog.bundle,
 				}),
-				createProtectedStateExtension([paths.stateDir, paths.cacheDir]),
+				createProtectedStateExtension({
+					stateDir: paths.stateDir,
+					cacheDir: paths.cacheDir,
+					resolvePath: pi.resolveToCwd,
+				}),
 				{
 					name: "jouzu-dashboard-events",
 					factory: (api) => {

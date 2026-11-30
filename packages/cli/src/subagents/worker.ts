@@ -3,6 +3,7 @@ import {
 	type AgentSession,
 	createAgentSession,
 	ModelRuntime,
+	resolveToCwd,
 	SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
@@ -138,11 +139,11 @@ async function runGuardedWorker(
 				},
 			}),
 			createDirectToolPolicyExtension(),
-			createProtectedStateExtension(
-				[launch.directory, launch.runtimeStateDir, launch.runtimeCacheDir].filter(
-					(root): root is string => typeof root === "string",
-				),
-			),
+			createProtectedStateExtension({
+				stateDir: launch.runtimeStateDir,
+				cacheDir: launch.runtimeCacheDir,
+				resolvePath: resolveToCwd,
+			}),
 			...flow.extensions,
 			{
 				name: "jouzu-child-lifecycle",

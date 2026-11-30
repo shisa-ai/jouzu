@@ -20,7 +20,7 @@ export interface WorkerLaunch {
 	directory: string;
 	userAgentDir?: string;
 	runtimeStateDir?: string;
-	/** The parent's cache folder, which holds TextGuard approvals; the child's file tools may not write it. */
+	/** The parent's cache folder, which holds the TextGuard records the child's file tools may not change. */
 	runtimeCacheDir?: string;
 	profile?: "core" | "ja";
 	sessionFile?: string;
