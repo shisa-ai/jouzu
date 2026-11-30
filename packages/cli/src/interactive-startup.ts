@@ -29,20 +29,6 @@ export function usesMachineReadableStdout(args: string[]): boolean {
 	return false;
 }
 
-/** True when Pi starts in RPC mode, where a client drives the session over stdin and stdout. */
-export function isRpcPiStartup(args: string[]): boolean {
-	for (let index = 0; index < args.length; index += 1) {
-		const arg = args[index];
-		if (arg === "--mode") {
-			if (args[index + 1] === "rpc") return true;
-			index += 1;
-			continue;
-		}
-		if (arg === "--mode=rpc") return true;
-	}
-	return false;
-}
-
 export interface InteractiveStartupContext {
 	stdinIsTTY?: boolean;
 	stdoutIsTTY?: boolean;

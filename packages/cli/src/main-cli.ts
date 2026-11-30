@@ -22,7 +22,7 @@ import { createDisplayCatalog } from "./display-catalog.js";
 import { createDoctorReport } from "./doctor.js";
 import { createFastModeExtension, FAST_MODE_STATUS } from "./fast-mode.js";
 import { CliMessageId, protectedSourceError } from "./human-messages.js";
-import { isInteractivePiStartup, isRpcPiStartup, usesMachineReadableStdout } from "./interactive-startup.js";
+import { isInteractivePiStartup, usesMachineReadableStdout } from "./interactive-startup.js";
 import { formatKeyId } from "./keybinding-hints.js";
 import {
 	applyKeybindings,
@@ -154,8 +154,6 @@ export async function runMainCli(args: string[]): Promise<void> {
 	}
 	const metadata = loadMetadata();
 	const interactiveStartup = parsed.kind === "pi" && isInteractivePiStartup(parsed.args);
-	// New sessions resolve their model the same way whether a person or an RPC client drives them.
-	const sessionModelStartup = interactiveStartup || (parsed.kind === "pi" && isRpcPiStartup(parsed.args));
 	const executable = process.argv[1] ?? fileURLToPath(import.meta.url);
 
 	if (parsed.kind === "acp") {
@@ -587,6 +585,9 @@ export async function runMainCli(args: string[]): Promise<void> {
 	let dashboardEvents: WidgetClaimChannel["events"];
 	const dashboardVisibility = new DashboardVisibility();
 	let dashboardMode = loadDashboardPolicy(paths).mode;
+	// New sessions resolve their model the same way whether a person or an RPC client drives them.
+	// Pi decides the mode: a later --mode wins, and text after -- or another option's value is not one.
+	const sessionModelStartup = interactiveStartup || pi.parseArgs([...parsed.args]).mode === "rpc";
 	const modelPicker = createJouzuModelPicker(paths, {
 		onUiLocaleChanged: (locale) => {
 			const resolved = resolveCatalog(locale);

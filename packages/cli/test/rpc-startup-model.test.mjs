@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -44,8 +45,7 @@ function catalogDocument() {
 	return document;
 }
 
-/** A home with the catalog activated for the built-in Shisa source and no saved model choice. */
-async function catalogHome(t) {
+function newHome(t) {
 	const root = mkdtempSync(join(tmpdir(), "jouzu-rpc-startup-model-"));
 	t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
 	const home = join(root, "jouzu");
@@ -53,6 +53,12 @@ async function catalogHome(t) {
 	mkdirSync(workspace, { recursive: true });
 	const paths = resolveJouzuPaths({ homeOverride: home, env: {}, homeDir: root });
 	for (const path of [paths.agentDir, paths.stateDir]) mkdirSync(path, { recursive: true, mode: 0o700 });
+	return { root, home, workspace, paths };
+}
+
+/** A home with the catalog activated for the built-in Shisa source and no saved model choice. */
+async function catalogHome(t) {
+	const { root, home, workspace, paths } = newHome(t);
 	setCatalogSourceToken(paths, "shisa-api", "fixture-key");
 	const document = catalogDocument();
 	const result = await refreshModelCatalog(paths, {
@@ -64,22 +70,95 @@ async function catalogHome(t) {
 	return { root, home, workspace, paths };
 }
 
-/** Start the built CLI in RPC mode and return the model of the new session. */
-function rpcStartupModel(home, extraArgs = []) {
+function childEnv(home) {
 	const env = { HOME: home.root, USERPROFILE: home.root, TERM: "dumb" };
 	for (const key of ALLOWED_ENV) if (process.env[key] !== undefined) env[key] = process.env[key];
-	Object.assign(env, {
+	return Object.assign(env, {
 		JOUZU_HOME: home.home,
 		JOUZU_PROFILE: "core",
 		JOUZU_NO_UPDATE: "1",
 		JOUZU_NO_PI_IMPORT: "1",
 		JOUZU_FLOW_CONTROL: "0",
 		PI_OFFLINE: "1",
-		PI_TELEMETRY: "0",
 	});
-	const child = spawn(process.execPath, [cli, "--mode", "rpc", "--no-session", ...extraArgs], {
+}
+
+/** A home with a local provider, a configured default model, and a different last used model. */
+async function localHome(t) {
+	const models = [];
+	const server = createServer((request, response) => {
+		let body = "";
+		request.on("data", (chunk) => {
+			body += chunk;
+		});
+		request.on("end", () => {
+			models.push(JSON.parse(body).model);
+			response.writeHead(200, { "content-type": "text/event-stream" });
+			for (const choice of [
+				{ index: 0, delta: { role: "assistant", content: "ok" } },
+				{ index: 0, delta: {}, finish_reason: "stop" },
+			])
+				response.write(`data: ${JSON.stringify({ id: "1", object: "chat.completion.chunk", choices: [choice] })}\n\n`);
+			response.end("data: [DONE]\n\n");
+		});
+	});
+	await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+	t.after(() => {
+		server.close();
+		server.closeAllConnections();
+	});
+	const home = newHome(t);
+	const model = (id) => ({ id, name: id, contextWindow: 200_000, maxTokens: 1000, input: ["text"], reasoning: false });
+	writeFileSync(
+		join(home.paths.agentDir, "models.json"),
+		JSON.stringify({
+			providers: {
+				fixture: {
+					baseUrl: `http://127.0.0.1:${server.address().port}/v1`,
+					api: "openai-completions",
+					apiKey: "fixture-key",
+					models: [model("configured"), model("last-used")],
+				},
+			},
+		}),
+	);
+	writeFileSync(
+		join(home.paths.agentDir, "settings.json"),
+		JSON.stringify({ defaultProvider: "fixture", defaultModel: "configured" }),
+	);
+	new ModelPickerStore(home.paths).recordDispatch({ provider: "fixture", modelId: "last-used" }, "fixture-project");
+	return { home, models };
+}
+
+/** Run the built CLI to completion and return the exit code with any error output. */
+function runCli(home, args) {
+	const child = spawn(process.execPath, [cli, ...args], {
 		cwd: home.workspace,
-		env,
+		env: childEnv(home),
+		stdio: ["ignore", "ignore", "pipe"],
+	});
+	return new Promise((resolve, reject) => {
+		let stderr = "";
+		const timer = setTimeout(() => {
+			child.kill("SIGKILL");
+			reject(new Error(`the CLI did not exit; ${stderr.slice(-2000)}`));
+		}, 30_000);
+		child.stderr.setEncoding("utf8").on("data", (chunk) => {
+			stderr += chunk;
+		});
+		child.on("error", reject);
+		child.on("exit", (code) => {
+			clearTimeout(timer);
+			resolve({ code, stderr });
+		});
+	});
+}
+
+/** Start the built CLI in RPC mode and return the model of the new session. */
+function rpcStartupModel(home, extraArgs = [], modeArgs = ["--mode", "rpc"]) {
+	const child = spawn(process.execPath, [cli, ...modeArgs, "--no-session", ...extraArgs], {
+		cwd: home.workspace,
+		env: childEnv(home),
 		stdio: ["pipe", "pipe", "pipe"],
 	});
 	return new Promise((resolve, reject) => {
@@ -148,4 +227,23 @@ test("an explicit model argument takes precedence at an RPC start", async (t) =>
 	const model = await rpcStartupModel(home, ["--model", `${provider}/mmm-mid`]);
 	assert.equal(model?.provider, provider);
 	assert.equal(model?.id, "mmm-mid");
+});
+
+for (const [name, args] of [
+	["its prompt text names RPC mode", ["--mode", "json", "--", "--mode", "rpc"]],
+	["an earlier --mode names RPC", ["--mode", "rpc", "--mode", "json", "hi"]],
+	["an option value names RPC mode", ["--mode", "json", "--append-system-prompt", "--mode", "rpc"]],
+])
+	test(`a JSON run keeps its model when ${name}`, async (t) => {
+		const { home, models } = await localHome(t);
+		const { code, stderr } = await runCli(home, ["--no-session", ...args]);
+		assert.equal(code, 0, stderr);
+		assert.ok(models.length > 0);
+		assert.deepEqual([...new Set(models)], ["configured"]);
+	});
+
+test("an RPC start is recognized when a later --mode selects it", async (t) => {
+	const { home } = await localHome(t);
+	const model = await rpcStartupModel(home, [], ["--mode", "json", "--mode", "rpc"]);
+	assert.equal(model?.id, "last-used");
 });
