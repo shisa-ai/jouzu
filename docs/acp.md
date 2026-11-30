@@ -4,7 +4,7 @@ Run `jouzu acp` to let an Agent Client Protocol (ACP) host drive Jouzu over stan
 
 ## Setup
 
-Configure your model and provider credentials in Jouzu before connecting a host. Run `jouzu` interactively to sign in and choose a default model. The ACP adapter uses the same Jouzu configuration and credentials and does not run first-launch dialogs.
+Configure your model and provider credentials in Jouzu before connecting a host. Run `jouzu` interactively to sign in and choose a default model. The ACP adapter uses the same Jouzu configuration and credentials and does not run first-launch dialogs. A new session starts on the model described in [Which model a new session uses](models.md#which-model-a-new-session-uses).
 
 Configure the host to launch:
 

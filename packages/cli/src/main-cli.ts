@@ -585,6 +585,9 @@ export async function runMainCli(args: string[]): Promise<void> {
 	let dashboardEvents: WidgetClaimChannel["events"];
 	const dashboardVisibility = new DashboardVisibility();
 	let dashboardMode = loadDashboardPolicy(paths).mode;
+	// New sessions resolve their model the same way whether a person or an RPC client drives them.
+	// Pi decides the mode: a later --mode wins, and text after -- or another option's value is not one.
+	const sessionModelStartup = interactiveStartup || pi.parseArgs([...parsed.args]).mode === "rpc";
 	const modelPicker = createJouzuModelPicker(paths, {
 		onUiLocaleChanged: (locale) => {
 			const resolved = resolveCatalog(locale);
@@ -616,9 +619,9 @@ export async function runMainCli(args: string[]): Promise<void> {
 			return policy.filterContext(messages);
 		},
 		profile: () => profile.id,
-		applyProjectDefaultAtStartup: interactiveStartup && projectDefaultAppliesAtStartup(parsed.args),
-		restoreLastModelAtStartup: interactiveStartup && projectDefaultAppliesAtStartup(parsed.args),
-		applyCatalogDefaultAtStartup: interactiveStartup,
+		applyProjectDefaultAtStartup: sessionModelStartup && projectDefaultAppliesAtStartup(parsed.args),
+		restoreLastModelAtStartup: sessionModelStartup && projectDefaultAppliesAtStartup(parsed.args),
+		applyCatalogDefaultAtStartup: sessionModelStartup,
 		startupArgs: parsed.args,
 	});
 	if (interactiveStartup) {
