@@ -83,8 +83,11 @@ function childEnv(home) {
 	});
 }
 
-/** A home with a local provider, a configured default model, and a different last used model. */
-async function localHome(t) {
+/**
+ * A home with a local provider, a configured default model, and a different last used model. `refused`
+ * holds the models the provider answers as outside the account's plan.
+ */
+async function localHome(t, refused = []) {
 	const models = [];
 	const server = createServer((request, response) => {
 		let body = "";
@@ -92,7 +95,14 @@ async function localHome(t) {
 			body += chunk;
 		});
 		request.on("end", () => {
-			models.push(JSON.parse(body).model);
+			const { model } = JSON.parse(body);
+			models.push(model);
+			if (refused.includes(model)) {
+				const error = { code: "model_not_in_plan", type: "model_not_in_plan", message: "Not in this plan." };
+				response.writeHead(403, { "content-type": "application/json" });
+				response.end(JSON.stringify({ error }));
+				return;
+			}
 			response.writeHead(200, { "content-type": "text/event-stream" });
 			for (const choice of [
 				{ index: 0, delta: { role: "assistant", content: "ok" } },
@@ -196,6 +206,69 @@ function rpcStartupModel(home, extraArgs = [], modeArgs = ["--mode", "rpc"]) {
 	});
 }
 
+/** Run RPC commands one at a time in one process and return the model after each `get_state`. */
+async function rpcSequence(home, commands) {
+	const child = spawn(process.execPath, [cli, "--mode", "rpc", "--no-session"], {
+		cwd: home.workspace,
+		env: childEnv(home),
+		stdio: ["pipe", "pipe", "pipe"],
+	});
+	let stdout = "";
+	let stderr = "";
+	const seen = [];
+	let wake = () => {};
+	child.stderr.setEncoding("utf8").on("data", (chunk) => {
+		stderr += chunk;
+	});
+	child.stdout.setEncoding("utf8").on("data", (chunk) => {
+		stdout += chunk;
+		const lines = stdout.split("\n");
+		stdout = lines.pop();
+		for (const line of lines) {
+			try {
+				seen.push(JSON.parse(line));
+			} catch {
+				// Not a protocol line.
+			}
+		}
+		wake();
+	});
+	const exited = new Promise((resolve) => child.once("exit", resolve));
+	const timer = setTimeout(() => child.kill("SIGKILL"), 60_000);
+	const frame = async (match) => {
+		for (;;) {
+			const found = seen.find(match);
+			if (found) return found;
+			if (child.exitCode !== null || child.signalCode !== null)
+				throw new Error(`the RPC runtime exited; ${stderr.slice(-2000)}`);
+			await Promise.race([
+				new Promise((resolve) => {
+					wake = resolve;
+				}),
+				exited,
+			]);
+		}
+	};
+	try {
+		const models = [];
+		for (const [index, command] of commands.entries()) {
+			const id = `c${index}`;
+			const settled = seen.filter(({ type }) => type === "agent_settled").length;
+			child.stdin.write(`${JSON.stringify({ id, ...command })}\n`);
+			const response = await frame((entry) => entry.type === "response" && entry.id === id);
+			assert.equal(response.success, true, JSON.stringify(response));
+			if (command.type === "prompt")
+				await frame(() => seen.filter(({ type }) => type === "agent_settled").length > settled);
+			if (command.type === "get_state") models.push(response.data.model?.id);
+		}
+		return models;
+	} finally {
+		child.stdin.end();
+		await exited;
+		clearTimeout(timer);
+	}
+}
+
 test("an RPC start uses the catalog recommendation when no model choice is saved", async (t) => {
 	const home = await catalogHome(t);
 	const model = await rpcStartupModel(home);
@@ -246,4 +319,39 @@ test("an RPC start is recognized when a later --mode selects it", async (t) => {
 	const { home } = await localHome(t);
 	const model = await rpcStartupModel(home, [], ["--mode", "json", "--mode", "rpc"]);
 	assert.equal(model?.id, "last-used");
+});
+
+const state = { type: "get_state" };
+const newSession = { type: "new_session" };
+
+test("every new session in an RPC process uses the catalog recommendation until a choice is saved", async (t) => {
+	const home = await catalogHome(t);
+	const models = await rpcSequence(home, [
+		state,
+		newSession,
+		state,
+		{ type: "set_model", provider, modelId: "mmm-mid" },
+		state,
+		newSession,
+		state,
+	]);
+	assert.deepEqual(models, ["zzz-flash", "zzz-flash", "mmm-mid", "zzz-flash"]);
+});
+
+test("an RPC start uses the catalog recommendation when the last used model is gone", async (t) => {
+	const home = await catalogHome(t);
+	new ModelPickerStore(home.paths).recordDispatch({ provider, modelId: "gone" }, "fixture-project");
+	assert.equal((await rpcStartupModel(home))?.id, "zzz-flash");
+});
+
+test("an RPC start does not restore a model the account's plan refused", async (t) => {
+	const { home, models } = await localHome(t, ["configured"]);
+	const [before] = await rpcSequence(home, [
+		state,
+		{ type: "set_model", provider: "fixture", modelId: "configured" },
+		{ type: "prompt", message: "hi" },
+	]);
+	assert.equal(before, "last-used");
+	assert.deepEqual(models, ["configured"], "the refused request is sent once");
+	assert.equal((await rpcStartupModel(home))?.id, "last-used");
 });

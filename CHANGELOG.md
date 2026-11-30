@@ -27,6 +27,7 @@
 - Point the assistant to each user request after compaction instead of one range that also covered everything between them, which could load most of the compacted history again. See [Tools](docs/tools.md#compaction).
 - Stop a runtime that exits during a background model catalog refresh from delaying the next start by about 30 seconds. On exit, Jouzu waits for catalog saves that are already running and starts no new ones.
 - Choose the model of a new RPC or ACP session the way an interactive start does: the project default, the last used model, and the activated catalog's recommendation now apply before the first available model. See [Which model a new session uses](docs/models.md#which-model-a-new-session-uses).
+- Stop starting new sessions on a model your plan does not include. A request refused with `model_not_in_plan` no longer counts as the last used model, a saved model that cannot be selected gives way to the next step instead of the first available model, and the catalog recommendation applies to every new session in a process until a choice is saved. See [Which model a new session uses](docs/models.md#which-model-a-new-session-uses).
 
 ## 0.2.6 - 2026-11-16
 
