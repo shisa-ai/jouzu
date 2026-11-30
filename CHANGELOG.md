@@ -29,6 +29,10 @@
 - Choose the model of a new RPC or ACP session the way an interactive start does: the project default, the last used model, and the activated catalog's recommendation now apply before the first available model. See [Which model a new session uses](docs/models.md#which-model-a-new-session-uses).
 - Stop starting new sessions on a model your plan does not include. A request refused with `model_not_in_plan` no longer counts as the last used model, a saved model that cannot be selected gives way to the next step instead of the first available model, and the catalog recommendation applies to every new session in a process until a choice is saved. See [Which model a new session uses](docs/models.md#which-model-a-new-session-uses).
 
+### Security
+
+- Refuse `write` and `edit` tool calls that target Jouzu's state or cache folders, in the main session and in child agents, so the agent's file tools cannot add TextGuard approvals or change flow-control state. See [TextGuard](docs/textguard.md#approvals-and-their-scope).
+
 ## 0.2.6 - 2026-11-16
 
 ### Added
