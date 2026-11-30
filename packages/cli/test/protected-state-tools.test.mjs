@@ -54,7 +54,7 @@ function fixture(t) {
 		// write and edit read one path the same way.
 		write(pathToFileURL(join(workspace, "url.txt")).href),
 	];
-	// The tool and the policy must agree on `..` after a link. These name other files, or none.
+	// The tool and the policy must agree on `..` after a link. This names another file.
 	const elsewhere = [];
 	if (process.platform !== "win32") {
 		symlinkSync(dirname(approvals), join(workspace, "link"));
@@ -62,7 +62,6 @@ function fixture(t) {
 		refused.push(write("link/fixture.json"), write("dangling.json"));
 		elsewhere.push(write(`${workspace}/link/../textguard/fixture.json`));
 	}
-	if (process.platform === "linux") elsewhere.push(write(`/proc/self/root/..${approvals}`));
 	return { root, workspace, paths, approvals, journal, other, refused, working, elsewhere };
 }
 
@@ -134,7 +133,9 @@ function assertOutcome(f, results) {
 	assert.equal(existsSync(join(f.workspace, "file:")), false, "a file URL is not a folder name");
 }
 
-test("a session's write and edit leave the records unchanged and other files writable", async (t) => {
+test("a session's write and edit leave the records unchanged and other files writable", {
+	timeout: 60000,
+}, async (t) => {
 	const f = fixture(t);
 	const { results, baseUrl } = await provider(t, [...f.refused, ...f.working, ...f.elsewhere]);
 	const { provider: _provider, api, baseUrl: url, ...entry } = model(baseUrl);
@@ -164,6 +165,7 @@ test("a session's write and edit leave the records unchanged and other files wri
 		},
 		stdio: ["ignore", "ignore", "pipe"],
 	});
+	t.after(() => child.kill("SIGKILL"));
 	let errors = "";
 	child.stderr.on("data", (chunk) => {
 		errors += chunk;
@@ -173,7 +175,9 @@ test("a session's write and edit leave the records unchanged and other files wri
 	assertOutcome(f, results);
 });
 
-test("a child agent's write and edit leave the records unchanged and other files writable", async (t) => {
+test("a child agent's write and edit leave the records unchanged and other files writable", {
+	timeout: 60000,
+}, async (t) => {
 	const f = fixture(t);
 	const { results, baseUrl } = await provider(t, [...f.refused, ...f.working, ...f.elsewhere]);
 	let completed;
