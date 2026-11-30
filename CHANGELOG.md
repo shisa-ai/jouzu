@@ -26,6 +26,7 @@
 - Keep `vcc_recall` searchable when a provider makes the assistant fill in every argument. A placeholder range disabled the search, and the assistant could repeat the call without end. A call that names entries that do not exist now runs its query, and one with every argument at its default shows recent entries. See [Tools](docs/tools.md#compaction).
 - Point the assistant to each user request after compaction instead of one range that also covered everything between them, which could load most of the compacted history again. See [Tools](docs/tools.md#compaction).
 - Stop a runtime that exits during a background model catalog refresh from delaying the next start by about 30 seconds. On exit, Jouzu waits for catalog saves that are already running and starts no new ones.
+- Choose the model of a new RPC session the way an interactive start does: the project default, the last used model, and the catalog recommendation now apply before the first available model. An RPC client with no saved choice starts on the model the catalog recommends. See [Which model a new session uses](docs/models.md#which-model-a-new-session-uses).
 
 ## 0.2.6 - 2026-11-16
 

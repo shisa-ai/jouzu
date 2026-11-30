@@ -54,6 +54,7 @@ Catalog recommendations apply only when no model choice is saved. They can also 
 
 - Restoring a model from step 3 or 4 also restores its saved thinking level, unless you pass `--thinking`.
 - Resume, continue, session, model, and scoped-model arguments skip steps 3, 4, and 6.
+- Interactive and RPC starts follow every step. Print and JSON modes skip steps 3, 4, and 6.
 
 ## Thinking levels
 
