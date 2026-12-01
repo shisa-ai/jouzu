@@ -2609,14 +2609,15 @@ let sharedModelsFileReadState;`,
 			"/** Stop new models store operations in this process and wait for those in progress. */\nexport declare function closeModelsStores(): Promise<void>;\n/** Locked JSON-backed storage for dynamically refreshed provider catalogs. */",
 		);
 	} else if (path === "dist/index.js") {
+		// resolveToCwd is how the file tools read a path; the bundled write override and Jouzu's tool policy share it.
 		change(
 			'export { ModelRegistry } from "./core/model-registry.js";',
-			'export { ModelRegistry } from "./core/model-registry.js";\nexport { closeModelsStores } from "./core/models-store.js";',
+			'export { ModelRegistry } from "./core/model-registry.js";\nexport { closeModelsStores } from "./core/models-store.js";\nexport { resolveToCwd } from "./core/tools/path-utils.js";',
 		);
 	} else if (path === "dist/index.d.ts") {
 		change(
 			'export { ModelRegistry } from "./core/model-registry.ts";',
-			'export { ModelRegistry } from "./core/model-registry.ts";\nexport { closeModelsStores } from "./core/models-store.ts";',
+			'export { ModelRegistry } from "./core/model-registry.ts";\nexport { closeModelsStores } from "./core/models-store.ts";\nexport { resolveToCwd } from "./core/tools/path-utils.ts";',
 		);
 	} else {
 		throw new Error(`Unknown patch path ${path}`);

@@ -1127,6 +1127,13 @@
 		"reason": "Placeholder sent to the model in place of an image the user chose to omit from later requests; it stays English."
 	},
 	{
+		"file": "packages/cli/src/protected-state-policy.ts",
+		"kind": "record-value",
+		"text": "Access denied: write and edit cannot change TextGuard or flow-control records. Ask the user if one must change.",
+		"category": "model-facing",
+		"reason": "The tool-block reason returned to the model as tool result text when a file tool targets a TextGuard or flow-control record; it stays English."
+	},
+	{
 		"file": "packages/cli/src/subagents/tool-policy.ts",
 		"kind": "record-value",
 		"text": "Access denied: tool is not enabled for this child session.",

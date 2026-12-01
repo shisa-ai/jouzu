@@ -493,6 +493,31 @@ export class ModelPickerStore {
 		}, now);
 	}
 
+	/**
+	 * Drop a model the account cannot use from the recent and last used models, so the model used
+	 * before it applies again. Project defaults, favorites, and thinking levels are choices and stay.
+	 */
+	forgetUse(reference: ModelReference, now: Date = new Date()): ModelPickerState {
+		assertValidReference(reference);
+		const others = (records: RecentRecord[]) => records.filter((record) => !modelReferencesEqual(record, reference));
+		return this.mutate((state) => {
+			state.recents.global = others(state.recents.global);
+			for (const [key, records] of Object.entries(state.recents.projects)) {
+				const kept = others(records);
+				if (kept.length > 0) state.recents.projects[key] = kept;
+				else delete state.recents.projects[key];
+			}
+			if (!modelReferencesEqual(state.last, reference)) return;
+			const [previous] = state.recents.global;
+			if (!previous) {
+				delete state.last;
+				return;
+			}
+			const { lastUsedAt, useCount: _useCount, ...used } = previous;
+			state.last = { ...used, usedAt: lastUsedAt };
+		}, now);
+	}
+
 	setModelThinkingLevel(
 		reference: ModelReference,
 		thinkingLevel: ModelPickerThinkingLevel,

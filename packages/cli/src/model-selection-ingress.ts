@@ -9,6 +9,8 @@ export function wrapModelSelectionIngress(
 	selection: {
 		enteringAutomaticSelection(): boolean;
 		beforeSelection(): Promise<void>;
+		/** Wait for an automatic selection without making a choice. */
+		drain(): Promise<void>;
 		automaticSelectionSignal?(): AbortSignal | undefined;
 	},
 ): FlowIngress {
@@ -61,7 +63,8 @@ export function wrapModelSelectionIngress(
 		},
 		async dispose() {
 			try {
-				await selection.beforeSelection();
+				// Ending a session is not a choice; the next session in this process starts undecided.
+				await selection.drain();
 			} finally {
 				try {
 					await delegate?.dispose?.();

@@ -13,6 +13,7 @@
 
 - Retry transient provider failures for up to 50 attempts with jittered backoff: 1s, 2s, 4s, 15s, 30s, 60s, 2m, 4m, then 8m. Compaction, branch summaries, and bug-report summaries keep a 3-retry, 60-second budget. See [Configuration](docs/configuration.md#provider-retries).
 - Show recognized Shisa inference errors as the server's message and one error code instead of a JSON object. Authentication, balance, plan-access, and exhausted free-allowance failures end the turn without another attempt; rate, traffic, capacity, and temporary verification failures stay in the retry budget. The error code decides, not billing or quota wording in the message. See [Shisa](docs/shisa.md#inference-errors).
+- Refuse `write` and `edit` tool calls that would change TextGuard's saved scan results and approvals or flow-control journals and holds, in the main session and in child agents. Shell commands and extensions can still change these files. See [TextGuard](docs/textguard.md#approvals-and-their-scope).
 
 ### Fixed
 
@@ -27,6 +28,9 @@
 - Keep `vcc_recall` searchable when a provider makes the assistant fill in every argument. A placeholder range disabled the search, and the assistant could repeat the call without end. A call that names entries that do not exist now runs its query, and one with every argument at its default shows recent entries. See [Tools](docs/tools.md#compaction).
 - Point the assistant to each user request after compaction instead of one range that also covered everything between them, which could load most of the compacted history again. See [Tools](docs/tools.md#compaction).
 - Stop a runtime that exits during a background model catalog refresh from delaying the next start by about 30 seconds. On exit, Jouzu waits for catalog saves that are already running and starts no new ones.
+- Choose the model of a new RPC or ACP session the way an interactive start does: the project default, the last used model, and the activated catalog's recommendation now apply before the first available model. See [Which model a new session uses](docs/models.md#which-model-a-new-session-uses).
+- Stop starting new sessions on a model your plan does not include. A request refused with `model_not_in_plan` no longer counts as the last used model, a saved model that cannot be selected gives way to the next step instead of the first available model, and the catalog recommendation applies to every new session in a process until a choice is saved. See [Which model a new session uses](docs/models.md#which-model-a-new-session-uses).
+- Resolve a path given to `write` the way `edit` does. For a `file://` URL, `write` created a folder named `file:` in the workspace; for an absolute path with `..` after a link, it could write to a different file than `edit` would change.
 
 ## 0.2.6 - 2026-11-16
 

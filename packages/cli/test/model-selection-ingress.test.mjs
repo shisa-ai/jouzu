@@ -8,7 +8,11 @@ import { createQualifiedFlowSession } from "../../../scripts/fixtures/pi-flow-se
 import { createFlowControlRuntime } from "../dist/flow-control/flow-runtime.js";
 import { wrapModelSelectionIngress } from "../dist/model-selection-ingress.js";
 
-const selection = () => ({ enteringAutomaticSelection: () => false, beforeSelection: async () => {} });
+const selection = () => ({
+	enteringAutomaticSelection: () => false,
+	beforeSelection: async () => {},
+	drain: async () => {},
+});
 
 test("selection ingress preserves delegate receivers, arguments and dispatch ownership", async () => {
 	const calls = [];
@@ -163,6 +167,7 @@ test("only automatic selection bypasses the barrier", async () => {
 			checks++;
 			await release.promise;
 		},
+		drain: async () => {},
 	});
 	await wrapped.attach(host);
 	await host.setModel("automatic");
@@ -174,4 +179,16 @@ test("only automatic selection bypasses the barrier", async () => {
 	assert.deepEqual(calls, ["automatic", "manual"]);
 	assert.equal(checks, 1);
 	await wrapped.dispose();
+});
+
+test("disposing a session waits for an automatic selection without making a choice", async () => {
+	const calls = [];
+	const wrapped = wrapModelSelectionIngress(undefined, {
+		enteringAutomaticSelection: () => false,
+		beforeSelection: async () => calls.push("choice"),
+		drain: async () => calls.push("drain"),
+	});
+	await wrapped.attach({ setModel: async () => {}, cycleModel: async () => {} });
+	await wrapped.dispose();
+	assert.deepEqual(calls, ["drain"]);
 });

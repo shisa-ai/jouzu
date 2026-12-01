@@ -83,6 +83,7 @@ import {
 } from "./palette.js";
 import type { JouzuPaths } from "./paths.js";
 import { renderBrandWordmark } from "./presentation.js";
+import { providerErrorCode } from "./provider-error-code.js";
 import type { RuntimeDiagnostics } from "./runtime-diagnostics.js";
 import type { SessionUiStyles } from "./session-ui/index.js";
 import { onShisaAuthChange } from "./shisa-link/credentials.js";
@@ -1301,7 +1302,10 @@ export function createJouzuModelPicker(
 	const catalogEnv = options.palette?.env ?? process.env;
 	const catalogProjection = new CatalogProjectionController(catalogEnv, paths);
 	let catalogs: ActiveModelCatalog[] = [];
-	const modelReference = (model: PiModel | undefined, fallback?: ModelCatalogDocument): ModelReference | undefined => {
+	const modelReference = (
+		model: Pick<PiModel, "provider" | "id"> | undefined,
+		fallback?: ModelCatalogDocument,
+	): ModelReference | undefined => {
 		if (!model) return undefined;
 		const identity = catalogRuntimeIdentity(model.provider);
 		const document = identity
@@ -1424,6 +1428,10 @@ export function createJouzuModelPicker(
 	let restoringStartupModel = false;
 	let catalogDefaultEligible = false;
 	let catalogDefaultSettled = false;
+	// Saved models were tried and none could be selected, so the steps after them apply.
+	let savedModelsFailed = false;
+	// Sessions this process has ended, so a selection that outlives its session can tell.
+	let endedSessions = 0;
 	const catalogDefaultSelectionContext = new AsyncLocalStorage<{ active: boolean; signal?: AbortSignal }>();
 	let catalogDefaultAttempt: Promise<void> | undefined;
 	let applyingSavedThinking = false;
@@ -1530,8 +1538,65 @@ export function createJouzuModelPicker(
 		}
 	};
 
-	// Keep late catalog arrival eligible only while the initial session is untouched.
-	const applyCatalogDefault = (signal?: AbortSignal): Promise<void> => {
+	/** The saved models a new session restores, in order. */
+	const savedStartupModels = (saved: ModelPickerState): { reference: ModelReference; label: string }[] => {
+		const project = options.applyProjectDefaultAtStartup === true ? saved.defaults.projects[projectKey] : undefined;
+		const last = options.restoreLastModelAtStartup === true ? (saved.last ?? saved.recents.global[0]) : undefined;
+		return [
+			...(project ? [{ reference: project, label: CatalogMessageId.modelPickerStartupProjectDefault }] : []),
+			...(last && !modelReferencesEqual(project, last)
+				? [{ reference: last, label: CatalogMessageId.modelPickerStartupLastUsed }]
+				: []),
+		].map(({ reference, label }) => ({ reference, label: catalogText(messageCatalog, label) }));
+	};
+
+	/** Select a saved model for an untouched session. Returns why it could not be selected. */
+	const restoreSavedModel = async (
+		pi: ExtensionAPI,
+		ctx: ExtensionContext,
+		reference: ModelReference,
+		label: string,
+		signal?: AbortSignal,
+	): Promise<string | undefined> => {
+		const session = endedSessions;
+		const model = resolveCatalogModel(ctx, reference, catalogs);
+		const name = protectedModelId(`${reference.provider}/${reference.modelId}`);
+		if (!modelReferencesEqual(reference, modelReference(ctx.model, catalog))) {
+			if (!model)
+				return catalogText(messageCatalog, CatalogMessageId.modelPickerStartupUnavailable, { label, model: name });
+			// The user did not choose now, so this neither settles the session nor waits on itself.
+			const frame = { active: true, signal };
+			try {
+				restoringStartupModel = true;
+				if (!(await catalogDefaultSelectionContext.run(frame, () => pi.setModel(model))))
+					return catalogText(messageCatalog, CatalogMessageId.modelPickerStartupNotAuthenticated, {
+						label,
+						model: name,
+					});
+			} catch (error) {
+				signal?.throwIfAborted();
+				return catalogText(messageCatalog, CatalogMessageId.modelPickerStartupNotApplied, {
+					label,
+					message: error instanceof Error ? error.message : String(error),
+				});
+			} finally {
+				frame.active = false;
+				restoringStartupModel = false;
+			}
+		}
+		if (session === endedSessions) {
+			catalogDefaultSettled = true;
+			selectedReference = reference;
+		}
+		return undefined;
+	};
+
+	const restoresThinking = (ctx: ExtensionContext): boolean =>
+		options.restoreLastThinkingLevelAtStartup !== false &&
+		!hasExplicitStartupThinking(options.startupArgs ?? [], ctx.modelRegistry);
+
+	// Keep late catalog arrival eligible only while the session is untouched.
+	const applyCatalogDefault = (signal?: AbortSignal, retrySavedModels = true): Promise<void> => {
 		signal?.throwIfAborted();
 		if (catalogDefaultAttempt) return catalogDefaultAttempt;
 		const ctx = activeCtx;
@@ -1542,10 +1607,11 @@ export function createJouzuModelPicker(
 		if (
 			hasConversationEntries(ctx.sessionManager.getBranch()) ||
 			ctx.scopedModels.length > 0 ||
-			saved.defaults.projects[projectKey] ||
-			saved.last ||
-			saved.recents.global.length > 0 ||
-			(saved.recents.projects[projectKey]?.length ?? 0) > 0 ||
+			(!savedModelsFailed &&
+				(saved.defaults.projects[projectKey] ||
+					saved.last ||
+					saved.recents.global.length > 0 ||
+					(saved.recents.projects[projectKey]?.length ?? 0) > 0)) ||
 			settings.defaultModel ||
 			settings.defaultProvider
 		) {
@@ -1553,7 +1619,22 @@ export function createJouzuModelPicker(
 			return Promise.resolve();
 		}
 		if (!ctx.isIdle()) return Promise.resolve();
+		const session = endedSessions;
 		const attempt = async (): Promise<void> => {
+			// A saved model can arrive with a later catalog. It still comes before the recommendation.
+			for (const { reference, label } of savedModelsFailed && retrySavedModels ? savedStartupModels(saved) : []) {
+				const thinking = startupThinkingArgument(options.startupArgs ?? []) ?? ctx.thinkingLevel;
+				if ((await restoreSavedModel(pi, ctx, reference, label, signal)) !== undefined) continue;
+				if (session !== endedSessions) return;
+				applyThinking(
+					pi,
+					ctx,
+					restoresThinking(ctx)
+						? preferredModelThinkingLevel(saved, reference, catalogThinkingLevel(reference, catalogs))
+						: thinking,
+				);
+				return;
+			}
 			const available = pickerModels(ctx, catalogs, catalogEnv, paths).filter((row) => row.available);
 			for (const reference of catalogDefaultCandidates(catalogs)) {
 				signal?.throwIfAborted();
@@ -1572,6 +1653,8 @@ export function createJouzuModelPicker(
 						frame.active = false;
 					}
 					if (!applied) continue;
+					// The session may have ended meanwhile; the next one starts undecided.
+					if (session !== endedSessions) return;
 					catalogDefaultSettled = true;
 					// An extension may deliberately select another model from model_select.
 					if (ctx.model?.provider !== model.provider || ctx.model.id !== model.id) return;
@@ -1579,8 +1662,7 @@ export function createJouzuModelPicker(
 					applyThinking(
 						pi,
 						ctx,
-						options.restoreLastThinkingLevelAtStartup !== false &&
-							!hasExplicitStartupThinking(options.startupArgs ?? [], ctx.modelRegistry)
+						restoresThinking(ctx)
 							? preferredModelThinkingLevel(saved, reference, catalogThinkingLevel(reference, catalogs))
 							: thinking,
 					);
@@ -1726,86 +1808,41 @@ export function createJouzuModelPicker(
 					pendingHeldUpdates = [];
 					reviewHeld(ctx, updates);
 				}
-				if (event.reason !== "reload") catalogDefaultEligible = false;
+				if (event.reason !== "reload") {
+					catalogDefaultEligible = false;
+					savedModelsFailed = false;
+				}
 				if (
 					(event.reason !== "startup" && event.reason !== "new") ||
 					hasConversationEntries(ctx.sessionManager.getBranch()) ||
 					ctx.scopedModels.length > 0
 				)
 					return;
-				const restoreThinking =
-					options.restoreLastThinkingLevelAtStartup !== false &&
-					!hasExplicitStartupThinking(options.startupArgs ?? [], ctx.modelRegistry);
-				const projectReference =
-					options.applyProjectDefaultAtStartup === true ? state.defaults.projects[projectKey] : undefined;
-				const lastUsed =
-					options.restoreLastModelAtStartup === true ? (state.last ?? state.recents.global[0]) : undefined;
-				const reference = projectReference ?? lastUsed;
-				if (!reference) {
-					catalogDefaultEligible =
-						options.applyCatalogDefaultAtStartup === true && projectDefaultAppliesAtStartup(options.startupArgs ?? []);
-					await applyCatalogDefault();
-					const current = modelReference(ctx.model, catalog);
-					if (current && restoreThinking)
-						applyThinking(
-							pi,
-							ctx,
-							preferredModelThinkingLevel(state, current, catalogThinkingLevel(current, catalogs)),
-						);
+				const restoreThinking = restoresThinking(ctx);
+				const startupThinkingLevel = ctx.thinkingLevel;
+				const savedModels = savedStartupModels(state);
+				for (const { reference, label } of savedModels) {
+					const failure = await restoreSavedModel(pi, ctx, reference, label);
+					if (failure !== undefined) {
+						ctx.ui.notify(failure, "warning");
+						continue;
+					}
+					applyThinking(
+						pi,
+						ctx,
+						restoreThinking
+							? preferredModelThinkingLevel(state, reference, catalogThinkingLevel(reference, catalogs))
+							: startupThinkingLevel,
+					);
 					return;
 				}
-				const startupThinkingLevel = ctx.thinkingLevel;
-				if (!modelReferencesEqual(reference, modelReference(ctx.model, catalog))) {
-					const label = catalogText(
-						messageCatalog,
-						projectReference
-							? CatalogMessageId.modelPickerStartupProjectDefault
-							: CatalogMessageId.modelPickerStartupLastUsed,
-					);
-					const model = resolveCatalogModel(ctx, reference, catalogs);
-					if (!model) {
-						ctx.ui.notify(
-							catalogText(messageCatalog, CatalogMessageId.modelPickerStartupUnavailable, {
-								label,
-								model: protectedModelId(`${reference.provider}/${reference.modelId}`),
-							}),
-							"warning",
-						);
-						return;
-					}
-					try {
-						restoringStartupModel = true;
-						if (!(await pi.setModel(model))) {
-							ctx.ui.notify(
-								catalogText(messageCatalog, CatalogMessageId.modelPickerStartupNotAuthenticated, {
-									label,
-									model: protectedModelId(`${reference.provider}/${reference.modelId}`),
-								}),
-								"warning",
-							);
-							return;
-						}
-					} catch (error) {
-						ctx.ui.notify(
-							catalogText(messageCatalog, CatalogMessageId.modelPickerStartupNotApplied, {
-								label,
-								message: error instanceof Error ? error.message : String(error),
-							}),
-							"warning",
-						);
-						return;
-					} finally {
-						restoringStartupModel = false;
-					}
-				}
-				selectedReference = reference;
-				applyThinking(
-					pi,
-					ctx,
-					restoreThinking
-						? preferredModelThinkingLevel(state, reference, catalogThinkingLevel(reference, catalogs))
-						: startupThinkingLevel,
-				);
+				savedModelsFailed = savedModels.length > 0;
+				catalogDefaultEligible =
+					options.applyCatalogDefaultAtStartup === true && projectDefaultAppliesAtStartup(options.startupArgs ?? []);
+				await applyCatalogDefault(undefined, false);
+				const current = modelReference(ctx.model, catalog);
+				if (current && restoreThinking)
+					applyThinking(pi, ctx, preferredModelThinkingLevel(state, current, catalogThinkingLevel(current, catalogs)));
 			});
 			pi.on("model_select", (event, ctx) => {
 				activeCtx = ctx;
@@ -1927,6 +1964,23 @@ export function createJouzuModelPicker(
 					);
 				}
 			});
+			pi.on("message_end", ({ message }, ctx) => {
+				if (message.role !== "assistant" || providerErrorCode(message) !== "model_not_in_plan") return;
+				const refused = modelReference({ provider: message.provider, id: message.model }, catalog);
+				if (!refused) return;
+				// The account cannot use this model, so the request was not a use. The next one counts again.
+				if (modelReferencesEqual(refused, modelReference(ctx.model, catalog))) pendingDispatch = refused;
+				try {
+					state = store.forgetUse(refused);
+				} catch (error) {
+					ctx.ui.notify(
+						catalogText(messageCatalog, CatalogMessageId.modelPickerRecencyNotSaved, {
+							message: error instanceof Error ? error.message : String(error),
+						}),
+						"warning",
+					);
+				}
+			});
 			pi.on("turn_end", async (_event, ctx) => {
 				const queued = queuedModelSwitch;
 				const activateModel = setModel;
@@ -1974,7 +2028,9 @@ export function createJouzuModelPicker(
 				removeShisaAuthListener = undefined;
 				catalogProjection.release(pi, ctx);
 				activeCtx = undefined;
+				endedSessions += 1;
 				catalogDefaultEligible = false;
+				catalogDefaultSettled = false;
 				pendingDispatch = undefined;
 				selectedReference = undefined;
 				pendingThinkingNotifications.length = 0;
@@ -2313,6 +2369,7 @@ export function createJouzuModelPicker(
 					return frame?.active ? frame.signal : undefined;
 				},
 				beforeSelection: beforeExternalModelSelection,
+				drain: waitForCatalogDefault,
 			}),
 		workflowService: workflow.service,
 		reloadCatalogs,

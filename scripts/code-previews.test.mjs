@@ -87,7 +87,13 @@ test("code previews resolution keeps mutation paths exact and never selects an A
 	const temp = await mkdtemp(join(tmpdir(), "jouzu-code-previews-"));
 	t.after(() => rm(temp, { recursive: true, force: true }));
 	const modulePath = join(temp, "resolve.mjs");
-	await writeFile(modulePath, patched.replace("(path: string, cwd: string): string", "(path, cwd)"));
+	const pi = import.meta.resolve("@earendil-works/pi-coding-agent");
+	await writeFile(
+		modulePath,
+		patched
+			.replace("(path: string, cwd: string): string", "(path, cwd)")
+			.replace('"@earendil-works/pi-coding-agent"', JSON.stringify(pi)),
+	);
 	const { resolvePreviewPath } = await import(pathToFileURL(modulePath).href);
 	const project = join(temp, `日本語${IDEOGRAPHIC_SPACE}project`);
 	const asciiProject = join(temp, "日本語 project");
@@ -148,29 +154,20 @@ test("code previews patch preserves unrecognized installed source", async (t) =>
 	assert.equal(await readFile(path, "utf8"), "unrecognized");
 });
 
-test("code previews migration removes the earlier fallback revision without touching other bytes", async () => {
+test("code previews migrates the earlier exact-path revision and rejects any other source", async () => {
 	const lock = JSON.parse(await readFile(new URL("../upstream/code-previews/patch.lock.json", import.meta.url)));
-	const fallback = PRISTINE_RESOLVE.replace(
-		`import { homedir } from "node:os";`,
-		`import { existsSync } from "node:fs";\nimport { homedir } from "node:os";`,
-	)
-		.replace(`  expanded = expanded.replace(/[\\u00A0\\u2000-\\u200A\\u202F\\u205F\\u3000]/g, " ");\n`, "")
-		.replace(
-			`  return isAbsolute(expanded) ? expanded : resolve(cwd, expanded);`,
-			`  const exact = isAbsolute(expanded) ? expanded : resolve(cwd, expanded);
-  const normalized = exact.replace(/[\\u00A0\\u2000-\\u200A\\u202F\\u205F\\u3000]/g, " ");
-  if (normalized === exact || existsSync(exact)) return exact;
-  return existsSync(normalized) ? normalized : exact;`,
-		);
-	assert.equal(
-		createHash("sha256").update(fallback).digest("hex"),
-		lock.files["src/paths/resolve.ts"].previousAfter,
-		"the migration fixture must match the earlier carried revision",
+	const hashes = lock.files["src/paths/resolve.ts"];
+	const sha = (text) => createHash("sha256").update(text).digest("hex");
+	const earlier = PRISTINE_RESOLVE.replace(
+		`  expanded = expanded.replace(/[\\u00A0\\u2000-\\u200A\\u202F\\u205F\\u3000]/g, " ");\n`,
+		"",
 	);
-	assert.equal(
-		createHash("sha256").update(transform("src/paths/resolve.ts", fallback)).digest("hex"),
-		lock.files["src/paths/resolve.ts"].after,
-	);
+	assert.equal(sha(PRISTINE_RESOLVE), hashes.before);
+	assert.equal(sha(earlier), hashes.previousAfter, "the migration fixture must match the earlier carried revision");
+	const patched = transform("src/paths/resolve.ts", earlier);
+	assert.equal(sha(patched), hashes.after);
+	assert.equal(transform("src/paths/resolve.ts", patched), patched, "the transform must be idempotent");
+	assert.throws(() => transform("src/paths/resolve.ts", `${earlier}\n`), /contract mismatch/);
 });
 
 // Stubs for the extension's imports, so the patched session_start hook runs without Pi or Shiki.

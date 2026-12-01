@@ -50,10 +50,14 @@ Jouzu uses the first of these that applies:
 6. The highest-priority available, authenticated catalog recommendation (`metadata.default`)
 7. Pi's fallback model
 
-Catalog recommendations apply only when no model choice is saved. They can also select the first model after sign-in or a delayed catalog refresh, provided you have not selected a model or started a conversation. A later refresh does not change that selection. Models without a priority keep the normal fallback behavior.
+Catalog recommendations apply to each new session until a model choice is saved. They can also select the first model after sign-in or a delayed catalog refresh, provided you have not selected a model or started a conversation. A later refresh does not change that selection. Models without a priority keep the normal fallback behavior.
 
 - Restoring a model from step 3 or 4 also restores its saved thinking level, unless you pass `--thinking`.
+- If a saved model from step 3 or 4 cannot be selected, Jouzu names it in a warning and continues with the next step. The saved choice is kept. If steps 5 and 6 do not apply and the model arrives with a later catalog, Jouzu selects it then, provided you have not selected a model or started a conversation.
+- A request refused with `model_not_in_plan` does not count as use: the model leaves the recent models and step 4, and the model used before it applies again. The current session keeps its model, and project defaults and favorites stay.
 - Resume, continue, session, model, and scoped-model arguments skip steps 3, 4, and 6.
+- Interactive, RPC, and [ACP](acp.md) starts follow every step. Print and JSON modes skip steps 3, 4, and 6.
+- Step 6 uses activated catalogs. Only an interactive start fetches catalogs as it starts; an RPC or ACP start uses the catalogs that are already activated.
 
 ## Thinking levels
 

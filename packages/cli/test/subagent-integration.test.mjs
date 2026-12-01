@@ -52,7 +52,12 @@ test("the subagent tool label comes from the resolved catalog and the tool name 
 
 function fixture(realWorker = false, options = {}) {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "jouzu-agent-integration-")));
-	const paths = { agentDir: join(root, "agent"), configDir: join(root, "config"), stateDir: join(root, "state") };
+	const paths = {
+		agentDir: join(root, "agent"),
+		configDir: join(root, "config"),
+		stateDir: join(root, "state"),
+		cacheDir: join(root, "cache"),
+	};
 	const workers = [];
 	const messages = [];
 	const entries = [];
@@ -495,6 +500,8 @@ test("child launches and resumes snapshot the global warming setting", async () 
 		writeFileSync(join(f.paths.agentDir, "settings.json"), JSON.stringify({ cacheWarming: "off" }));
 		const run = await f.invoke({ op: "launch", role: "coder", task: "Inspect" });
 		assert.equal(f.workers[0].launch.cacheWarming, "off");
+		assert.match(f.workers[0].launch.runtimeStateDir, /state$/);
+		assert.match(f.workers[0].launch.runtimeCacheDir, /cache$/);
 		const childSession = join(f.workers[0].launch.directory, "session.jsonl");
 		writeFileSync(childSession, "{}\n");
 		f.workers[0].emit({ type: "ready", sessionFile: childSession, sessionId: "child" });
