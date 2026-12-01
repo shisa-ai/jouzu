@@ -58,8 +58,10 @@ export interface FlowClientStatus {
 	held: { id: string; code: string; text: string }[];
 	/** Model requests withheld until the user retries or clears them with `/flow`. */
 	withheld: { id: string; code: string; text: string }[];
-	/** Requests whose outcome is unknown after an interruption; never resent automatically. */
+	/** Attempts whose outcome is unknown after an interruption; never resent automatically. */
 	uncertain: string[];
+	/** Model requests with no recorded outcome; never resent automatically. */
+	unresolved: string[];
 }
 
 /** A stable code for a pause reason; the localized text travels beside it. */
@@ -111,7 +113,7 @@ export function createFlowStatusExtension(options: FlowStatusOptions): InlineExt
 	let lastStatus = "";
 	const readStatus = async (): Promise<FlowClientStatus> => {
 		const enabled = flowOn(options);
-		if (!enabled) return { version: 1, enabled, held: [], withheld: [], uncertain: [] };
+		if (!enabled) return { version: 1, enabled, held: [], withheld: [], uncertain: [], unresolved: [] };
 		const ingress = options.ingress();
 		const paused = ingress.automatedPause();
 		const recovery = await ingress.recoveryHold();
@@ -145,6 +147,7 @@ export function createFlowStatusExtension(options: FlowStatusOptions): InlineExt
 				).values(),
 			],
 			uncertain: inspected.uncertain.map((attempt) => attempt.id),
+			unresolved: inspected.unresolved,
 		};
 	};
 	/** Publish the current state to a client without a terminal; the terminal reads it with /flow. */
@@ -171,13 +174,14 @@ export function createFlowStatusExtension(options: FlowStatusOptions): InlineExt
 			}
 			const inspected = await ingress.inspect();
 			const held = inspected.submissions.filter((submission) => submission.admission === "held");
-			if (!held.length && !inspected.uncertain.length) return;
+			if (!held.length && !inspected.uncertain.length && !inspected.unresolved.length) return;
 			// Re-read after the inspection: a release that finished meanwhile wins.
 			if ((await ingress.recoveryHold()) !== reason) return;
 			const identity = JSON.stringify([
 				reason,
 				held.map((submission) => submission.id),
 				inspected.uncertain.map((attempt) => attempt.id),
+				inspected.unresolved,
 			]);
 			if (identity === announcedRecovery) return;
 			announcedRecovery = identity;
@@ -348,6 +352,7 @@ export function createFlowStatusExtension(options: FlowStatusOptions): InlineExt
 								scope: branch.scope,
 								submissions: [],
 								uncertain: [],
+								unresolved: [],
 							});
 							const [waits, authority, submissions, requests] = await Promise.all([
 								read(text("waitsUnavailable"), () => branch.attachment.waits.snapshot(), []),

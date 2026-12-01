@@ -13,13 +13,13 @@ import { loadCatalog, resolveCatalog } from "../dist/locale-catalog.js";
 const RECOVERY = "an interrupted turn has an unknown outcome";
 
 function fixture({ inspectGate } = {}) {
-	const state = { hold: RECOVERY, held: [{ id: "s1", admission: "held", reason: RECOVERY }] };
+	const state = { hold: RECOVERY, held: [{ id: "s1", admission: "held", reason: RECOVERY }], unresolved: [] };
 	const ingress = {
 		automatedPause: () => undefined,
 		recoveryHold: async () => state.hold,
 		inspect: async () => {
 			if (inspectGate) await inspectGate.promise;
-			return { version: 1, scope: {}, submissions: state.held, uncertain: [] };
+			return { version: 1, scope: {}, submissions: state.held, uncertain: [], unresolved: state.unresolved };
 		},
 	};
 	const handlers = new Map();
@@ -76,6 +76,33 @@ test("one recovery hold is announced once, however many sessions start", async (
 	assert.equal(f.notices.filter((text) => /holding/i.test(text)).length, 1, f.notices.join("\n"));
 });
 
+test("a request with no recorded outcome is listed, and announced when nothing else is held", async () => {
+	const f = fixture();
+	f.state.held = [];
+	f.state.unresolved = ["r1"];
+	f.handlers.get("session_start")({}, f.ctx("rpc"));
+	await f.settle();
+	assert.deepEqual(f.statuses.at(-1).unresolved, ["r1"]);
+	assert.deepEqual(f.statuses.at(-1).uncertain, []);
+	assert.deepEqual(f.notices, [
+		"Flow control is holding automated work: an interrupted turn has an unknown outcome. Run /flow for the control that releases it.",
+	]);
+	// Another request cut off later is another hold.
+	f.handlers.get("session_start")({}, f.ctx("rpc"));
+	await f.settle();
+	assert.equal(f.notices.length, 1);
+	f.state.unresolved = ["r2"];
+	f.handlers.get("session_start")({}, f.ctx("rpc"));
+	await f.settle();
+	assert.equal(f.notices.length, 2);
+	// A hold that lists nothing is not announced.
+	const quiet = fixture();
+	quiet.state.held = [];
+	quiet.handlers.get("session_start")({}, quiet.ctx("rpc"));
+	await quiet.settle();
+	assert.deepEqual(quiet.notices, []);
+});
+
 test("clients without a terminal get read-only structured state; the terminal does not", async () => {
 	const tui = fixture();
 	tui.handlers.get("session_start")({}, tui.ctx("tui"));
@@ -96,6 +123,7 @@ test("clients without a terminal get read-only structured state; the terminal do
 	);
 	assert.deepEqual(status.withheld, []);
 	assert.deepEqual(status.uncertain, []);
+	assert.deepEqual(status.unresolved, []);
 	// The state follows the release, latest reading wins, and repeats are not resent.
 	f.state.hold = undefined;
 	f.state.held = [];

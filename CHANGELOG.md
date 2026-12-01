@@ -5,7 +5,7 @@
 ### Added
 
 - List up to three recent sessions from the current folder, and other folders with sessions, under the startup banner. `/resume <number>` opens a listed session and `/resume <text>` opens the picker with that search. Set `JOUZU_STARTUP_SESSIONS` to `project` or `off` to narrow or hide the list. See [Configuration](docs/configuration.md#recent-sessions-at-startup).
-- Publish read-only TextGuard and flow-control state as JSON status (`jouzu-textguard`, `jouzu-flow`) to RPC clients, and to ACP hosts that opt in, as `_jouzu/status` notifications: mode, items waiting for review, holds with stable reason codes, and uncertain attempts. See [TextGuard](docs/textguard.md#notifications), [Flow control](docs/flow-control.md#rpc-and-acp-clients), and [ACP](docs/acp.md#jouzu-status).
+- Publish read-only TextGuard and flow-control state as JSON status (`jouzu-textguard`, `jouzu-flow`) to RPC clients, and to ACP hosts that opt in, as `_jouzu/status` notifications: mode, items waiting for review, holds with stable reason codes, and attempts and model requests whose outcome is unknown. See [TextGuard](docs/textguard.md#notifications), [Flow control](docs/flow-control.md#rpc-and-acp-clients), and [ACP](docs/acp.md#jouzu-status).
 - Report a provider's rejection of an image in the conversation and add `/images omit` and `/images restore`, so a session whose image a provider refuses can continue. Images the model had already accepted are kept. RPC clients receive the state as `jouzu-images` status JSON, and ACP hosts that opt in as `_jouzu/status` notifications. See [Models](docs/models.md#images-a-provider-rejects).
 - End a turn when the assistant keeps repeating the same tool call with nothing new, and pause automated work such as goals until your next message. Identical rounds of `read`, `grep`, `find`, `ls`, `edit`, `write`, or `vcc_recall` calls are noted at three, blocked at five, and end the turn at eight, including cycles of two or three calls. For every tool, 50 quick identical rounds end the turn. Clients see the pause code `repeat`. See [Repeated calls](docs/tools.md#repeated-calls).
 
@@ -18,7 +18,7 @@
 ### Fixed
 
 - Send TextGuard messages to RPC and ACP clients as notifications instead of stderr.
-- Announce a flow-control recovery hold once per hold, and never after it was released.
+- Announce a flow-control recovery hold once per hold, and never after it was released. A session that reopens behind a model request cut off by a killed process now says so at once, and `/status` lists it. See [Flow control](docs/flow-control.md#rpc-and-acp-clients).
 - Make Stop final. A prompt stopped before its turn starts is cancelled instead of running later; RPC answers it with the disposition `aborted`, and ACP reports `cancelled`. A model request the Stop reaches before the provider receives it no longer holds later messages for a recovery decision. See [Flow control](docs/flow-control.md#stopping-a-turn).
 - Send automated input, such as a task continuation or a job result, once automatic work resumes when a Stop, session switch or quit reached it before the provider received it. It was dropped before. `/flow resolve <attempt> retry` now also offers that attempt's work again; before, the work stayed blocked. See [Flow control](docs/flow-control.md#stopping-a-turn).
 - Keep Flow state usable when the Jouzu home folder moves or is reached through another absolute path. See [Flow control](docs/flow-control.md#branches-and-resuming).

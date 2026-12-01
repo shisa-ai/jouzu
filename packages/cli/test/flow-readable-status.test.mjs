@@ -267,6 +267,7 @@ test("a failing diagnostic section does not hide other readable state or claim r
 			scope,
 			submissions: [input("old", { reason: UNAVAILABLE_INPUT_REASON })],
 			uncertain: [],
+			unresolved: [],
 		}),
 		automatedPause: () => undefined,
 	};
@@ -336,7 +337,7 @@ test("a refused user send is reported once, and automated holds are not reported
 	const ingress = {
 		automatedPause: () => undefined,
 		recoveryHold: async () => undefined,
-		inspect: async () => ({ scope, submissions: [], uncertain: [] }),
+		inspect: async () => ({ scope, submissions: [], uncertain: [], unresolved: [] }),
 	};
 	const handlers = new Map();
 	const extension = createFlowStatusExtension({ ingress: () => ingress });
@@ -371,6 +372,7 @@ test("a session that reopens behind a recovery decision says what is held", asyn
 			scope,
 			submissions: [input("held-1", { reason: "Input is waiting for recovery reconciliation." })],
 			uncertain: [],
+			unresolved: [],
 		}),
 	};
 	const handlers = new Map();
@@ -392,7 +394,7 @@ test("a session that reopens behind a recovery decision says what is held", asyn
 	assert.equal(notices.length, 1);
 	assert.match(notices[0], /holding automated work: an interrupted turn has an unknown outcome\./);
 	// A recovery decision with nothing behind it is not a hold, so it stays silent.
-	ingress.inspect = async () => ({ scope, submissions: [], uncertain: [] });
+	ingress.inspect = async () => ({ scope, submissions: [], uncertain: [], unresolved: [] });
 	await start();
 	await new Promise((resolve) => setImmediate(resolve));
 	assert.equal(notices.length, 1);

@@ -54,7 +54,7 @@ Jouzu publishes read-only flow-control, TextGuard, and rejected-image state as `
 The adapter advertises the notification with `agentCapabilities._meta.jouzu.status` set to `true`. Each notification carries one key:
 
 ```json
-{ "sessionId": "…", "key": "jouzu-flow", "status": { "version": 1, "enabled": true, "held": [], "withheld": [], "uncertain": [] } }
+{ "sessionId": "…", "key": "jouzu-flow", "status": { "version": 1, "enabled": true, "held": [], "withheld": [], "uncertain": [], "unresolved": [] } }
 ```
 
 `key` is `jouzu-flow`, `jouzu-textguard`, or `jouzu-images`, and `status` is the latest state for that key; it replaces the previous one. [Flow control](flow-control.md#rpc-and-acp-clients), [TextGuard](textguard.md#notifications), and [Models](models.md#images-a-provider-rejects) describe each payload. After `session/new` or `session/load` responds, the adapter sends the latest state the session has published for each key, then every change. Nothing in these notifications can approve content or release a hold.

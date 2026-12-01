@@ -157,6 +157,7 @@ export const nativeHoldPending = (record: NativeRequest): boolean =>
 	(record.requiredSources?.length
 		? record.requiredSources.some((index) => !record.cancelledSources?.includes(index))
 		: !!record.requiredProjections?.some((index) => !record.cancelledProjections?.includes(index)));
+const nativeRequestUnresolved = (record: NativeRequest): boolean => record.outcome === undefined && !record.reset;
 export const nativeCancelledSources = (records: NativeRequest[]): NativeRequestSource[] =>
 	records.flatMap((record) =>
 		(record.sourceCapture?.members ?? []).filter((source) => record.cancelledSources?.includes(source.index)),
@@ -572,7 +573,7 @@ export class FlowNativeRequestStore {
 						context,
 					);
 				this.blocked = this.requiresRecovery(records);
-				const unresolved = records.filter((record) => record.outcome === undefined && !record.reset);
+				const unresolved = records.filter(nativeRequestUnresolved);
 				const candidate = unresolved.length === 1 ? unresolved[0] : undefined;
 				this.queueableRequest =
 					candidate?.ownerId === this.ownership.token &&
@@ -584,13 +585,23 @@ export class FlowNativeRequestStore {
 		);
 	}
 	private requiresRecovery(records: NativeRequest[]): boolean {
-		return records.some(
-			(record) =>
-				(record.outcome === undefined && !record.reset) ||
-				(nativeHoldPending(record) &&
-					!record.retryAuthorization?.requestId &&
-					record.retryAuthorization?.ownerId !== this.ownership.token),
+		return records.some((record) => nativeRequestUnresolved(record) || this.needsDecision(record));
+	}
+	private needsDecision(record: NativeRequest): boolean {
+		return (
+			nativeHoldPending(record) &&
+			!record.retryAuthorization?.requestId &&
+			record.retryAuthorization?.ownerId !== this.ownership.token
 		);
+	}
+	/** What blocks recovery: requests that need a decision, and requests with no recorded outcome. */
+	async recoveryHolds(): Promise<{ withheld: string[]; unresolved: string[] }> {
+		if (!this.blocked) return { withheld: [], unresolved: [] };
+		const records = await this.snapshot();
+		return {
+			withheld: records.filter((record) => this.needsDecision(record)).map((record) => record.id),
+			unresolved: records.filter(nativeRequestUnresolved).map((record) => record.id),
+		};
 	}
 	/** Explicit host action only; authorizes one preparation without appending or sending input. */
 	authorizeRetry(id: string, expectedHash: string): Promise<void> {
@@ -730,7 +741,7 @@ export class FlowNativeRequestStore {
 		return this.transact((records) => {
 			let released = 0;
 			for (const record of records)
-				if ((!record.reset && record.outcome === undefined) || nativeHoldPending(record)) {
+				if (nativeRequestUnresolved(record) || nativeHoldPending(record)) {
 					record.reset = true;
 					// A used authorization is the retained retry's provenance, not permission to send again.
 					if (!record.retryAuthorization?.requestId) delete record.retryAuthorization;

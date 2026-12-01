@@ -858,8 +858,18 @@ export class PiSessionFlowIngress implements Ingress {
 					id: attempt.id,
 					reason: attempt.reason ?? catalogText(this.catalog, CatalogMessageId.flowIngressProviderOutcomeUnknown),
 				}));
-			return { version: 1 as const, scope: { ...branch.scope }, submissions, uncertain };
+			const { unresolved } = await this.requestHolds(branch);
+			if (this.branch() !== branch) throw new FlowLedgerError("stale", "Flow inspection branch changed.");
+			return { version: 1 as const, scope: { ...branch.scope }, submissions, uncertain, unresolved };
 		});
+	}
+	/**
+	 * What in the request store holds model admission and the user can decide. A request running here
+	 * has no outcome yet and is left out.
+	 */
+	private async requestHolds(branch: PiFlowBranchResources) {
+		const { withheld, unresolved } = await branch.attachment.nativeRequests.recoveryHolds();
+		return { withheld, unresolved: unresolved.filter((id) => !branch.requests.isRunning(id)) };
 	}
 	private manage<T>(run: (service: PiFlowSessionService) => Promise<T>): Promise<T> {
 		this.branch();
@@ -1191,21 +1201,24 @@ export class PiSessionFlowIngress implements Ingress {
 	/** Whether a recovery decision still holds model admission; a hold that cannot be read is kept. */
 	private async recoveryHolds(): Promise<boolean> {
 		try {
+			// A running request holds admission too, although it is nothing to report as a hold.
+			if (this.branch().attachment.nativeRequests.recoveryBlocked) return true;
 			return (await this.recoveryHold()) !== undefined;
 		} catch {
 			// A branch whose recovery state cannot be read is not evidence that recovery finished.
 			return true;
 		}
 	}
-	private recoveryHoldReason(
+	private async recoveryHoldReason(
 		branch: PiFlowBranchResources,
 		policy: { recoveryBlocked: boolean },
 		state: FlowLedgerState,
-	): string | undefined {
+	): Promise<string | undefined> {
 		const waits = branch.attachment.waits.gate();
 		if (policy.recoveryBlocked) return flowRecoveryHoldReason("host-recovery");
-		if (branch.attachment.nativeRequests.recoveryBlocked) return flowRecoveryHoldReason("request-decision");
-		if (state.attempts.some((attempt) => attempt.phase === "uncertain"))
+		const { withheld, unresolved } = await this.requestHolds(branch);
+		if (withheld.length) return flowRecoveryHoldReason("request-decision");
+		if (unresolved.length || state.attempts.some((attempt) => attempt.phase === "uncertain"))
 			return flowRecoveryHoldReason("interrupted-outcome");
 		if (waits.updating || branch.attachment.waitProducers.updating) return flowRecoveryHoldReason("wait-reconciliation");
 		if (

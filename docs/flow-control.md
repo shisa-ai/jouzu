@@ -96,7 +96,8 @@ read-only: holds are released only by the `/flow` commands.
 | `recovery` | While a recovery decision holds model requests: `code` and `text` |
 | `held` | Input held with a reason: submission `id`, `code`, and `text` |
 | `withheld` | Model requests waiting for `/flow retry` or `/flow clear`: request `id`, `code`, and `text` |
-| `uncertain` | Ids of attempts whose outcome is unknown after an interruption |
+| `uncertain` | Ids of attempts whose outcome is unknown after an interruption; settle each with `/flow resolve <attempt> retry` or `discard` |
+| `unresolved` | Ids of model requests with no recorded outcome, for example after the process was killed; `/flow clear` releases them without sending them again |
 
 Codes are stable identifiers; `text` follows the session language. A reason
 without a code below reports `other`, as can a hold recorded while the session
@@ -112,7 +113,7 @@ used another language.
 | `paused` | `repeat` | The assistant kept repeating the same tool call |
 | `recovery` | `host-recovery` | Host recovery is still in progress |
 | `recovery` | `request-decision` | A withheld request needs `/flow retry` or `/flow clear` |
-| `recovery` | `interrupted-outcome` | An interrupted turn has an unknown outcome |
+| `recovery` | `interrupted-outcome` | An interrupted turn or model request has an unknown outcome; see `uncertain` and `unresolved` |
 | `recovery` | `wait-reconciliation` | Wait sources are still being reconciled |
 | `recovery` | `saved-decision` | Saved work needs a recovery decision |
 | `held` | `input-missing` | The input is missing or was cancelled |
@@ -135,7 +136,8 @@ used another language.
 | `withheld` | `required-input` | A retained input could not be included in the request |
 | `withheld` | `required-context` | Required host context could not be included in the request |
 
-A recovery hold is announced once per hold, and not at all if it was released
+A request that is still running is neither a recovery hold nor `unresolved`. A
+recovery hold is announced once per hold, and not at all if it was released
 before the announcement.
 
 ## Stopping a turn

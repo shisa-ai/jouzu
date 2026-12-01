@@ -13,7 +13,7 @@ function fixture(locale, overrides = {}) {
 	const ingress = {
 		automatedPause: () => undefined,
 		recoveryHold: async () => undefined,
-		inspect: async () => ({ submissions: [], uncertain: [] }),
+		inspect: async () => ({ submissions: [], uncertain: [], unresolved: [] }),
 		branch: () => ({ attachment: { nativeRequests: { snapshot: async () => [], recoveryBlocked: false } } }),
 		resumeAutomated: () => false,
 		clearFlow: async () => ({ kind: "inactive" }),
@@ -83,7 +83,7 @@ for (const locale of ["en", "ja", "zh-Hans", "zh-Hant"]) {
 	test(`/flow ${locale} localizes known recovery holds and deduplicates input notices`, async () => {
 		const f = fixture(locale, {
 			recoveryHold: async () => "a withheld request needs a decision",
-			inspect: async () => ({ submissions: [{ admission: "held" }], uncertain: [] }),
+			inspect: async () => ({ submissions: [{ admission: "held" }], uncertain: [], unresolved: [] }),
 		});
 		await f.start();
 		await new Promise((resolve) => setImmediate(resolve));

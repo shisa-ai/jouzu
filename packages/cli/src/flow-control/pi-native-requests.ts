@@ -68,6 +68,12 @@ export class PiNativeRequests {
 		this.assertActive();
 		return this.store.blocksQueueing(this.executing ?? this.pending);
 	}
+	/** Requests this process is preparing or running: their outcome is still to come. */
+	private readonly running = new Set<string>();
+	/** Whether this process is preparing or running the request. */
+	isRunning(id: string): boolean {
+		return this.running.has(id);
+	}
 	private prepared?: {
 		modelHash: string;
 		capture?: NativeSourceCapture;
@@ -440,6 +446,7 @@ export class PiNativeRequests {
 					// live evidence while retiring redundant and evidence-empty settled history.
 					if (!store.recoveryBlocked) await store.retireBeforeRequest();
 					if (!store.recoveryBlocked && retireHistory && (await store.historyNeedsRetirement())) await retireHistory();
+					this.running.add(input.requestId);
 					await store.begin(
 						{
 							id: input.requestId,
@@ -476,18 +483,20 @@ export class PiNativeRequests {
 					// recorded above never ends at Pi's check without being settled by this handler.
 					signal?.throwIfAborted();
 				} catch (error) {
-					if (stopped()) {
-						// A Stop is a cancellation, never a failure. A request recorded above never reached
-						// the provider, so it is released now, before the run ends.
-						this.turn?.aborted();
-						if (this.pending === input.requestId) {
-							this.pending = undefined;
-							this.prepared = undefined;
-							await store.cancel(input.requestId);
-						}
-						throw error;
+					try {
+						if (stopped()) {
+							// A Stop is a cancellation, never a failure. A request recorded above never reached
+							// the provider, so it is released now, before the run ends.
+							this.turn?.aborted();
+							if (this.pending === input.requestId) {
+								this.pending = undefined;
+								this.prepared = undefined;
+								await store.cancel(input.requestId);
+							}
+						} else this.turn?.failed?.(error);
+					} finally {
+						this.running.delete(input.requestId);
 					}
-					this.turn?.failed?.(error);
 					throw error;
 				} finally {
 					this.capture = undefined;
@@ -528,6 +537,7 @@ export class PiNativeRequests {
 			};
 			try {
 				if (!store.recoveryBlocked && retireHistory && (await store.historyNeedsRetirement())) await retireHistory();
+				this.running.add(id);
 				await store.begin({
 					id,
 					kind: "maintenance",
@@ -598,6 +608,7 @@ export class PiNativeRequests {
 							await withheld(error);
 							throw error;
 						} finally {
+							this.running.delete(id);
 							settle();
 						}
 					})());
@@ -610,7 +621,11 @@ export class PiNativeRequests {
 				});
 			} catch (error) {
 				settle();
-				await withheld(error);
+				try {
+					await withheld(error);
+				} finally {
+					this.running.delete(id);
+				}
 				throw error;
 			}
 		};
@@ -620,6 +635,7 @@ export class PiNativeRequests {
 			this.pending = undefined;
 			if (!id) return maintenance(model, context, options);
 			this.executing = id;
+			const { running } = this;
 			const prepared = this.prepared;
 			this.prepared = undefined;
 			// As in beforeRequest: an abort after the prompt-cancelling count moved is a Stop.
@@ -804,6 +820,7 @@ export class PiNativeRequests {
 							await ended(error);
 							throw error;
 						} finally {
+							this.running.delete(id);
 							settle();
 						}
 					})());
@@ -821,6 +838,7 @@ export class PiNativeRequests {
 										try {
 											await ended();
 										} finally {
+											running.delete(id);
 											settle();
 										}
 									}
@@ -832,7 +850,11 @@ export class PiNativeRequests {
 				});
 			} catch (error) {
 				settle();
-				await ended(error);
+				try {
+					await ended(error);
+				} finally {
+					this.running.delete(id);
+				}
 				throw error;
 			}
 		});

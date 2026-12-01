@@ -52,7 +52,7 @@ function fixture() {
 	};
 	const ingress = {
 		branch: () => branch,
-		inspect: async () => ({ scope: branch.scope, submissions: [], uncertain: [] }),
+		inspect: async () => ({ scope: branch.scope, submissions: [], uncertain: [], unresolved: [] }),
 		automatedPause: () => undefined,
 		retryNativeRequest: async (...args) => calls.push(["retry", ...args]),
 		clearFlow: async (expected) => {

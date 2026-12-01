@@ -95,6 +95,45 @@ test("Stop is final at every point of a prompt and never leaves Flow work behind
 	assert.equal((await f.close()).code, 0, "the runtime shuts down cleanly after the Stops");
 });
 
+test("a request cut off by a killed process is listed as unresolved after a restart, and a running one is not", async (t) => {
+	const provider = await slowProvider(t);
+	const home = await rpcHome(t, provider.port);
+	const first = launchRpc(t, home);
+	first.send({ id: "p1", type: "prompt", message: "cut me off" });
+	await first.waitFor(() => provider.requests.length === 1, "provider request");
+	// The request is running: there is nothing to decide, whenever a client asks.
+	first.send({ id: "f1", type: "prompt", message: "/flow" });
+	await first.waitFor(() => response(first.frames, "f1"), "/flow while the request runs");
+	await quiet(500);
+	for (const frame of first.frames)
+		if (frame.statusKey === "jouzu-flow") {
+			const status = JSON.parse(frame.statusText);
+			assert.equal(status.recovery, undefined, frame.statusText);
+			assert.deepEqual(status.unresolved, []);
+		}
+	await first.stop();
+
+	const next = launchRpc(t, home, ["--continue"]);
+	const isHeld = (frame) => frame.method === "notify" && /automated work: an interrupted turn/.test(frame.message);
+	await next.waitFor(() => next.frames.some(isHeld), "hold announced at restart");
+	const status = lastStatus(next.frames, "jouzu-flow");
+	assert.equal(status.recovery?.code, "interrupted-outcome", JSON.stringify(status));
+	assert.equal(status.unresolved.length, 1);
+	assert.deepEqual(status.withheld, []);
+	assert.deepEqual(status.uncertain, []);
+	assert.deepEqual(status.held, []);
+
+	next.send({ id: "clear", type: "prompt", message: "/flow clear" });
+	await next.waitFor(() => lastStatus(next.frames, "jouzu-flow").recovery === undefined, "hold released");
+	assert.deepEqual(lastStatus(next.frames, "jouzu-flow").unresolved, []);
+	await quiet(500);
+	assert.equal(provider.requests.length, 1, "the cut-off request is not sent again");
+	next.send({ id: "p2", type: "prompt", message: "after the release" });
+	const reply = await next.waitFor(() => response(next.frames, "p2"), "next prompt");
+	assert.equal(reply.data?.disposition, "started", JSON.stringify(reply));
+	await next.waitFor(() => provider.requests.length === 2, "next request");
+});
+
 test("a message sent together with a Stop runs after it, without a hold and with the stopped message kept", async (t) => {
 	const provider = await slowProvider(t);
 	const f = launchRpc(t, await rpcHome(t, provider.port));

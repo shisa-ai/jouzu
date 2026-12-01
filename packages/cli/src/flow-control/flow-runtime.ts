@@ -196,7 +196,10 @@ export function createFlowControlRuntime(options: FlowControlRuntimeOptions): Fl
 						.map((lane) => ({ producer: "multiloop", description: `lane ${lane.lane} (${lane.runTag})` })),
 					...tasks.unboundTasks().map((task) => ({ producer: "tasks", description: `task #${task.taskId}` })),
 				],
-				inspected.uncertain,
+				// A request cut off before its outcome was recorded waits for the same decision as an attempt.
+				inspected.uncertain.length
+					? inspected.uncertain
+					: inspected.unresolved.map((id) => ({ id, reason: "" })),
 				active.automatedPause(),
 				captureFlowStatusContext(submissions, requests, [], []),
 			);
