@@ -74,6 +74,7 @@ log({ type: "start", pid: process.pid, args, sessionId, sessionFile });
 if (process.env.ACP_FAKE_STATUS === "1") {
 	setStatus("jouzu-flow", { version: 1, enabled: true, held: [], withheld: [], uncertain: [] });
 	setStatus("jouzu-textguard", { version: 1, mode: "guarded", pending: [] });
+	setStatus("jouzu-images", { version: 1, rejected: { code: "image_rejected", images: 1 }, omitted: 0 });
 	setStatus("fake-footer", "not Jouzu state");
 }
 
