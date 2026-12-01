@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { SubagentManager } from "../dist/subagents/manager.js";
 import { captureReviewCandidate } from "../dist/subagents/review.js";
 import { defaultAgentConfig } from "../dist/subagents/roles.js";
+import { afterCleanup } from "./fixtures/cleanup.mjs";
 
 const { createJiti } = await import(
 	pathToFileURL(createRequire(import.meta.resolve("@earendil-works/pi-coding-agent")).resolve("jiti")).href
@@ -22,7 +23,8 @@ function fixture(t) {
 	const root = mkdtempSync(join(tmpdir(), "jouzu-review-state-"));
 	const cwd = join(root, "workspace");
 	mkdirSync(cwd);
-	t.after(() => rmSync(root, { recursive: true, force: true }));
+	// Windows cannot delete an open lock file, so a manager closes first.
+	afterCleanup(t, () => rmSync(root, { recursive: true, force: true }));
 	const git = (...args) =>
 		execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 	const write = (name, text) => {
@@ -72,7 +74,7 @@ test("review completion ignores untracked scheduler runtime writes without hidin
 			return child;
 		},
 	);
-	t.after(() => manager.dispose());
+	afterCleanup(t, () => manager.dispose());
 	const run = manager.launch({
 		role: defaultAgentConfig().roles.find((role) => role.judging),
 		model: { id: "fixture", provider: "fixture", api: "openai-completions" },

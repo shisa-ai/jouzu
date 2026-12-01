@@ -10,10 +10,12 @@ import { PiFlowSessionRegistry } from "../dist/flow-control/pi-session-registry.
 import { createSessionResume } from "../dist/flow-control/session-resume.js";
 import { AgentSessionRuntime } from "../node_modules/@earendil-works/pi-coding-agent/dist/core/agent-session-runtime.js";
 import { SessionSelectorComponent } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/components/session-selector.js";
+import { afterCleanup } from "./fixtures/cleanup.mjs";
 
 function fixture(t) {
 	const root = mkdtempSync(join(tmpdir(), "jouzu-resume-"));
-	t.after(() => rmSync(root, { recursive: true, force: true }));
+	// Windows cannot delete an open lock file, so the registry closes first.
+	afterCleanup(t, () => rmSync(root, { recursive: true, force: true }));
 	const flow = join(root, "flow");
 	const hooks = createSessionResume(flow, defaultCatalog());
 	const sessions = join(root, "sessions");
@@ -29,7 +31,7 @@ function fixture(t) {
 	const services = { cwd: root, agentDir: root };
 	const attempts = [];
 	const registry = { current: undefined };
-	t.after(async () => registry.current?.close());
+	afterCleanup(t, async () => registry.current?.close());
 	const runtime = new AgentSessionRuntime(current, services, async ({ sessionManager }) => {
 		const id = sessionManager.getSessionId();
 		attempts.push("create");

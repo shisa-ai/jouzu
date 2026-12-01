@@ -30,7 +30,7 @@ const subagents = read("docs/subagents.md");
 const sourceRoot = new URL("packages/cli/src/", repoRoot);
 const sourceFiles = readdirSync(sourceRoot, { recursive: true })
 	.filter((path) => path.endsWith(".ts"))
-	.map((path) => ({ path, text: readFileSync(new URL(path, sourceRoot), "utf8") }));
+	.map((path) => ({ path: path.replaceAll("\\", "/"), text: readFileSync(new URL(path, sourceRoot), "utf8") }));
 const source = (path) => sourceFiles.find((file) => file.path === path)?.text ?? assert.fail(`missing source ${path}`);
 const constantPattern = /\bconst ([A-Z][A-Z0-9_]*)\s*=\s*"([^"]+)"/g;
 const sharedConstants = new Map();
