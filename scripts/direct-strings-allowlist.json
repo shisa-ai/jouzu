@@ -1122,7 +1122,7 @@
 	{
 		"file": "packages/cli/src/image-omission.ts",
 		"kind": "variable-literal",
-		"text": "[image omitted]",
+		"text": "[image omitted: the provider rejected a request that included it]",
 		"category": "model-facing",
 		"reason": "Placeholder sent to the model in place of an image the user chose to omit from later requests; it stays English."
 	},

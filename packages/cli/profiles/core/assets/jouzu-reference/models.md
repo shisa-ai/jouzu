@@ -42,4 +42,4 @@ For missing models, check the exact source, enabled state, credential presence, 
 
 ## Rejected images
 
-When a provider rejects a request because of an image in the conversation, every later request would fail the same way. Jouzu reports the rejection and suggests `/images omit`, which leaves those images out of later requests (the model sees `[image omitted]`; the session file keeps them). `/images restore` sends them again. Jouzu never omits images on its own.
+When a provider rejects a request because of an image in the conversation, every later request would fail the same way. Jouzu reports the rejection and suggests `/images omit`, which leaves the request's images out of later requests, except those the model had already accepted (the model sees `[image omitted: …]`; the session file keeps them). Sending an omitted image again includes it. `/images restore` sends them all again. In print mode: `jz --continue -p "/images omit" "continue"`. Jouzu never omits images on its own, and child agents do not have the command.

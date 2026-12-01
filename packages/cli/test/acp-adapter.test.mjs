@@ -290,16 +290,18 @@ test("ACP relays Jouzu status to a host that asks for it, after the session ID",
 	assert.deepEqual(h.initialized.agentCapabilities._meta, { jouzu: { status: true } });
 	const session = await h.request("session/new", { cwd: h.cwd, mcpServers: [] });
 	// Published while the child started, before the adapter attached, and relayed once the host knows the ID.
-	await waitFor(() => h.statuses.length >= 2, "initial Jouzu status");
+	await waitFor(() => h.statuses.length >= 3, "initial Jouzu status");
 	assert.deepEqual(
 		h.statuses.map(({ sessionId, key }) => ({ sessionId, key })),
 		[
 			{ sessionId: session.sessionId, key: "jouzu-flow" },
 			{ sessionId: session.sessionId, key: "jouzu-textguard" },
+			{ sessionId: session.sessionId, key: "jouzu-images" },
 		],
 	);
 	assert.equal(h.statuses[0].status.enabled, true);
 	assert.equal(h.statuses[1].status.mode, "guarded");
+	assert.deepEqual(h.statuses[2].status.rejected, { code: "image_rejected", images: 1 });
 	const response = wire.findIndex((line) => line.includes('"result"') && line.includes(session.sessionId));
 	const firstStatus = wire.findIndex((line) => line.includes('"method":"_jouzu/status"'));
 	assert.ok(response >= 0 && response < firstStatus, wire.join("\n"));
@@ -308,10 +310,10 @@ test("ACP relays Jouzu status to a host that asks for it, after the session ID",
 		sessionId: session.sessionId,
 		prompt: [{ type: "text", text: "status-update" }],
 	});
-	await waitFor(() => h.statuses.length >= 3, "changed TextGuard status");
+	await waitFor(() => h.statuses.length >= 4, "changed TextGuard status");
 	await h.request("session/prompt", { sessionId: session.sessionId, prompt: [{ type: "text", text: "hello" }] });
 	assert.deepEqual(
-		h.statuses.slice(2).map(({ key, status }) => ({ key, mode: status.mode })),
+		h.statuses.slice(3).map(({ key, status }) => ({ key, mode: status.mode })),
 		[{ key: "jouzu-textguard", mode: "strict" }],
 	);
 	assert.ok(!h.statuses.some(({ key }) => key === "fake-footer"));
