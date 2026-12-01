@@ -1,16 +1,25 @@
 # Changelog
 
-## Unreleased
+## 0.2.7 - 2026-12-02
 
 ### Added
 
+- Ask about the current work with `/btw <question>` while the main agent continues. The side conversation has its own saved history and no tools, and nothing from it enters the main conversation until you bring it in. See [Side conversations](docs/side-conversations.md).
 - List up to three recent sessions from the current folder, and other folders with sessions, under the startup banner. `/resume <number>` opens a listed session and `/resume <text>` opens the picker with that search. Set `JOUZU_STARTUP_SESSIONS` to `project` or `off` to narrow or hide the list. See [Configuration](docs/configuration.md#recent-sessions-at-startup).
 - Publish read-only TextGuard and flow-control state as JSON status (`jouzu-textguard`, `jouzu-flow`) to RPC clients, and to ACP hosts that opt in, as `_jouzu/status` notifications: mode, items waiting for review, holds with stable reason codes, and attempts and model requests whose outcome is unknown. See [TextGuard](docs/textguard.md#notifications), [Flow control](docs/flow-control.md#rpc-and-acp-clients), and [ACP](docs/acp.md#jouzu-status).
 - Report a provider's rejection of an image in the conversation and add `/images omit` and `/images restore`, so a session whose image a provider refuses can continue. Images the model had already accepted are kept. RPC clients receive the state as `jouzu-images` status JSON, and ACP hosts that opt in as `_jouzu/status` notifications. See [Models](docs/models.md#images-a-provider-rejects).
 - End a turn when the assistant keeps repeating the same tool call with nothing new, and pause automated work such as goals until your next message. Identical rounds of `read`, `grep`, `find`, `ls`, `edit`, `write`, or `vcc_recall` calls are noted at three, blocked at five, and end the turn at eight, including cycles of two or three calls. For every tool, 50 quick identical rounds end the turn. Clients see the pause code `repeat`. See [Repeated calls](docs/tools.md#repeated-calls).
+- Mark sessions that are in use in both resume pickers, and offer a fork instead of refusing to open one. The fork leaves the live session unchanged.
+- Bundle the `jouzu-analysis` skill for turning evidence into findings and recommendations. See [Profiles](docs/profiles.md).
+- Apply the Astra working guidance to `gpt-6.1-sol`, `gpt-6.1-terra`, and `gpt-6.2-astra` in main and child sessions. See [GPT-6 Astra](docs/astra.md).
 
 ### Changed
 
+- Update the embedded Pi runtime to 1.7.0. Pi's install telemetry, its setting, and `PI_TELEMETRY` are removed. `/settings` has one switch per transcript notice (cache misses, cache warming, compaction costs, and dropped reasoning), and an existing choice carries over. Path patterns given to the `find` tool are relative to the search folder, so `src/*.ts` no longer matches `pkg/src/a.ts`; use `**/src/*.ts`. The llama.cpp connection defaults to port 9931 instead of 8080. See [Pi update review](docs/PI-UPDATES.md).
+- Update the bundled scheduler to 0.5.1. Jobs move from `.pi/schedule-prompts.json` in the project to a per-project file in the Jouzu agent folder; a trusted project's old file is imported once and kept. New `idle` jobs run after a period without user activity.
+- Update the bundled compaction and recall package to pi-vcc 0.12.1, and the launcher to Tauri 2.13.
+- Apply `/fast` changes to the next eligible request, also while the agent is working, and accept `gpt-` models over Chat Completions and IDs with a prefix such as `pool/gpt-example`. If a provider rejects priority processing, Jouzu retries once without it and leaves Fast mode off for that model and provider on the branch. See [Models](docs/models.md).
+- Reuse session metadata between resume pickers, so long session lists open faster. Set `JOUZU_SESSION_CACHE=0` to turn the cache off. See [Configuration](docs/configuration.md#session-list-cache).
 - Retry transient provider failures for up to 50 attempts with jittered backoff: 1s, 2s, 4s, 15s, 30s, 60s, 2m, 4m, then 8m. Compaction, branch summaries, and bug-report summaries keep a 3-retry, 60-second budget. See [Configuration](docs/configuration.md#provider-retries).
 - Show recognized Shisa inference errors as the server's message and one error code instead of a JSON object. Authentication, balance, plan-access, and exhausted free-allowance failures end the turn without another attempt; rate, traffic, capacity, and temporary verification failures stay in the retry budget. The error code decides, not billing or quota wording in the message. See [Shisa](docs/shisa.md#inference-errors).
 - Refuse `write` and `edit` tool calls that would change TextGuard's saved scan results and approvals or flow-control journals and holds, in the main session and in child agents. Shell commands and extensions can still change these files. See [TextGuard](docs/textguard.md#approvals-and-their-scope).
@@ -31,6 +40,9 @@
 - Choose the model of a new RPC or ACP session the way an interactive start does: the project default, the last used model, and the activated catalog's recommendation now apply before the first available model. See [Which model a new session uses](docs/models.md#which-model-a-new-session-uses).
 - Stop starting new sessions on a model your plan does not include. A request refused with `model_not_in_plan` no longer counts as the last used model, a saved model that cannot be selected gives way to the next step instead of the first available model, and the catalog recommendation applies to every new session in a process until a choice is saved. See [Which model a new session uses](docs/models.md#which-model-a-new-session-uses).
 - Report a request the provider rejects with a client error such as HTTP 400 or 422 at once. A number or word in its message, such as "500 pixels" or "internal error", could make Jouzu resend the unchanged request until the retries ran out. See [Configuration](docs/configuration.md#provider-retries).
+- Run a complete `/fast on` or `/fast off` on the first Enter.
+- Leave leftover scheduler files out of the workspace comparison that marks a review as changed. See [Review candidate identity](docs/review-candidate.md).
+- Update Undici to 8.14.0, cross-spawn to 7.1.2, and minimatch to 11.0.9 for their security fixes. The cross-spawn fix closes a command injection through batch-file arguments on Windows.
 - Resolve a path given to `write` the way `edit` does. For a `file://` URL, `write` created a folder named `file:` in the workspace; for an absolute path with `..` after a link, it could write to a different file than `edit` would change.
 
 ## 0.2.6 - 2026-11-16
