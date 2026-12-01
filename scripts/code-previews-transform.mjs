@@ -5,25 +5,33 @@ function replace(text, before, after) {
 	return parts.join(after);
 }
 
-const PRISTINE_BLOCK = `  let expanded = path.startsWith("@") ? path.slice(1) : path;
+const PRISTINE_RESOLVE = `import { homedir } from "node:os";
+import { isAbsolute, resolve } from "node:path";
+
+export function resolvePreviewPath(path: string, cwd: string): string {
+  let expanded = path.startsWith("@") ? path.slice(1) : path;
   expanded = expanded.replace(/[\\u00A0\\u2000-\\u200A\\u202F\\u205F\\u3000]/g, " ");
   if (expanded === "~") expanded = homedir();
   else if (expanded.startsWith("~/")) expanded = \`\${homedir()}\${expanded.slice(1)}\`;
-  return isAbsolute(expanded) ? expanded : resolve(cwd, expanded);`;
+  return isAbsolute(expanded) ? expanded : resolve(cwd, expanded);
+}
+`;
 
-const EXACT_BLOCK = `  let expanded = path.startsWith("@") ? path.slice(1) : path;
-  if (expanded === "~") expanded = homedir();
-  else if (expanded.startsWith("~/")) expanded = \`\${homedir()}\${expanded.slice(1)}\`;
-  return isAbsolute(expanded) ? expanded : resolve(cwd, expanded);`;
+// The earlier carried revision only dropped the Unicode-space replacement.
+const EXACT_RESOLVE = replace(
+	PRISTINE_RESOLVE,
+	`  expanded = expanded.replace(/[\\u00A0\\u2000-\\u200A\\u202F\\u205F\\u3000]/g, " ");\n`,
+	"",
+);
 
-// The earlier carried revision normalized the path and selected an existing alias. Migration
-// removes that tail and the existsSync import without touching any other bytes.
-const FALLBACK_TAIL = `  const exact = isAbsolute(expanded) ? expanded : resolve(cwd, expanded);
-  const normalized = exact.replace(/[\\u00A0\\u2000-\\u200A\\u202F\\u205F\\u3000]/g, " ");
-  if (normalized === exact || existsSync(exact)) return exact;
-  return existsSync(normalized) ? normalized : exact;`;
+// The write override resolves a path with the same function as Pi's write and edit tools, so one path
+// names one file whichever tool receives it.
+const PI_RESOLVE = `import { resolveToCwd } from "@earendil-works/pi-coding-agent";
 
-const EXACT_TAIL = `  return isAbsolute(expanded) ? expanded : resolve(cwd, expanded);`;
+export function resolvePreviewPath(path: string, cwd: string): string {
+  return resolveToCwd(path, cwd);
+}
+`;
 
 const PRISTINE_IMPORT = `import { loadCodePreviewSettings } from "../settings/bootstrap";
 `;
@@ -46,14 +54,9 @@ const THEME_LOAD = `    try {
       await loadCodePreviewSettings(ctx.cwd, projectTrusted);`;
 
 function transformResolve(source) {
-	// The write tool resolves mutation paths exactly: no Unicode-space aliasing and no
-	// filesystem-based alias selection. Only @ stripping and ~ expansion remain.
-	if (source.includes(EXACT_BLOCK)) return source;
-	if (source.includes(FALLBACK_TAIL)) {
-		const migrated = replace(source, `import { existsSync } from "node:fs";\n`, "");
-		return replace(migrated, FALLBACK_TAIL, EXACT_TAIL);
-	}
-	return replace(source, PRISTINE_BLOCK, EXACT_BLOCK);
+	if (![PRISTINE_RESOLVE, EXACT_RESOLVE, PI_RESOLVE].includes(source))
+		throw new Error("Code previews path contract mismatch");
+	return PI_RESOLVE;
 }
 
 function transformExtension(source) {

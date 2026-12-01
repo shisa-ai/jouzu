@@ -177,11 +177,11 @@
 		},
 		"dist/index.js": {
 			"before": "4569157e6038be9840fa514db4b00a27fd0be9e3622cc7b49a281de6c027d7ff",
-			"after": "0c3bf2acf474acddd7d15aebbf4c800b9045d574aa45cf2007e37a9c3d6428aa"
+			"after": "adef309136abb6540bc461c00268615f977c878831d186838d017921559743c6"
 		},
 		"dist/index.d.ts": {
 			"before": "b896b72effa2ee729087181a294cf93c45abc323daad2aadbda5f449acafa54a",
-			"after": "7b50248d14a42f98d80dda109ab2d756e1cbeb1c6a2ec531e368b79314fc360e"
+			"after": "4d1db92c87750cd83cb5973ac7d822490142fa382486adc95879091c7f5f06f1"
 		}
 	},
 	"types": "14e9fb4505bf13670b82e12a72fb589d8a2c1142ecab5e1615ab2a5dba774863",

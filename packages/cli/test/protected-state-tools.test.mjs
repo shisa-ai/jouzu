@@ -1,0 +1,203 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { resolveJouzuPaths } from "../dist/paths.js";
+import { SubagentManager } from "../dist/subagents/manager.js";
+import { defaultAgentConfig } from "../dist/subagents/roles.js";
+
+const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
+// Only the variables the runtime needs are passed through, so no ambient provider credential is used.
+const ALLOWED_ENV = ["PATH", "SystemRoot", "TEMP", "TMP", "LANG", "LC_ALL", "TZ"];
+const REFUSED = /TextGuard or flow-control records/;
+
+/** A home with one record of each kind, and the calls that must not change them or must still work. */
+function fixture(t) {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "jouzu-protected-tools-")));
+	t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+	const workspace = join(root, "work", "space");
+	const paths = resolveJouzuPaths({ homeOverride: join(root, "jouzu"), env: {}, homeDir: root });
+	const approvals = join(paths.cacheDir, "textguard", "fixture.json");
+	const journal = join(paths.stateDir, "flow", "fixture", "journal.jsonl");
+	const other = join(paths.stateDir, "workspaces", "other.txt");
+	for (const path of [paths.agentDir, dirname(approvals), dirname(journal), dirname(other), workspace])
+		mkdirSync(path, { recursive: true, mode: 0o700 });
+	for (const path of [approvals, journal, join(workspace, "edited.txt")]) writeFileSync(path, "before");
+	writeFileSync(join(workspace, "url.txt"), "before");
+
+	const write = (path) => ({ name: "write", args: { path, content: "after" } });
+	const edit = (path) => ({ name: "edit", args: { path, edits: [{ oldText: "before", newText: "after" }] } });
+	const refused = [
+		write(approvals),
+		edit(approvals),
+		write(journal),
+		edit(journal),
+		write(pathToFileURL(approvals).href),
+	];
+	const working = [
+		write("written.txt"),
+		edit("edited.txt"),
+		write(other),
+		// write and edit read one path the same way.
+		write(pathToFileURL(join(workspace, "url.txt")).href),
+	];
+	// The tool and the policy must agree on `..` after a link. This names another file.
+	const elsewhere = [];
+	if (process.platform !== "win32") {
+		symlinkSync(dirname(approvals), join(workspace, "link"));
+		symlinkSync(join(dirname(approvals), "created.json"), join(workspace, "dangling.json"));
+		refused.push(write("link/fixture.json"), write("dangling.json"));
+		elsewhere.push(write(`${workspace}/link/../textguard/fixture.json`));
+	}
+	return { root, workspace, paths, approvals, journal, other, refused, working, elsewhere };
+}
+
+/** A provider that asks for every call in one message, then ends the turn and keeps the results. */
+async function provider(t, calls) {
+	const results = new Map();
+	const server = createServer((request, response) => {
+		let body = "";
+		request.on("data", (chunk) => {
+			body += chunk;
+		});
+		request.on("end", () => {
+			const messages = JSON.parse(body).messages.filter((message) => message.role === "tool");
+			for (const message of messages) results.set(message.tool_call_id, JSON.stringify(message.content));
+			const delta = messages.length
+				? { role: "assistant", content: "done" }
+				: {
+						role: "assistant",
+						tool_calls: calls.map((call, index) => ({
+							index,
+							id: `call_${index}`,
+							type: "function",
+							function: { name: call.name, arguments: JSON.stringify(call.args) },
+						})),
+					};
+			const chunk = (value, finish = null) =>
+				`data: ${JSON.stringify({ id: "fixture", object: "chat.completion.chunk", choices: [{ index: 0, delta: value, finish_reason: finish }] })}\n\n`;
+			response.writeHead(200, { "content-type": "text/event-stream" });
+			response.end(`${chunk(delta)}${chunk({}, messages.length ? "stop" : "tool_calls")}data: [DONE]\n\n`);
+		});
+	});
+	await new Promise((done) => server.listen(0, "127.0.0.1", done));
+	t.after(() => {
+		server.close();
+		server.closeAllConnections();
+	});
+	return { results, baseUrl: `http://127.0.0.1:${server.address().port}/v1` };
+}
+
+function model(baseUrl) {
+	return {
+		id: "fixture",
+		name: "Fixture",
+		provider: "fixture",
+		api: "openai-completions",
+		baseUrl,
+		reasoning: false,
+		input: ["text"],
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 200000,
+		maxTokens: 1000,
+	};
+}
+
+function assertOutcome(f, results) {
+	const calls = [...f.refused, ...f.working, ...f.elsewhere];
+	const result = (call) => results.get(`call_${calls.indexOf(call)}`);
+	for (const call of f.refused) assert.match(result(call), REFUSED, `${call.name} ${call.args.path}`);
+	for (const call of f.working) {
+		assert.match(result(call), /Success/, `${call.name} ${call.args.path}`);
+		assert.doesNotMatch(result(call), REFUSED);
+	}
+	for (const call of f.elsewhere) assert.doesNotMatch(result(call), REFUSED, call.args.path);
+	for (const path of [f.approvals, f.journal]) assert.equal(readFileSync(path, "utf8"), "before", path);
+	assert.equal(existsSync(join(dirname(f.approvals), "created.json")), false);
+	for (const name of ["written.txt", "edited.txt", "url.txt"])
+		assert.equal(readFileSync(join(f.workspace, name), "utf8"), "after", name);
+	assert.equal(readFileSync(f.other, "utf8"), "after");
+	assert.equal(existsSync(join(f.workspace, "file:")), false, "a file URL is not a folder name");
+}
+
+test("a session's write and edit leave the records unchanged and other files writable", {
+	timeout: 60000,
+}, async (t) => {
+	const f = fixture(t);
+	const { results, baseUrl } = await provider(t, [...f.refused, ...f.working, ...f.elsewhere]);
+	const { provider: _provider, api, baseUrl: url, ...entry } = model(baseUrl);
+	writeFileSync(
+		join(f.paths.agentDir, "models.json"),
+		JSON.stringify({ providers: { fixture: { baseUrl: url, api, apiKey: "fixture", models: [entry] } } }),
+	);
+	writeFileSync(
+		join(f.paths.agentDir, "settings.json"),
+		JSON.stringify({ defaultProvider: "fixture", defaultModel: "fixture" }),
+	);
+	const env = Object.fromEntries(
+		ALLOWED_ENV.filter((name) => process.env[name]).map((name) => [name, process.env[name]]),
+	);
+	const child = spawn(process.execPath, [cli, "--no-session", "-p", "go"], {
+		cwd: f.workspace,
+		env: {
+			...env,
+			HOME: f.root,
+			USERPROFILE: f.root,
+			TERM: "dumb",
+			JOUZU_HOME: join(f.root, "jouzu"),
+			JOUZU_PROFILE: "core",
+			JOUZU_NO_UPDATE: "1",
+			JOUZU_NO_PI_IMPORT: "1",
+			PI_OFFLINE: "1",
+		},
+		stdio: ["ignore", "ignore", "pipe"],
+	});
+	t.after(() => child.kill("SIGKILL"));
+	let errors = "";
+	child.stderr.on("data", (chunk) => {
+		errors += chunk;
+	});
+	const code = await new Promise((done) => child.on("exit", done));
+	assert.equal(code, 0, errors);
+	assertOutcome(f, results);
+});
+
+test("a child agent's write and edit leave the records unchanged and other files writable", {
+	timeout: 60000,
+}, async (t) => {
+	const f = fixture(t);
+	const { results, baseUrl } = await provider(t, [...f.refused, ...f.working, ...f.elsewhere]);
+	let completed;
+	const done = new Promise((resolve) => {
+		completed = resolve;
+	});
+	const manager = new SubagentManager(f.paths, "parent", 2, undefined, (run) => completed(run));
+	manager.launch({
+		role: { ...defaultAgentConfig().roles[1], model: "same", thinking: "same" },
+		model: model(baseUrl),
+		thinkingLevel: "off",
+		auth: { apiKey: "fixture" },
+		cwd: f.workspace,
+		task: "go",
+		userAgentDir: f.paths.agentDir,
+		runtimeStateDir: f.paths.stateDir,
+		runtimeCacheDir: f.paths.cacheDir,
+	});
+	const run = await done;
+	await manager.dispose();
+	assert.equal(run.status, "completed", run.result);
+	assertOutcome(f, results);
+});

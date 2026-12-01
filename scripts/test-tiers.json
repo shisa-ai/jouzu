@@ -161,6 +161,8 @@
 		"packages/cli/test/model-picker-state.test.mjs :: the byte limit evicts oldest project histories before writing UTF-8 state": "integration",
 		"packages/cli/test/model-thinking-startup.test.mjs :: CLI preserves explicit reasoning suffixes and distinguishes literal colon IDs": "child-process",
 		"packages/cli/test/process-lock.test.mjs :: a suspended holder keeps ownership past the former stale threshold": "integration",
+		"packages/cli/test/protected-state-tools.test.mjs :: a child agent's write and edit leave the records unchanged and other files writable": "child-process",
+		"packages/cli/test/protected-state-tools.test.mjs :: a session's write and edit leave the records unchanged and other files writable": "child-process",
 		"packages/cli/test/release-extension-behavior.test.mjs :: release extensions execute stateful workflows and clean up lifecycle resources": "integration",
 		"packages/cli/test/rpc-startup-model.test.mjs :: a JSON run keeps its model when an earlier --mode names RPC": "child-process",
 		"packages/cli/test/rpc-startup-model.test.mjs :: a JSON run keeps its model when an option value names RPC mode": "child-process",

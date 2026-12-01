@@ -125,6 +125,13 @@ Approvals are stored in the Jouzu cache under `textguard/approvals.json`
 Delete that file to revoke all persistent approvals. Child agents do not share
 the store and cannot create approvals.
 
+The agent's `write` and `edit` tools refuse a path that leads to the saved scan
+results and approvals, or to flow-control journals and holds, in the main session
+and in child agents. Other files in the state and cache folders stay writable.
+The check covers only the path given to those two tools. Shell commands,
+extensions and MCP servers run with your operating-system access and can still
+change these files, and a hard link to one of them is not recognized.
+
 Checks limited by input size, time, decoding, or scanner failure are incomplete,
 not clean. An incomplete check can be approved: the approval covers those exact
 bytes, and a later check of the same content that is interrupted does not
@@ -159,9 +166,9 @@ resumed from that CLI session. Role-based tool restrictions still apply.
 
 ## Limits
 
-The scanner caches up to 128 complete results in a file limited to 256 KiB. It
-stores content hashes and scan evidence, not the source content. Incomplete
-results are not cached as clean verdicts.
+The scanner caches up to 128 complete results in the Jouzu cache, in a file
+limited to 256 KiB. It stores content hashes and scan evidence, not the source
+content. Incomplete results are not cached as clean verdicts.
 
 Persistent approvals are stored separately, with up to 128 records identified
 by content hash.
