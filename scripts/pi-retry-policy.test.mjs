@@ -71,6 +71,26 @@ test("a quota failure is not retried as a transient limit", async (t) => {
 	assert.equal(session.messages.at(-1).stopReason, "error");
 });
 
+test("a rejected request is not retried for a number or word in its text", async (t) => {
+	for (const message of ["Image width must be 500 pixels or less.", "InternalError.Algo.InvalidParameter: no"])
+		await t.test(message, async (t) => {
+			const events = [];
+			const { session, bodies } = await createQualifiedFlowSession(t, {
+				settings: { retry: { enabled: true, maxRetries: 4, baseDelayMs: 1, maxAgentDelayMs: 10 } },
+				script: () => ({ httpStatus: 400, httpBody: { error: { message } } }),
+			});
+			session.subscribe((event) => {
+				if (event.type === "auto_retry_start") events.push(event);
+			});
+
+			await session.prompt("a request the provider rejects");
+
+			assert.equal(bodies.length, 1, "the rejected request is sent once");
+			assert.equal(events.length, 0, "no retry is scheduled");
+			assert.equal(session.messages.at(-1).stopReason, "error");
+		});
+});
+
 test("compaction keeps a short retry budget while the agent-turn budget is long", async (t) => {
 	const events = [];
 	let summaryFailures = 0;

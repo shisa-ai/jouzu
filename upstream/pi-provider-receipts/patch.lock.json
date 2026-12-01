@@ -19,21 +19,25 @@
 			"before": "14abe6fe44bc6b40268c44c6d7372ae46bb23662db95be8b28d3d0cb905636dd",
 			"after": "e11f08b1495280100d067886babaf97823bf80beba7d6effe55ee01cfb17a152"
 		},
+		"dist/api/openai-codex-responses.js": {
+			"before": "2ad1b8b3f345b2c913fbc7ba16d1cc81e422f1a50e0db555793d14287895dbf4",
+			"after": "669e358ad855470c315df39a18f20d7967aeb3d60f243dbb706ab5fdc472a571"
+		},
 		"dist/utils/oauth-page.js": {
 			"before": "82ff736f89ccd7a5a780e97eba656aa73ee2a435eb231938b340ffd9167086c1",
 			"after": "6d758fcb9fde90c98d1adf325f6421b51341becf7880057b09374c94210b387c"
 		},
 		"dist/utils/error-body.js": {
 			"before": "801ecb214fdd46b059454c515f09624c3c968eb669722dcec846b79017bd04f2",
-			"after": "01b946b0f3f6ccaeac2794bbbc47e9b98efd50f5e2efc300d85c7e14afc45611"
+			"after": "0ae184590161b33244ef0d10be25da04493323592e8a508f064c7441a42bd3ad"
 		},
 		"dist/utils/error-body.d.ts": {
 			"before": "574370734ade69dcd0eb29b698e462d158ec99d26a80235909d4d76c81e8425e",
-			"after": "70c96402423c24d486c6a1bfd4d2bde58619f09d2a3e5a21b50851e09cc94573"
+			"after": "c0ea9875e08683d641c2bb5a1e3bb133bdfddfb076a5441a7972c58d5f2a5aca"
 		},
 		"dist/utils/retry.js": {
 			"before": "57563ceb37f1ab529be296b5567d1f76fbf0011f002be14ca3f35e38fa6c247f",
-			"after": "83473f5a9f6f25d24c598c3f3e7110d530f15c646e122e99d98a8253269a5d69"
+			"after": "6adc799f2bed52be26d1aae405809d67585b6624fbbed8439a9f4e089bb2e83f"
 		}
 	}
 }

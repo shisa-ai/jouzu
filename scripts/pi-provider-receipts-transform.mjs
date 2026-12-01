@@ -95,6 +95,20 @@ export function isBuiltinApiProvider(api) {
 				`if (!normalizedError.structuredError && errorMessage.includes("${code}"))`,
 			);
 		}
+	} else if (path === "dist/api/openai-codex-responses.js") {
+		change(
+			'import { formatProviderError, normalizeProviderError } from "../utils/error-body.js";',
+			'import { appendHttpStatusDiagnostic, formatProviderError, normalizeProviderError } from "../utils/error-body.js";',
+		);
+		change(
+			"                    throw new Error(info.friendlyMessage || info.message);",
+			"                    throw Object.assign(new Error(info.friendlyMessage || info.message), { status: response.status });",
+		);
+		change(
+			"            output.errorMessage = formatProviderError(normalizeProviderError(error));",
+			`            appendHttpStatusDiagnostic(output, error);
+            output.errorMessage = formatProviderError(normalizeProviderError(error));`,
+		);
 	} else if (path === "dist/utils/error-body.js") {
 		change(
 			'import { ownedSlice } from "./text.js";',
@@ -138,6 +152,7 @@ const STRUCTURED_ERRORS = new Map([
     ["auth_verification_busy", { status: 503, retryable: true }],
 ]);
 const STRUCTURED_ERROR_DIAGNOSTIC = "structured_provider_error";
+const HTTP_STATUS_DIAGNOSTIC = "provider_http_error";
 // Record the admitted code beside errorMessage, so retry decisions do not read display text.
 export function appendStructuredErrorDiagnostic(output, norm) {
     if (!norm.structuredError) return;
@@ -146,6 +161,38 @@ export function appendStructuredErrorDiagnostic(output, norm) {
         timestamp: Date.now(),
         details: { status: norm.status, errorCode: norm.structuredError.code },
     });
+}
+// For an adapter whose error text does not carry the HTTP status. Codex WebSocket error events report it
+// in their payload.
+export function appendHttpStatusDiagnostic(output, error) {
+    const status = error?.status ?? error?.payload?.status ?? error?.payload?.status_code;
+    if (!Number.isInteger(status)) return;
+    appendAssistantMessageDiagnostic(output, {
+        type: HTTP_STATUS_DIAGNOSTIC,
+        timestamp: Date.now(),
+        details: { status },
+    });
+}
+const RECORDED_STATUS = new Set([
+    STRUCTURED_ERROR_DIAGNOSTIC,
+    HTTP_STATUS_DIAGNOSTIC,
+    "bedrock_response_failure",
+    "pi_messages_response_failure",
+]);
+// The HTTP status of a failed request: recorded, or read only where the adapters put it in the text.
+// A number elsewhere in the text is not a status.
+export function providerErrorStatus(message) {
+    const recorded = message.diagnostics?.find((entry) => RECORDED_STATUS.has(entry.type))?.details?.status;
+    if (Number.isInteger(recorded)) return recorded;
+    const text = message.errorMessage ?? "";
+    // "400: …", "400 …" and "OpenAI API error (400): …", then a Google response body.
+    const match = /^(\d{3})(?=[\s:]|$)/.exec(text) ?? /^[^{\n]* API error \((\d{3})\): /.exec(text);
+    if (match) return Number(match[1]);
+    if (!text.startsWith("{")) return undefined;
+    try {
+        const code = JSON.parse(text)?.error?.code;
+        return Number.isInteger(code) ? code : undefined;
+    } catch { return undefined; }
 }
 // Session data: diagnostics details are untyped JSON. Undefined means no admitted code was recorded.
 export function structuredErrorRetryable(message) {
@@ -198,6 +245,16 @@ export declare function appendStructuredErrorDiagnostic(
     output: { diagnostics?: AssistantMessageDiagnostic[] },
     norm: NormalizedProviderError,
 ): void;
+/** Record the HTTP status of a failure whose text does not carry it. */
+export declare function appendHttpStatusDiagnostic(
+    output: { diagnostics?: AssistantMessageDiagnostic[] },
+    error: unknown,
+): void;
+/** The HTTP status of a failed request, or undefined when it was not recorded and the text does not start with it. */
+export declare function providerErrorStatus(message: {
+    errorMessage?: string;
+    diagnostics?: AssistantMessageDiagnostic[];
+}): number | undefined;
 /** The recorded code's retry decision, or undefined when no admitted code was recorded. */
 export declare function structuredErrorRetryable(message: { diagnostics?: AssistantMessageDiagnostic[] }): boolean | undefined;
 export declare function formatProviderError(`,
@@ -205,14 +262,25 @@ export declare function formatProviderError(`,
 		text = `import type { AssistantMessageDiagnostic } from "./diagnostics.ts";\n${text}`;
 	} else if (path === "dist/utils/retry.js") {
 		change(
+			"export const DEFAULT_MAX_AGENT_RETRY_DELAY_MS",
+			`// Client errors an unchanged request meets again. The others, such as 408, 409, 424, 425 and 429, can
+// pass, so the text decides them.
+const PERMANENT_STATUSES = new Set([
+    400, 401, 402, 403, 404, 405, 406, 410, 411, 413, 414, 415, 416, 417, 422, 431, 451,
+]);
+export const DEFAULT_MAX_AGENT_RETRY_DELAY_MS`,
+		);
+		change(
 			"    const errorMessage = message.errorMessage;",
-			`    // A recorded code decides; text patterns apply only without one.
+			`    // A recorded code decides, then a permanent status; text patterns apply only without either.
     const structured = structuredErrorRetryable(message);
     if (structured !== undefined)
         return structured;
+    if (PERMANENT_STATUSES.has(providerErrorStatus(message)))
+        return false;
     const errorMessage = message.errorMessage;`,
 		);
-		text = `import { structuredErrorRetryable } from "./error-body.js";\n${text}`;
+		text = `import { providerErrorStatus, structuredErrorRetryable } from "./error-body.js";\n${text}`;
 	} else if (path === "dist/utils/oauth-page.js") {
 		text = transformOAuthBranding(text);
 	} else throw new Error(`Unknown provider receipt path: ${path}`);
@@ -223,6 +291,7 @@ export const paths = [
 	"dist/compat.d.ts",
 	"dist/api/openai-completions.js",
 	"dist/api/openai-responses.js",
+	"dist/api/openai-codex-responses.js",
 	"dist/utils/oauth-page.js",
 	"dist/utils/error-body.js",
 	"dist/utils/error-body.d.ts",

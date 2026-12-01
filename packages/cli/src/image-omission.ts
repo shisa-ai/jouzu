@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import type { AssistantMessageDiagnostic } from "@earendil-works/pi-ai";
+import { providerErrorStatus } from "@earendil-works/pi-ai/utils/error-body";
 import type { ExtensionContext, InlineExtension, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { catalogText, defaultCatalog } from "./cli-messages.js";
 import { IMAGE_STATUS_KEY } from "./client-status.js";
@@ -27,6 +29,7 @@ interface Message {
 	content?: unknown;
 	stopReason?: string;
 	errorMessage?: string;
+	diagnostics?: AssistantMessageDiagnostic[];
 	provider?: string;
 	model?: string;
 }
@@ -39,28 +42,24 @@ const imagesIn = (message: Message): string[] =>
 	Array.isArray(message.content) ? message.content.filter(isImage).map(digest) : [];
 
 /** Statuses a provider answers with when it refuses the content of a request. */
-const REJECTION_STATUS = new Set(["400", "413", "415", "422"]);
+const REJECTION_STATUS = new Set([400, 413, 415, 422]);
 
 /**
  * A provider refused the request because of an image it carried. Providers only return text, so this
- * is the narrowest reading of it: an error that names an image and has a client error status. The
- * status is read only where Pi's provider adapters put it, so a number elsewhere in the text does not
- * count: rate limits and server errors are never image rejections.
+ * is the narrowest reading of it: an error that names an image and has a client error status. A number
+ * elsewhere in the text is not a status: rate limits and server errors are never image rejections.
  */
-export function isImageRejection(errorMessage: string | undefined): boolean {
+export function isImageRejection(message: Pick<Message, "errorMessage" | "diagnostics">): boolean {
+	const { errorMessage } = message;
 	if (!errorMessage || !/image/iu.test(errorMessage)) return false;
-	// "400: …", "400 {…}", "OpenAI API error (400): …", or a Google response body.
-	const status =
-		/^\s*(\d{3})\b/u.exec(errorMessage) ??
-		/^[^{\n]*\berror \((\d{3})\)/iu.exec(errorMessage) ??
-		/^\s*\{\s*"error"\s*:\s*\{\s*"code"\s*:\s*(\d{3})\b/u.exec(errorMessage);
-	if (status) return REJECTION_STATUS.has(status[1] ?? "");
+	const status = providerErrorStatus(message);
+	if (status !== undefined) return REJECTION_STATUS.has(status);
 	// Bedrock, then an OpenAI Responses stream that failed with an image error code.
 	return /^Validation error:/u.test(errorMessage) || /^(?:Error Code )?\w*image\w*:/iu.test(errorMessage);
 }
 
 const rejectsImage = (message: Message) =>
-	message.role === "assistant" && message.stopReason === "error" && isImageRejection(message.errorMessage);
+	message.role === "assistant" && message.stopReason === "error" && isImageRejection(message);
 const succeeded = (message: Message) =>
 	message.role === "assistant" && message.stopReason !== "error" && message.stopReason !== "aborted";
 const modelOf = (message: Message) => `${message.provider}\0${message.model}`;

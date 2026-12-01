@@ -118,7 +118,7 @@ test("a provider failure that survives the host's retries is one stop, reported 
 	const f = await assembledSession(t, {
 		producerExtensions: await installedProducerExtensions(),
 		settings: { retry: { enabled: true, maxRetries: 3, baseDelayMs: 0, maxAgentDelayMs: 0 } },
-		script: rejection,
+		script: () => ({ httpStatus: 503 }),
 	});
 	const notices = capturedNotices(f.session);
 	await f.session.prompt("Do the work");

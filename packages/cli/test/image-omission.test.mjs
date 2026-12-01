@@ -98,7 +98,7 @@ test("an error is an image rejection only with a client error status and an imag
 		"invalid_image_format: The image data you provided does not represent a valid image.",
 		"Error Code image_too_large: The image is too large.",
 	])
-		assert.equal(isImageRejection(text), true, text);
+		assert.equal(isImageRejection({ errorMessage: text }), true, text);
 	for (const text of [
 		undefined,
 		"",
@@ -112,7 +112,13 @@ test("an error is an image rejection only with a client error status and an imag
 		"rate_limit_exceeded: too many image requests",
 		"Connection error. Could not send the image in 400 ms",
 	])
-		assert.equal(isImageRejection(text), false, text);
+		assert.equal(isImageRejection({ errorMessage: text }), false, text);
+	// Codex error text does not carry the status; the adapter records it.
+	const recorded = (status) => [{ type: "provider_http_error", timestamp: 1, details: { status } }];
+	const errorMessage = "The image data you provided does not represent a valid image.";
+	assert.equal(isImageRejection({ errorMessage }), false);
+	assert.equal(isImageRejection({ errorMessage, diagnostics: recorded(400) }), true);
+	assert.equal(isImageRejection({ errorMessage, diagnostics: recorded(503) }), false);
 });
 
 test("omitting leaves out the images the model had not accepted, and keeps the others", async () => {

@@ -23,9 +23,13 @@ const inner = (code, message = "Try the account action at https://platform.shisa
 
 for (const tree of ["../node_modules/", "../packages/cli/node_modules/"]) {
 	const base = new URL(`${tree}@earendil-works/pi-ai/dist/utils/`, import.meta.url);
-	const { normalizeProviderError, formatProviderError, appendStructuredErrorDiagnostic } = await import(
-		new URL("error-body.js", base)
-	);
+	const {
+		normalizeProviderError,
+		formatProviderError,
+		appendStructuredErrorDiagnostic,
+		appendHttpStatusDiagnostic,
+		providerErrorStatus,
+	} = await import(new URL("error-body.js", base));
 	const { isRetryableAssistantError, retryAssistantCall } = await import(new URL("retry.js", base));
 	const { retryProviderRequest } = await import(new URL("provider-retry.js", base));
 	const { isContextOverflow } = await import(new URL("overflow.js", base));
@@ -82,6 +86,122 @@ for (const tree of ["../node_modules/", "../packages/cli/node_modules/"]) {
 				{ enabled: true, maxRetries: 1, baseDelayMs: 0 },
 			);
 			assert.equal(attempts, transient ? 2 : 1);
+		}
+	});
+
+	test(`${tree} a permanent status decides retries and a number or word in the text does not`, async (t) => {
+		// Each text matches a transient pattern.
+		const texts = [
+			"Image width must be 500 pixels or less.",
+			"InternalError.Algo.InvalidParameter: The image length and width do not meet the model restrictions.",
+			"Invalid value for field timeout",
+			"Provider returned error",
+		];
+		const token = `x.${Buffer.from(JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "a" } })).toString("base64")}.y`;
+		const adapters = {
+			"openai-completions": { path: "/v1" },
+			"openai-responses": { path: "/v1" },
+			"azure-openai-responses": { path: "/v1" },
+			"anthropic-messages": { path: "" },
+			"google-generative-ai": { path: "/v1beta" },
+			"mistral-conversations": { path: "" },
+			"openai-codex-responses": { path: "/backend-api", apiKey: token, transport: "sse" },
+			"pi-messages": { path: "" },
+		};
+		let reply;
+		const server = createServer((_req, res) => {
+			res.writeHead(reply.status, { "content-type": "application/json" });
+			res.end(JSON.stringify({ error: { code: reply.status, message: reply.text } }));
+		});
+		await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+		t.after(() => {
+			server.close();
+			server.closeAllConnections();
+		});
+		const url = `http://127.0.0.1:${server.address().port}`;
+		for (const [api, { path, ...options }] of Object.entries(adapters))
+			await t.test(api, async () => {
+				const { stream } = await import(new URL(`../api/${api}.js`, base));
+				const fail = async (status, text) => {
+					reply = { status, text };
+					const model = {
+						id: "fixture",
+						name: "fixture",
+						provider: "fixture",
+						api,
+						baseUrl: url + path,
+						reasoning: false,
+						input: ["text"],
+						contextWindow: 4096,
+						maxTokens: 32,
+						cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+					};
+					const result = await stream(
+						model,
+						{ messages: [{ role: "user", content: "hello", timestamp: 1 }] },
+						{ apiKey: "fixture", azureBaseUrl: `${url}/v1`, maxTokens: 32, ...options },
+					).result();
+					assert.equal(result.stopReason, "error");
+					assert.equal(providerErrorStatus(result), status, result.errorMessage);
+					return isRetryableAssistantError(result);
+				};
+				for (const status of [400, 403, 404, 413, 422])
+					for (const text of texts) assert.equal(await fail(status, text), false, `${status} ${text}`);
+				// Codex replaces the text of a 429 with its usage-limit message, which is not transient.
+				if (api !== "openai-codex-responses") assert.equal(await fail(429, "slow down"), true);
+				assert.equal(await fail(429, "insufficient_quota"), false);
+				assert.equal(await fail(503, "Service temporarily unavailable"), true);
+				for (const status of [408, 409, 424, 425]) {
+					assert.equal(await fail(status, "Try your request again"), true, `${status}`);
+					// Pi's own text for a 408 names the timeout.
+					if (api !== "pi-messages" || status !== 408) assert.equal(await fail(status, "no"), false, `${status}`);
+				}
+			});
+	});
+
+	test(`${tree} a status is read only where it was recorded or where an adapter puts it`, () => {
+		const status = (errorMessage, diagnostics) => providerErrorStatus({ errorMessage, diagnostics });
+		for (const [text, expected] of [
+			["400: no", 400],
+			["400 status code (no body)", 400],
+			["404", 404],
+			["my.gateway API error (400): no", 400],
+			['{"error":{"message":"no","code":400}}', 400],
+			["4000: no", undefined],
+			["400px is the limit", undefined],
+			["Image must be 500 pixels", undefined],
+			['{"message":"API error (400): no"}', undefined],
+			["Validation error: 400", undefined],
+			['{"error":{"code":"400"}}', undefined],
+			['{"error":', undefined],
+			["{}", undefined],
+			["null", undefined],
+			["", undefined],
+			[undefined, undefined],
+		])
+			assert.equal(status(text), expected, text);
+		// A recorded status wins over the text, and another diagnostic's status does not count.
+		const entry = (type, value) => [{ type, timestamp: 1, details: { status: value } }];
+		for (const type of ["bedrock_response_failure", "pi_messages_response_failure", "provider_http_error"])
+			assert.equal(status("503: no", entry(type, 400)), 400, type);
+		assert.equal(status("503: no", entry("other", 400)), 503);
+		assert.equal(status("503: no", entry("bedrock_response_failure", "400")), 503);
+		const bedrock = { stopReason: "error", errorMessage: "Validation error: width must be 500 pixels or less" };
+		assert.equal(isRetryableAssistantError(bedrock), true);
+		assert.equal(isRetryableAssistantError({ ...bedrock, diagnostics: entry("bedrock_response_failure", 400) }), false);
+		// Codex: an HTTP failure, then a WebSocket error event.
+		for (const [error, expected] of [
+			[Object.assign(new Error("no"), { status: 400 }), 400],
+			[Object.assign(new Error("no"), { payload: { type: "error", status: 400 } }), 400],
+			[Object.assign(new Error("no"), { payload: { type: "error", status_code: 404 } }), 404],
+			[Object.assign(new Error("no"), { payload: { status: "failed" } }), undefined],
+			[new Error("no"), undefined],
+			[undefined, undefined],
+		]) {
+			const output = { errorMessage: "Codex error: no" };
+			appendHttpStatusDiagnostic(output, error);
+			assert.equal(providerErrorStatus(output), expected);
+			if (expected === undefined) assert.equal(output.diagnostics, undefined);
 		}
 	});
 
@@ -262,10 +382,14 @@ for (const tree of ["../node_modules/", "../packages/cli/node_modules/"]) {
 			for (const message of messages) {
 				assert.equal(display(new Error(message)), message);
 				assert.equal(retry(display(new Error(message))), expected, message);
-				const norm = normalizeProviderError(sdk(400, { message }));
-				assert.equal(formatProviderError(norm), `400: ${JSON.stringify({ message })}`);
-				// Numeric code patterns are already covered through SDK objects above.
-				if (!message.startsWith("{")) assert.equal(retry(formatProviderError(norm)), expected, message);
+				for (const status of [400, 409]) {
+					const norm = normalizeProviderError(sdk(status, { message }));
+					assert.equal(formatProviderError(norm), `${status}: ${JSON.stringify({ message })}`);
+					// 409 can pass, so its text decides. Numeric code patterns are already covered through
+					// SDK objects above.
+					if (status === 400) assert.equal(retry(formatProviderError(norm)), false, message);
+					else if (!message.startsWith("{")) assert.equal(retry(formatProviderError(norm)), expected, message);
+				}
 			}
 		const overflow = [
 			"prompt is too long",
