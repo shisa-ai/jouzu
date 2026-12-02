@@ -150,7 +150,8 @@ stop the running turn the same way. A Stop is final:
   with the prompt disposition `aborted`, and ACP reports the stop reason
   `cancelled`. In RPC, this includes a prompt still waiting for admission.
   Queued messages are not cancelled: in RPC they stay queued, and in the
-  terminal Esc returns them to the editor.
+  terminal Esc returns them to the editor. An RPC prompt sent after an `abort`
+  waits for the stopped turn to end, then starts its own.
 - A running turn ends with stop reason `aborted`. Your message stays in the
   conversation and is sent with the next one; nothing is sent again on its own.
 - A model request the Stop reaches is recorded before the turn ends: as aborted

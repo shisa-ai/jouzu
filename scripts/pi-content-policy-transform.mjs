@@ -1799,6 +1799,8 @@ export interface MainOptions {
         };
         responseWaiters.add(wake);
     });
+    // The latest Stop from the input stream until its run has ended.
+    let stopping;
     // Handle a single command
     const handleCommand = async (command) => {`,
 		);
@@ -1821,14 +1823,32 @@ export interface MainOptions {
                 };
                 // Invoke immediately, but route synchronous host errors through the same acceptance.
                 activeCommands++;
-                void (async () => session
+                // The prompt's position on the input stream decides which Stop cancels it: a later abort
+                // line cancels it even while host admission still holds the call. A prompt that follows a
+                // Stop waits for that Stop to end its run, so it is not refused as arriving mid-turn.
+                const abortEpoch = session._promptAbortEpoch;
+                const stopped = stopping;
+                void (async () => (await stopped, session)
 `,
 		);
-		// The prompt's position on the input stream decides which Stop cancels it: a later abort line
-		// cancels it even while host admission still holds the call.
 		change(
 			'                    source: "rpc",\n                    preflightResult: (disposition) => {\n',
-			'                    source: "rpc",\n                    abortEpoch: session._promptAbortEpoch,\n                    preflightResult: (disposition) => {\n',
+			'                    source: "rpc",\n                    abortEpoch,\n                    preflightResult: (disposition) => {\n',
+		);
+		change(
+			'            case "abort": {\n                await session.abort();\n                return success(id, "abort");\n            }\n',
+			`            case "abort": {
+                const stop = session.abort();
+                const ended = stop.then(() => undefined, () => undefined);
+                stopping = ended;
+                void ended.then(() => {
+                    if (stopping === ended)
+                        stopping = undefined;
+                });
+                await stop;
+                return success(id, "abort");
+            }
+`,
 		);
 		change(
 			"                        preflightSucceeded = true;\n" +

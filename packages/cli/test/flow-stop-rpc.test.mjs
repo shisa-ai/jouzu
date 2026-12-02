@@ -182,6 +182,35 @@ test("a message sent together with a Stop runs after it, without a hold and with
 	assert.equal((await f.close()).code, 0);
 });
 
+test("a message sent together with a Stop waits for the stopped run to end", async (t) => {
+	const provider = await slowProvider(t);
+	const home = await rpcHome(t, provider.port);
+	// An extension still working when the run ends keeps the stopped run active after the next
+	// prompt's own checks have finished, as a slow disk can.
+	const extension = join(home.workspace, "slow-end.mjs");
+	await writeFile(
+		extension,
+		'export default (pi) => pi.on("agent_end", () => new Promise((resolve) => setTimeout(resolve, 800)));\n',
+	);
+	const f = launchRpc(t, home, ["--extension", extension]);
+	f.send({ id: "warm", type: "prompt", message: "warm up" });
+	await f.waitFor(() => count(f.frames, "agent_settled") > 0, "warm-up answered", 20_000);
+	const requests = provider.requests.length;
+	f.send({ id: "p", type: "prompt", message: "stop me" });
+	await f.waitFor(() => provider.requests.length > requests, "stopped request sent");
+	f.send({ id: "a", type: "abort" }, { id: "n", type: "prompt", message: "right after the stop" });
+	const reply = await f.waitFor(() => response(f.frames, "n"), "next response", 20_000);
+	assert.equal(reply.success, true, JSON.stringify(reply));
+	assert.equal(reply.data.disposition, "started");
+	await f.waitFor(
+		() => JSON.stringify(provider.bodies.at(-1)).includes("right after the stop"),
+		"next message sent",
+		20_000,
+	);
+	assert.equal(response(f.frames, "a").success, true);
+	assert.equal((await f.close()).code, 0);
+});
+
 test("a message sent after a stopped run ended but before it settled is not reported held", async (t) => {
 	const provider = await slowProvider(t);
 	const home = await rpcHome(t, provider.port);
