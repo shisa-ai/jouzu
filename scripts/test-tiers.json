@@ -55,6 +55,8 @@
 		"packages/cli/test/flow-stop-rpc.test.mjs :: a Stop stays the user's when compaction aborts the run again before it settles": "child-process",
 		"packages/cli/test/flow-stop-rpc.test.mjs :: a message sent after a stopped run ended but before it settled is not reported held": "child-process",
 		"packages/cli/test/flow-stop-rpc.test.mjs :: a message sent together with a Stop runs after it, without a hold and with the stopped message kept": "child-process",
+		"packages/cli/test/flow-stop-rpc.test.mjs :: a message sent together with a Stop waits for the stopped run to end": "child-process",
+		"packages/cli/test/flow-stop-rpc.test.mjs :: a request cut off by a killed process is listed as unresolved after a restart, and a running one is not": "child-process",
 		"packages/cli/test/image-omission-rpc.test.mjs :: a rejected image stays out of later requests only after the user omits it": "child-process",
 		"packages/cli/test/image-omission-rpc.test.mjs :: a session whose runtime ended after a rejection can omit the image": "child-process",
 		"packages/cli/test/image-omission-rpc.test.mjs :: after an omission, images can be sent, and an omitted one can be sent again": "child-process",
