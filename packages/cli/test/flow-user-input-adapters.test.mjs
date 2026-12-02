@@ -90,6 +90,10 @@ test("canonical identity drift cannot authorize an old handle or its retained in
 	f.adapter = await f.register({ extensionId: alias });
 	f.binding = await f.adapter.bind();
 	assert.equal((await f.adapter.submit(input(f))).state, "held");
+	// Submission also starts a release, which admission refuses. Let it finish before the identity
+	// drifts, so the release below is the one that meets the revoked authority; under load, the earlier
+	// one could read the drifted grants and cancel the input first.
+	await f.ingress.joinPendingOperations();
 	const [record] = await externalRecords(f);
 	await unlink(alias);
 	await symlink(other, alias);
