@@ -7,6 +7,7 @@ import {
 	createExtensionRuntime,
 	loadExtensionFromFactory,
 } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/core/extensions/loader.js";
+import { until } from "./fixtures/until.mjs";
 
 const { createJiti } = await import(
 	pathToFileURL(createRequire(import.meta.resolve("@earendil-works/pi-coding-agent")).resolve("jiti")).href
@@ -36,15 +37,6 @@ const message = (messageId, extra = {}) => ({
 	deliverAs: "followUp",
 	...extra,
 });
-
-/** Bounded wait for work the example starts without returning a promise. */
-async function until(predicate, message) {
-	for (let attempt = 0; attempt < 200; attempt++) {
-		if (await predicate()) return;
-		await new Promise((resolve) => setTimeout(resolve, 5));
-	}
-	assert.fail(message);
-}
 
 function createAdapter({ onTargetInvalidated = true } = {}) {
 	const listeners = new Set();

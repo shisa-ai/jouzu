@@ -11,15 +11,7 @@ import { SessionManager } from "../node_modules/@earendil-works/pi-coding-agent/
 import { afterCleanup } from "./fixtures/cleanup.mjs";
 import { declareIngressWait, fixture, ingressWaitClock } from "./fixtures/flow-session-ingress.mjs";
 import { BACKGROUND_CONTEXT, MemorySessionRepo } from "./fixtures/flow-storage.mjs";
-
-/** Bounded wait for a state the host reaches asynchronously, with the expectation in the failure. */
-async function until(predicate, message) {
-	for (let attempt = 0; attempt < 400; attempt++) {
-		if (await predicate()) return;
-		await new Promise((resolve) => setTimeout(resolve, 5));
-	}
-	assert.fail(message);
-}
+import { until } from "./fixtures/until.mjs";
 
 /**
  * Real patched host with one authorized adapter.

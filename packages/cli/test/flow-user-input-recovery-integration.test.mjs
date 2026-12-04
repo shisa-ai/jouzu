@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { isProviderPause } from "../dist/flow-control/flow-pause.js";
 import { afterCleanup } from "./fixtures/cleanup.mjs";
 import { fixture } from "./fixtures/flow-session-ingress.mjs";
+import { until } from "./fixtures/until.mjs";
 
 /**
  * External adapter input against the recovery and provider-pause controls.
@@ -38,15 +39,6 @@ const lookup = (f, messageId) => f.adapter.lookup({ target: f.binding.target, me
 const records = async (f) => f.ingress.branch().attachment.submissions.snapshot(false);
 /** Index of the provider request carrying this text, or -1. */
 const delivered = (f, text) => f.sent.findIndex((messages) => JSON.stringify(messages).includes(text));
-
-/** Bounded wait for a state the host reaches asynchronously, with the expectation in the failure. */
-async function until(predicate, message) {
-	for (let attempt = 0; attempt < 400; attempt++) {
-		if (await predicate()) return;
-		await new Promise((resolve) => setTimeout(resolve, 5));
-	}
-	assert.fail(message);
-}
 
 /** The fixture's ordinary streaming reply, used once the scripted failure has been observed. */
 const completed = () =>

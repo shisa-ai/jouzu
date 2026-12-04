@@ -10,6 +10,7 @@ import { FlowSubmissionStore } from "../dist/flow-control/submission-store.js";
 import { UserInputAdapters } from "../dist/flow-control/user-input-adapters.js";
 import { afterCleanup } from "./fixtures/cleanup.mjs";
 import { BACKGROUND_CONTEXT, MemorySessionRepo, setValue, value } from "./fixtures/flow-storage.mjs";
+import { until } from "./fixtures/until.mjs";
 
 /**
  * What a receipt subscription publishes, and what it must not publish.
@@ -21,15 +22,6 @@ import { BACKGROUND_CONTEXT, MemorySessionRepo, setValue, value } from "./fixtur
  * lands during a pass is not dropped, and a reset starts a new journal generation without replaying the
  * previous one.
  */
-
-/** Bounded wait for a state the host reaches asynchronously, with the expectation in the failure. */
-async function until(predicate, message) {
-	for (let attempt = 0; attempt < 400; attempt++) {
-		if (await predicate()) return;
-		await new Promise((resolve) => setTimeout(resolve, 5));
-	}
-	assert.fail(message);
-}
 
 /**
  * Real submission store and real adapter registry over one journal, without a host session.

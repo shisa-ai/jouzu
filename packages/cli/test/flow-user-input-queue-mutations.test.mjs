@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { deferred, tick } from "../../../scripts/fixtures/pi-flow-session.mjs";
 import { afterCleanup } from "./fixtures/cleanup.mjs";
 import { fixture } from "./fixtures/flow-session-ingress.mjs";
+import { until } from "./fixtures/until.mjs";
 
 /**
  * What the journal learns when the host mutates the native queue on its own.
@@ -20,15 +21,6 @@ import { fixture } from "./fixtures/flow-session-ingress.mjs";
  * A destructive reset discards the journal those removals describe. Evidence a previous journal
  * lifetime still owes must not be able to re-arm the queue-failure gate afterwards.
  */
-
-/** Bounded wait for a state the host reaches asynchronously, with the expectation in the failure. */
-async function until(predicate, message) {
-	for (let attempt = 0; attempt < 400; attempt++) {
-		if (await predicate()) return;
-		await new Promise((resolve) => setTimeout(resolve, 5));
-	}
-	assert.fail(message);
-}
 
 /** Real patched host with one authorized adapter, so every assertion reads the public adapter API. */
 async function setup(t, options = {}) {
