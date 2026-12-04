@@ -5,7 +5,24 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { count, lastStatus, launchRpc, quiet, response, rpcHome } from "./fixtures/rpc-runtime.mjs";
 
-/** An OpenAI-compatible provider that streams slowly, so a Stop always lands inside the run. */
+/** The messages a test stops or cuts off; only replies to these stream slowly. */
+const interrupted = /stop me|cut me off/u;
+
+/** The text of the newest user message in an OpenAI-compatible request. */
+function newestUserText(messages) {
+	const content = messages.findLast((message) => message.role === "user")?.content;
+	if (typeof content === "string") return content;
+	return (content ?? [])
+		.filter((part) => part.type === "text")
+		.map((part) => part.text)
+		.join("\n");
+}
+
+/**
+ * An OpenAI-compatible provider. A reply to a message the test stops or cuts off streams for five
+ * seconds, so the interruption always lands inside the run. Other replies, such as a warm-up or the
+ * message after a Stop, stream at once.
+ */
 async function slowProvider(t) {
 	const requests = [];
 	const bodies = [];
@@ -28,9 +45,10 @@ async function slowProvider(t) {
 			res.on("close", () => {
 				closed = true;
 			});
-			for (let i = 1; i <= 50 && !closed; i++) {
+			const slow = interrupted.test(newestUserText(messages));
+			for (let i = 1; i <= (slow ? 50 : 2) && !closed; i++) {
 				res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta: { content: `part${i} ` } }] })}\n\n`);
-				await new Promise((resolve) => setTimeout(resolve, 100));
+				if (slow) await new Promise((resolve) => setTimeout(resolve, 100));
 			}
 			if (closed) return;
 			res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\n`);
@@ -63,7 +81,7 @@ test("Stop is final at every point of a prompt and never leaves Flow work behind
 	for (const [index, delay] of [30, 60, 400].entries()) {
 		const id = `p${index + 1}`;
 		const settled = count(f.frames, "agent_settled");
-		f.send({ id, type: "prompt", message: `prompt ${id}` });
+		f.send({ id, type: "prompt", message: `stop me ${id}` });
 		await quiet(delay);
 		f.send({ id: `a${index + 1}`, type: "abort" });
 		const reply = await f.waitFor(() => response(f.frames, id), `${id} response`);
