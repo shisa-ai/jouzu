@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import { compiledExtensionResources } from "./compile-release-extensions.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const cli = resolve(root, "packages", "cli");
@@ -56,4 +57,29 @@ assertFresh(
 	join(cli, "dist", "release-extensions.json"),
 	"release extension manifest",
 );
+
+/** Module sources of an installed package, without its dependencies, declarations, or Jouzu bundles. */
+function packageModuleSources(dir) {
+	const sources = [];
+	for (const entry of readdirSync(dir, { withFileTypes: true })) {
+		const path = join(dir, entry.name);
+		if (entry.isDirectory()) {
+			if (entry.name !== "node_modules") sources.push(...packageModuleSources(path));
+		} else if (/\.[cm]?[jt]s$/u.test(entry.name) && !/\.d\.[cm]?ts$|\.jouzu\.mts$/u.test(entry.name)) {
+			sources.push(path);
+		}
+	}
+	return sources;
+}
+
+const releaseManifest = JSON.parse(readFileSync(join(cli, "release-extensions.json"), "utf8"));
+for (const record of releaseManifest.packages) {
+	const packageRoot = join(cli, "node_modules", ...record.name.split("/"));
+	const resources = compiledExtensionResources(record);
+	if (resources.length === 0) continue;
+	const sources = packageModuleSources(packageRoot);
+	for (const [, compiled] of resources) {
+		assertFresh(sources, join(packageRoot, compiled), `release extension bundle ${record.name}/${compiled}`);
+	}
+}
 console.log("dist is fresh");

@@ -162,6 +162,15 @@ function validatePackageRoot(record: Pick<ReleaseExtensionPackage, "name" | "ver
 	}
 }
 
+/**
+ * The packaged file loaded for a release extension entry. The build bundles each TypeScript entry
+ * with its local modules into a sibling `.jouzu.mts` file (`scripts/compile-release-extensions.mjs`),
+ * which loads without resolving every relative import at startup. Other entries load as declared.
+ */
+export function compiledReleaseExtensionResource(resource: string): string {
+	return resource.endsWith(".ts") && !resource.endsWith(".d.ts") ? resource.replace(/\.ts$/u, ".jouzu.mts") : resource;
+}
+
 function resolveResource(root: string, resource: string): string {
 	if (!SAFE_RELATIVE_PATH.test(resource) || isAbsolute(resource)) throw new Error(`unsafe resource path ${resource}`);
 	const path = resolve(root, resource);
@@ -264,7 +273,9 @@ export function inspectReleaseExtensions(): ReleaseExtensionStatus {
 				const root = resolvePackageRoot(record.name);
 				validatePackageRoot(record, root);
 				status.resolvedPackageRoots[record.name] = root;
-				extensionPaths = record.extensions.map((resource) => resolveResource(root, resource));
+				extensionPaths = record.extensions.map((resource) =>
+					resolveResource(root, compiledReleaseExtensionResource(resource)),
+				);
 				for (const resource of record.skills) status.resolvedSkillPaths.push(resolveResource(root, resource));
 			}
 			for (const path of extensionPaths) {

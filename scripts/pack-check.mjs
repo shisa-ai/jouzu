@@ -13,6 +13,7 @@ import {
 	catalogLockFileName,
 	readRuntimeCatalogVersion,
 } from "./catalog-lock.mjs";
+import { compiledExtensionResources } from "./compile-release-extensions.mjs";
 import { isPrunedDependencyMetadata } from "./configure-release-packlists.mjs";
 import { assertVoiceBundlePresent } from "./voice-package-boundary.mjs";
 
@@ -374,7 +375,8 @@ for (const directory of executedDirectly ? packageDirectories : []) {
 			}
 		}
 		for (const record of releaseManifest.packages) {
-			for (const resource of [...record.extensions, ...record.skills]) {
+			const compiled = compiledExtensionResources(record).map(([, resource]) => resource);
+			for (const resource of [...record.extensions, ...compiled, ...record.skills]) {
 				const resourcePath = record.adapter ? resource : `node_modules/${record.name}/${resource}`;
 				if (!packed.files.some((file) => file.path === resourcePath)) {
 					throw new Error(`jouzu tarball is missing release resource ${record.name}/${resource}`);
