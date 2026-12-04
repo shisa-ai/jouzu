@@ -64,6 +64,44 @@ function rpcResponse(stdout, id) {
 	throw new Error(`RPC response ${id} was not found`);
 }
 
+/**
+ * Run an RPC session and end its input once every command has answered, as a client that waits for
+ * its replies does. Input that ends at once leaves a slow command, such as a reload, to the
+ * end-of-input drain bound, which a loaded runner can exceed.
+ */
+async function runRpc(args, commands) {
+	const child = spawn(process.execPath, [cli, ...args], {
+		env: { ...scrubbedEnv(), JOUZU_HOME: defaultHome, PI_OFFLINE: "1" },
+		stdio: ["pipe", "pipe", "pipe"],
+	});
+	let stdout = "";
+	let stderr = "";
+	child.stdin.on("error", () => {});
+	child.stderr.setEncoding("utf8").on("data", (chunk) => {
+		stderr += chunk;
+	});
+	const exited = new Promise((resolveExit) => child.once("close", (status, signal) => resolveExit({ status, signal })));
+	const responded = (id) =>
+		stdout
+			.split("\n")
+			.some((line) => line.includes('"type":"response"') && line.includes(`"id":${JSON.stringify(id)}`));
+	const answered = new Promise((resolveAnswered) => {
+		child.stdout.setEncoding("utf8").on("data", (chunk) => {
+			stdout += chunk;
+			if (commands.every(({ id }) => responded(id))) resolveAnswered();
+		});
+	});
+	const kill = setTimeout(() => child.kill("SIGKILL"), 60_000);
+	try {
+		child.stdin.write(commands.map((command) => `${JSON.stringify(command)}\n`).join(""));
+		await Promise.race([answered, exited]);
+		child.stdin.end();
+		return { ...(await exited), stdout, stderr };
+	} finally {
+		clearTimeout(kill);
+	}
+}
+
 function writeInstalledPiPackage(agentDir, name, version, extensionSource) {
 	const root = join(agentDir, "npm", "node_modules", ...name.split("/"));
 	mkdirSync(root, { recursive: true });
@@ -263,7 +301,7 @@ test("a prompt sent with flow control keeps its acceptance when input ends at on
 	}
 });
 
-test("configured copies of release entrypoints are suppressed without changing settings", () => {
+test("configured copies of release entrypoints are suppressed without changing settings", async () => {
 	const temp = mkdtempSync(join(tmpdir(), "jouzu-release-conflict-policy-"));
 	try {
 		const jouzuHome = join(temp, "home");
@@ -300,10 +338,14 @@ test("configured copies of release entrypoints are suppressed without changing s
 			2,
 		)}\n`;
 		writeFileSync(settingsPath, settings);
-		const result = run(["--jouzu-home", jouzuHome, "pi", "--mode", "rpc", "--no-session", "--no-context-files"], {
-			input: `${JSON.stringify({ id: "reload", type: "prompt", message: "/user-fixture" })}\n${JSON.stringify({ id: "commands", type: "get_commands" })}\n`,
-		});
-		assert.equal(result.status, 0, result.stderr);
+		const result = await runRpc(
+			["--jouzu-home", jouzuHome, "pi", "--mode", "rpc", "--no-session", "--no-context-files"],
+			[
+				{ id: "reload", type: "prompt", message: "/user-fixture" },
+				{ id: "commands", type: "get_commands" },
+			],
+		);
+		assert.equal(result.status, 0, result.stderr || result.stdout);
 		assert.doesNotMatch(result.stderr, /conflicts with/u);
 		assert.ok(rpcResponse(result.stdout, "commands").data.commands.some((command) => command.name === "user-fixture"));
 		assert.equal(readFileSync(settingsPath, "utf8"), settings);
