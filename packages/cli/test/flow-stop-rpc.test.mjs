@@ -61,6 +61,39 @@ async function slowProvider(t) {
 	return { port: server.address().port, requests, bodies };
 }
 
+/**
+ * An extension that holds the run the test stops, the one whose newest message is interrupted: its
+ * request stays in preparation for a second, and its settle handler for a second and a half. Every
+ * request and settle still announces itself, so a test can stop the run while it is being prepared
+ * and act while it settles. Other runs, such as the warm-up and the next message, are not held.
+ */
+async function holdStoppedRun(home) {
+	const extension = join(home.workspace, "delayed-settle.mjs");
+	await writeFile(
+		extension,
+		[
+			"export default function (pi) {",
+			"\tlet holding = false;",
+			'\tpi.on("before_provider_request", (event, ctx) => {',
+			'\t\tctx.ui.notify("fixture: preparing", "info");',
+			'\t\tconst user = event.payload?.messages?.findLast((message) => message.role === "user");',
+			`\t\tholding = ${interrupted}.test(JSON.stringify(user?.content ?? ""));`,
+			"\t\tif (!holding) return event.payload;",
+			"\t\treturn new Promise((resolve) => setTimeout(() => resolve(event.payload), 1000));",
+			"\t});",
+			'\tpi.on("agent_settled", (_event, ctx) => {',
+			'\t\tctx.ui.notify("fixture: settling", "info");',
+			"\t\tif (!holding) return;",
+			"\t\tholding = false;",
+			"\t\treturn new Promise((resolve) => setTimeout(resolve, 1500));",
+			"\t});",
+			"}",
+			"",
+		].join("\n"),
+	);
+	return extension;
+}
+
 test("Stop is final at every point of a prompt and never leaves Flow work behind", async (t) => {
 	const provider = await slowProvider(t);
 	const f = launchRpc(t, await rpcHome(t, provider.port));
@@ -235,23 +268,7 @@ test("a message sent after a stopped run ended but before it settled is not repo
 	// Pi clears the run's abort signal when the run ends and emits agent_settled only after every
 	// extension's handler for it. Holding the handler open keeps the run in that interval, so a
 	// message sent then is admitted while the stopped run's outcome is not yet recorded.
-	const extension = join(home.workspace, "delayed-settle.mjs");
-	await writeFile(
-		extension,
-		[
-			"export default function (pi) {",
-			'\tpi.on("before_provider_request", (event, ctx) => {',
-			'\t\tctx.ui.notify("fixture: preparing", "info");',
-			"\t\treturn new Promise((resolve) => setTimeout(() => resolve(event.payload), 1000));",
-			"\t});",
-			'\tpi.on("agent_settled", (_event, ctx) => {',
-			'\t\tctx.ui.notify("fixture: settling", "info");',
-			"\t\treturn new Promise((resolve) => setTimeout(resolve, 1500));",
-			"\t});",
-			"}",
-			"",
-		].join("\n"),
-	);
+	const extension = await holdStoppedRun(home);
 	const f = launchRpc(t, home, ["--extension", extension]);
 	f.send({ id: "ready", type: "get_state" });
 	await f.waitFor(() => response(f.frames, "ready"), "rpc ready");
@@ -299,23 +316,7 @@ test("a Stop stays the user's when compaction aborts the run again before it set
 	const home = await rpcHome(t, provider.port);
 	// As above: the request is stopped while it is still being prepared, and the run is held in its
 	// settle handler. Compaction aborts the run again in that interval, keeping prompts.
-	const extension = join(home.workspace, "delayed-settle.mjs");
-	await writeFile(
-		extension,
-		[
-			"export default function (pi) {",
-			'\tpi.on("before_provider_request", (event, ctx) => {',
-			'\t\tctx.ui.notify("fixture: preparing", "info");',
-			"\t\treturn new Promise((resolve) => setTimeout(() => resolve(event.payload), 1000));",
-			"\t});",
-			'\tpi.on("agent_settled", (_event, ctx) => {',
-			'\t\tctx.ui.notify("fixture: settling", "info");',
-			"\t\treturn new Promise((resolve) => setTimeout(resolve, 1500));",
-			"\t});",
-			"}",
-			"",
-		].join("\n"),
-	);
+	const extension = await holdStoppedRun(home);
 	const f = launchRpc(t, home, ["--extension", extension]);
 	f.send({ id: "ready", type: "get_state" });
 	await f.waitFor(() => response(f.frames, "ready"), "rpc ready");
