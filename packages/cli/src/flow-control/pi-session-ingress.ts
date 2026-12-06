@@ -124,6 +124,8 @@ export class PiSessionFlowIngress implements Ingress {
 	private semanticReleaseRequested = false;
 	private automaticReleaseRunning = false;
 	private releasing?: Promise<{ released: string[]; held: string[] }>;
+	/** Settles once Pi has taken, or the release has ended, the latest external input released so far. */
+	private externalOrder: Promise<void> = Promise.resolve();
 	private readonly external: UserInputAdapters;
 	private readonly catalog: CatalogBundle;
 	/** Normalized automatic release, so a disabled `false` never reaches an optional callback call. */
@@ -1467,7 +1469,20 @@ export class PiSessionFlowIngress implements Ingress {
 		if (this.frames.getStore()?.active && this.frames.getStore()?.id === id)
 			return Promise.reject(new FlowLedgerError("busy", "Flow admission cannot release its own pending send."));
 		if (pending.running) return pending.running;
+		// External input reaches Pi in the order it was submitted. Each release waits until Pi has taken the
+		// previous one, so a later input cannot start the turn while an earlier one is still being admitted
+		// or authorized, and an input stays behind an earlier one that is still held.
+		let accepted: (() => void) | undefined;
+		const previous = pending.submission.externalUser ? this.externalOrder : undefined;
+		if (previous)
+			this.externalOrder = new Promise<void>((resolve) => {
+				accepted = resolve;
+			});
 		const run = this.track(async () => {
+			if (previous) {
+				await previous;
+				if (this.externalHeldBefore(id, branch)) return false;
+			}
 			if (!(await this.admit(structuredClone(pending.submission), branch, "submission"))) return false;
 			if (this.branch() !== branch || this.pending.get(id) !== pending)
 				throw new FlowLedgerError("stale", "Retained send changed during admission.");
@@ -1518,7 +1533,8 @@ export class PiSessionFlowIngress implements Ingress {
 			if (user) this.activeUserInput++;
 			this.pending.delete(id);
 			try {
-				const dispatch = () => branch.native.dispatch(id, revision, pending.submission.id, pending.dispatch);
+				const dispatch = () =>
+					branch.native.dispatch(id, revision, pending.submission.id, pending.dispatch, accepted);
 				if (startsWork)
 					await branch.workContext.run(work, async () => {
 						// External input held by authority or another invocation has not started work.
@@ -1556,9 +1572,18 @@ export class PiSessionFlowIngress implements Ingress {
 		void run
 			.finally(() => {
 				pending.running = undefined;
+				accepted?.();
 			})
 			.catch(() => {});
 		return run;
+	}
+	/** An earlier external input on this branch is still retained, so a later one keeps its place. */
+	private externalHeldBefore(id: string, branch: PiFlowBranchResources): boolean {
+		for (const [earlier, pending] of this.pending) {
+			if (earlier === id) return false;
+			if (pending.branch === branch && pending.submission.externalUser) return true;
+		}
+		return false;
 	}
 	/** Release at most one eligible live callback; new arrivals belong to a later pass. */
 	releaseReady(): Promise<{ released: string[]; held: string[] }> {

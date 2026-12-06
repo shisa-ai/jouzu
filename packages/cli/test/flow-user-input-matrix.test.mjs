@@ -290,6 +290,72 @@ for (const mode of ["one-at-a-time", "all"]) {
 	});
 }
 
+const userTexts = (messages) =>
+	messages
+		.filter((message) => message.role === "user")
+		.flatMap((message) =>
+			typeof message.content === "string"
+				? [message.content]
+				: message.content.filter((part) => part.type === "text").map((part) => part.text),
+		);
+
+for (const mode of ["one-at-a-time", "all"]) {
+	test(`external inputs reach the model in the order they were submitted: ${mode}`, async (t) => {
+		const gate = deferred();
+		const admitted = deferred();
+		let firstAdmissions = 0;
+		const f = await setup(t, {
+			provider: true,
+			onRequest: () => gate.promise,
+			// The first input's release waits in admission while the later inputs are retained and released.
+			// Its first admission is the one retention records.
+			admit: async (submission) => {
+				if (submission.externalUser?.messageId === "ordered-0" && ++firstAdmissions === 2) await admitted.promise;
+				return true;
+			},
+		});
+		f.session.agent.followUpMode = mode;
+		const texts = ["first", "second", "third", "fourth"];
+		try {
+			for (const [index, text] of texts.entries()) await f.adapter.submit(input(f, `ordered-${index}`, text));
+			// Give a later input time to overtake the first one.
+			await new Promise((resolve) => setTimeout(resolve, 200));
+			assert.equal(f.session.isStreaming, false, "a later input started the turn before the first input");
+			admitted.resolve();
+			await until(
+				() => f.session.agent.inspectQueuedMessages().length === texts.length - 1,
+				"the later inputs were not queued behind the first",
+			);
+		} finally {
+			admitted.resolve();
+			gate.resolve();
+		}
+		await f.ingress.joinPendingOperations();
+		for (const index of texts.keys())
+			assert.equal((await lookup(f, `ordered-${index}`)).state, "consumed", `${texts[index]} was not consumed`);
+		assert.deepEqual(userTexts(f.sent[0]), ["first"]);
+		assert.deepEqual(userTexts(f.sent.at(-1)), texts);
+		assert.equal(f.sent.length, mode === "all" ? 2 : texts.length);
+	});
+}
+
+test("a later external input stays behind an earlier one that is held", async (t) => {
+	let allowed = false;
+	const f = await setup(t, { admit: async (submission) => submission.externalUser?.messageId !== "held" || allowed });
+	assert.equal((await f.adapter.submit(input(f, "held", "first"))).state, "held");
+	await f.adapter.submit(input(f, "later", "second"));
+	await f.ingress.joinPendingOperations();
+	assert.equal(f.sent.length, 0, "the later input passed the held one");
+	assert.equal((await lookup(f, "later")).state, "retained");
+	allowed = true;
+	assert.equal((await f.ingress.releaseReady()).released.length, 1);
+	assert.equal((await f.ingress.releaseReady()).released.length, 1);
+	await f.ingress.joinPendingOperations();
+	assert.deepEqual(userTexts(f.sent.at(-1)), ["first", "second"]);
+	assert.equal((await lookup(f, "held")).state, "consumed");
+	assert.equal((await lookup(f, "later")).state, "consumed");
+});
+
 test("a forked session cannot reuse the source adapter binding", async (t) => {
 	const source = await setup(t);
 	await source.session.prompt("source history");

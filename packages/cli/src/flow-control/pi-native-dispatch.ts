@@ -25,6 +25,8 @@ interface Frame {
 	nextTurn: boolean;
 	nextTurnObserved?: boolean;
 	contextInput?: { index: number; message: AgentMessage };
+	/** Pi took this dispatch's input: it started the run or joined the queue. */
+	accepted?: () => void;
 }
 interface QueuedObservation {
 	operationId: string;
@@ -81,6 +83,8 @@ export class PiNativeDispatch {
 		this.hooks.set(agent, "prompt", async (input: string | AgentMessage | AgentMessage[], images?: ImageContent[]) => {
 			const frame = this.frame();
 			if (!frame) return typeof input === "string" ? prompt(input, images) : prompt(input);
+			// Pi marks the session's run active before it prompts the agent, so a later send now queues.
+			frame.accepted?.();
 			const original = Array.isArray(input) ? [...input] : input;
 			const [captured, capturedImages] = structuredClone([original, images] as const);
 			const observedInput = structuredClone(this.history.promptInput(original));
@@ -111,6 +115,7 @@ export class PiNativeDispatch {
 					throw error;
 				}
 				this.queued.set(queue.id, { operationId: frame.operationId, revision: queue.revision, write });
+				frame.accepted?.();
 				// A failed observation is its dispatch's error, so it leaves no receipt to correct. The entry
 				// stays observed: the claim checkpoint still has to refuse the revision the flow did not retain.
 				write.catch(() => this.mutateNativeQueue(() => agent.cancelQueuedMessage(queue.id, queue.revision)));
@@ -589,7 +594,14 @@ export class PiNativeDispatch {
 		}
 		return frame;
 	}
-	dispatch<T>(id: string, revision: number, operationId: string, run: () => Promise<T>): Promise<T> {
+	/** `accepted` runs once Pi has taken the input, before the turn it starts finishes. */
+	dispatch<T>(
+		id: string,
+		revision: number,
+		operationId: string,
+		run: () => Promise<T>,
+		accepted?: () => void,
+	): Promise<T> {
 		this.assertActive();
 		const pending = this.session.agent.inspectQueuedMessages();
 		for (const id of this.queued.keys()) if (!pending.some((item) => item.id === id)) this.queued.delete(id);
@@ -614,6 +626,7 @@ export class PiNativeDispatch {
 					writes: [],
 					context,
 					nextTurn: submission.api === "sendCustomMessage" && options?.deliverAs === "nextTurn",
+					accepted,
 				};
 				return this.frames.run(frame, async () => {
 					try {

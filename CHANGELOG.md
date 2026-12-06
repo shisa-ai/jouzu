@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Deliver messages from an external input adapter in the order they were submitted. A later message could start the turn ahead of an earlier one, and the earlier one then waited for that turn to end. See [External user-input adapters](docs/user-input-adapters.md#submit-literal-text).
+
 ## 0.2.7 - 2026-12-03
 
 ### Added
