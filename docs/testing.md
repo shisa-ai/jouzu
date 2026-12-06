@@ -89,7 +89,7 @@ status 124. Interrupts exit with status 130 or 143. Timeout and interrupt
 handling kills the test process group on POSIX and uses `taskkill /T /F` on
 Windows; independently detached processes may require separate cleanup.
 
-Hosted Linux CI jobs set `JOUZU_TEST_CONCURRENCY=4`; macOS and Windows jobs keep Node's default. In the Test benchmark workflow (three runs each on Node 22), 4 gave the lowest stable CLI suite median: 170 s on Ubuntu (default 3: 166 s median but a 247 s 90th percentile) and 259 s on macOS (default 2: 297 s). Concurrency 8 failed timing-sensitive tests on both runners, and on macOS concurrency 4 failed timing-sensitive tests in one benchmark run and in CI, so macOS stays at the default.
+Hosted Linux and macOS CI jobs set `JOUZU_TEST_CONCURRENCY=4`; Windows jobs keep Node's default. In the Test benchmark workflow (three runs each on Node 22), 4 gave the lowest CLI suite median on both runners, with no failures: 263 s on Ubuntu (default 3: 453 s) and 429 s on macOS (default 2: 521 s). Hosted run times vary by up to 1.7 times between runs of one setting, so these medians separate settings only roughly. Concurrency 6 failed timing-sensitive tests in every macOS run, and 8 failed them on both runners.
 
 CI's opt-in extension network qualification uses a 600000ms test budget and
 900000ms suite budget to accommodate its declared ten-minute network test; those

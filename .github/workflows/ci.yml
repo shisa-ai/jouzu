@@ -92,9 +92,9 @@ jobs:
         run: |
           echo "JOUZU_TEST_TIMINGS_DIR=$RUNNER_TEMP/test-timings" >> "$GITHUB_ENV"
           echo "JOUZU_TEST_TIMINGS_JOB=node (${{ matrix.os }}, ${{ matrix.node }})" >> "$GITHUB_ENV"
-          # Test benchmark run 39336748771: 4 gave the lowest stable suite median on hosted Ubuntu. On macOS
-          # (3 CPUs) it failed timing-sensitive tests, so macOS and Windows keep Node's default.
-          if [ "$RUNNER_OS" = Linux ]; then echo "JOUZU_TEST_CONCURRENCY=4" >> "$GITHUB_ENV"; fi
+          # Test benchmark runs 39336748771 and 47279611521: 4 gave the lowest suite median on hosted Ubuntu
+          # and macOS; 6 failed timing-sensitive tests on macOS, and 8 on both. Windows keeps Node's default.
+          if [ "$RUNNER_OS" = Linux ] || [ "$RUNNER_OS" = macOS ]; then echo "JOUZU_TEST_CONCURRENCY=4" >> "$GITHUB_ENV"; fi
       - name: Configure Windows fixture and npm paths
         if: runner.os == 'Windows'
         shell: pwsh
@@ -218,8 +218,7 @@ jobs:
         run: |
           echo "JOUZU_TEST_TIMINGS_DIR=$RUNNER_TEMP/test-timings" >> "$GITHUB_ENV"
           echo "JOUZU_TEST_TIMINGS_JOB=endurance" >> "$GITHUB_ENV"
-          # Test benchmark run 39336748771: 4 gave the lowest stable suite median on hosted Ubuntu. On macOS
-          # (3 CPUs) it failed timing-sensitive tests, so macOS and Windows keep Node's default.
+          # Test benchmark runs 39336748771 and 47279611521: 4 gave the lowest suite median on hosted Ubuntu.
           if [ "$RUNNER_OS" = Linux ]; then echo "JOUZU_TEST_CONCURRENCY=4" >> "$GITHUB_ENV"; fi
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
