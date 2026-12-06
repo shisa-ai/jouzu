@@ -263,8 +263,8 @@ async function buildSessionInfosWithConcurrency(files, onLoaded, signal, openCac
 			],
 			["static continueRecent(cwd, sessionDir) {", "static continueRecent(cwd, sessionDir, openRecent) {"],
 			[
-				"return new SessionManager(cwd, dir, mostRecent, true);",
-				"return openRecent ? openRecent(mostRecent, dir, cwd) : new SessionManager(cwd, dir, mostRecent, true);",
+				"return new SessionManager(cwd, sessionDir, mostRecent, true);",
+				"return openRecent ? openRecent(mostRecent, sessionDir, cwd) : new SessionManager(cwd, sessionDir, mostRecent, true);",
 			],
 		])
 			change(before, after);
@@ -665,13 +665,11 @@ export interface MainOptions {
             return { component: selector, focus: selector };`,
 		);
 		change(
-			`            const selector = new SessionSelectorComponent((onProgress, signal) => SessionManager.list(this.sessionManager.getCwd(), this.sessionManager.getSessionDir(), onProgress, signal), (onProgress, signal) => this.sessionManager.usesDefaultSessionDir()
-                ? SessionManager.listAll(onProgress, signal)
-                : SessionManager.listAll(this.sessionManager.getSessionDir(), onProgress, signal), async (sessionPath) => {`,
+			"            const selector = new SessionSelectorComponent((onProgress, signal) => SessionManager.list(this.sessionManager.getCwd(), this.sessionManager.getCustomSessionDir(), onProgress, signal), (onProgress, signal) => SessionManager.listAll(this.sessionManager.getCustomSessionDir(), onProgress, signal), async (sessionPath) => {",
 			`            const cache = this.runtimeHost.sessionMetadataCache;
             const selector = new SessionSelectorComponent(
-                (onProgress, signal, fullText) => SessionManager.list(this.sessionManager.getCwd(), this.sessionManager.getSessionDir(), onProgress, signal, false, fullText ? undefined : cache),
-                (onProgress, signal, fullText) => SessionManager.listAll(this.sessionManager.usesDefaultSessionDir() ? undefined : this.sessionManager.getSessionDir(), onProgress, signal, false, fullText ? undefined : cache), async (sessionPath) => {`,
+                (onProgress, signal, fullText) => SessionManager.list(this.sessionManager.getCwd(), this.sessionManager.getCustomSessionDir(), onProgress, signal, false, fullText ? undefined : cache),
+                (onProgress, signal, fullText) => SessionManager.listAll(this.sessionManager.getCustomSessionDir(), onProgress, signal, false, fullText ? undefined : cache), async (sessionPath) => {`,
 		);
 		change(
 			"                showRenameHint: true,\n                keybindings: this.keybindings,",
@@ -687,7 +685,7 @@ export interface MainOptions {
         let copy;
         try {
             const cwd = cwdOverride ?? SessionManager.resumeTarget(sessionPath)?.cwd ?? this.sessionManager.getCwd();
-            copy = SessionManager.forkFrom(sessionPath, fs.existsSync(cwd) ? cwd : this.sessionManager.getCwd(), this.sessionManager.getSessionDir());
+            copy = SessionManager.forkFrom(sessionPath, fs.existsSync(cwd) ? cwd : this.sessionManager.getCwd(), this.sessionManager.getCustomSessionDir());
         } catch (forkError) {
             this.showError(forkError instanceof Error ? forkError.message : String(forkError));
             return { cancelled: true };
@@ -705,8 +703,8 @@ export interface MainOptions {
 			'            const busy = await this.recoverBusyResume(sessionPath, error, options);\n            if (busy) return busy;\n            if (error instanceof MissingSessionCwdError) {\n                switch (await this.promptForMissingSessionCwd(error)) {\n                    case "continue": {\n                        const result = await this.runtimeHost.switchSession(sessionPath, {',
 		);
 		change(
-			"    async switchToForkedSession(sourcePath, cwd, options) {\n        const fork = SessionManager.forkFrom(sourcePath, cwd, this.sessionManager.getSessionDir());",
-			"    async switchToForkedSession(sourcePath, cwd, options, fork = SessionManager.forkFrom(sourcePath, cwd, this.sessionManager.getSessionDir())) {",
+			"    async switchToForkedSession(sourcePath, cwd, options) {\n        const fork = SessionManager.forkFrom(sourcePath, cwd, this.sessionManager.getCustomSessionDir());",
+			"    async switchToForkedSession(sourcePath, cwd, options, fork = SessionManager.forkFrom(sourcePath, cwd, this.sessionManager.getCustomSessionDir())) {",
 		);
 		change(
 			"                        const result = await this.runtimeHost.switchSession(sessionPath, {\n                            cwdOverride: error.issue.fallbackCwd,\n                            withSession: options?.withSession,\n                            projectTrustContextFactory: (cwd) => this.createProjectTrustContext(cwd),\n                        });",
@@ -760,9 +758,9 @@ export interface MainOptions {
 		);
 		change(
 			// biome-ignore lint/suspicious/noTemplateCurlyInString: This is source code for the pinned runtime.
-			"            this.showWarning(`${APP_NAME} crashed on ${when} (${crash.message}). Run /bug to report it; the crash details are attached automatically.`);",
+			"                : `${APP_NAME} crashed on ${when} (${crash.message}). Run /bug to report it; the crash details are attached automatically.`);",
 			// biome-ignore lint/suspicious/noTemplateCurlyInString: This is source code for the pinned runtime.
-			"            this.showWarning(`${APP_NAME} crashed on ${when} (${crash.message}). Run /bug to draft a report for the Jouzu issue tracker.`);",
+			"                : `${APP_NAME} crashed on ${when} (${crash.message}). Run /bug to draft a report for the Jouzu issue tracker.`);",
 		);
 		change(
 			// biome-ignore lint/suspicious/noTemplateCurlyInString: This is source code for the pinned runtime.
@@ -1506,14 +1504,18 @@ export interface MainOptions {
 			"        const expandPromptTemplates = options?.expandPromptTemplates ?? true;\n        const preflightResult = options?.preflightResult;\n        // Handle extension commands first",
 			"        const abortEpoch = options?.abortEpoch ?? this._promptAbortEpoch;\n        const expandPromptTemplates = options?.expandPromptTemplates ?? true;\n        const preflightResult = options?.preflightResult;\n        // Handle extension commands first",
 		);
+		// A Stop after submission cancels a prompt that has not started, before it can join a run
+		// that another prompt started meanwhile.
 		change(
-			'        if (trigger)\n            await this._startRun(trigger, () => preflightResult?.("started"));',
-			`        if (trigger && this._promptAbortEpoch !== abortEpoch) {
+			"        finally {\n            this._promptPreflightCount--;\n        }\n        // Check again:",
+			`        finally {
+            this._promptPreflightCount--;
+        }
+        if (this._promptAbortEpoch !== abortEpoch) {
             preflightResult?.("aborted");
             return;
         }
-        if (trigger)
-            await this._startRun(trigger, () => preflightResult?.("started"));`,
+        // Check again:`,
 		);
 	} else if (path === "dist/core/agent-session.d.ts") {
 		change("    dispose(): void;", "    dispose(): Promise<void>;");
@@ -1556,14 +1558,14 @@ export interface MainOptions {
 	} else if (path === "dist/core/agent-session-runtime.js") {
 		change("        this.session.dispose();", "        await this.session.dispose();", 2);
 		change(
-			"        const previousSessionFile = this.session.sessionFile;\n        const sessionManager = SessionManager.open(sessionPath, undefined, options?.cwdOverride);",
+			"        const previousSessionFile = this.session.sessionFile;\n        const sessionManager = SessionManager.open(sessionPath, this.session.sessionManager.getCustomSessionDir(), options?.cwdOverride);",
 			`        const previousSessionFile = this.session.sessionFile;
         const target = this.sessionResume && SessionManager.resumeTarget(sessionPath);
         if (target?.id === this.session.sessionId && previousSessionFile && pathsEqual(previousSessionFile, sessionPath))
             return { cancelled: true };
         const release = target && this.sessionResume.reserve(target.id);
         try {
-        const sessionManager = SessionManager.open(sessionPath, undefined, options?.cwdOverride);`,
+        const sessionManager = SessionManager.open(sessionPath, this.session.sessionManager.getCustomSessionDir(), options?.cwdOverride);`,
 		);
 		change(
 			"        return { cancelled: false };\n    }\n    async newSession(options)",
@@ -2476,8 +2478,8 @@ function readBoundedFile(filePath, maxBytes) {
 		change(
 			`    return {
         skill: {
-            name,
-            description,
+            name: copyString(name),
+            description: copyString(description),
             filePath,
             baseDir: skillDir,
             sourceInfo: createSkillSourceInfo(filePath, skillDir, source),
@@ -2486,8 +2488,8 @@ function readBoundedFile(filePath, maxBytes) {
         diagnostics,
     };`,
 			`    const skill = {
-        name,
-        description,
+        name: copyString(name),
+        description: copyString(description),
         filePath,
         baseDir: skillDir,
         sourceInfo: createSkillSourceInfo(filePath, skillDir, source),

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
-import { paths } from "../../../scripts/background-flow-transform.mjs";
+import { paths, transformShellTransport } from "../../../scripts/background-flow-transform.mjs";
 import { transformBackgroundResources } from "../../../scripts/background-resource-transform.mjs";
 import {
 	backgroundStorePredecessor,
@@ -54,6 +54,7 @@ for (const kind of ["background", "multiloop"]) {
 			assert.equal(patched.match(/const widgetClaims =/g)?.length, 1);
 			assert.equal(patched.match(/widgetClaims\.listen\(/g)?.length, 1);
 			assert.equal(patched.match(/emit\?\.\(BACKGROUND_WIDGET_READY/g)?.length, 1);
+			assert.equal(patched.match(/\[SHELL_COMMAND_ENV_VAR\]: command/g)?.length, 1);
 		}
 		const unknownRuntime = kind === "background" ? "extensions/jouzu-flow.ts" : "extensions/pi-multiloop/jouzu-flow.ts";
 		await writeFile(join(f.packageRoot, unknownRuntime), "unexpected runtime\n");
@@ -77,6 +78,24 @@ test("background widget guard upgrades only the pinned candidate predecessor", a
 	const final = await readFile(path, "utf8");
 	const previous = backgroundWidgetPredecessor(final);
 	assert.equal(sha256(previous), f.lock.files[paths[0]].previousAfter);
+	await writeFile(path, previous);
+	await assert.rejects(f.apply(f.packageRoot, true), /hash mismatch/);
+	assert.equal(await readFile(path, "utf8"), previous);
+	await writeFile(path, `${previous}\n`);
+	await assert.rejects(f.apply(f.packageRoot), /hash mismatch/);
+	await writeFile(path, previous);
+	assert.equal(await f.apply(f.packageRoot), 1);
+	assert.equal(await readFile(path, "utf8"), final);
+	assert.equal(await f.apply(f.packageRoot, true), 0);
+});
+
+test("background shell transport upgrades only the pinned previous revision", async (t) => {
+	const f = await extensionPatchFixture(t, "background", process.env.JOUZU_BACKGROUND_SOURCE);
+	await f.apply(f.packageRoot);
+	const path = join(f.packageRoot, paths[0]);
+	const final = await readFile(path, "utf8");
+	const previous = transformShellTransport(paths[0], final, true);
+	assert.equal(sha256(previous), f.lock.files[paths[0]].transportPreviousAfter);
 	await writeFile(path, previous);
 	await assert.rejects(f.apply(f.packageRoot, true), /hash mismatch/);
 	assert.equal(await readFile(path, "utf8"), previous);
@@ -138,7 +157,8 @@ test("background resource upgrade accepts the pinned flow predecessor and reject
 	const previous = new Map();
 	for (const [path, hashes] of Object.entries(f.lock.files)) {
 		if (!hashes.resourcePreviousAfter) continue;
-		const original = transformBackgroundResources(path, await readFile(join(f.packageRoot, path), "utf8"), true);
+		const final = transformShellTransport(path, await readFile(join(f.packageRoot, path), "utf8"), true);
+		const original = transformBackgroundResources(path, final, true);
 		assert.equal(sha256(original), hashes.resourcePreviousAfter, path);
 		previous.set(path, original);
 		await writeFile(join(f.packageRoot, path), original);

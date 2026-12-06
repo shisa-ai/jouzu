@@ -12,7 +12,39 @@ const flowPaths = [
 ];
 export const paths = [...new Set([...flowPaths, ...resourcePaths])];
 export function transform(path, source) {
-	return transformBackgroundResources(path, transformFlow(path, source));
+	return transformShellTransport(path, transformBackgroundResources(path, transformFlow(path, source)));
+}
+/**
+ * Pass the command the way Pi's shell configuration asks. For Windows Bash builds Pi runs a fixed
+ * runner and takes the command from an environment variable, because their command line can cut a
+ * long command or split it at newlines. Applied last, so trees patched by an earlier revision take
+ * it in place.
+ */
+export function transformShellTransport(path, source, reverse = false) {
+	if (path !== paths[0]) return source;
+	const edits = [
+		["import {\n\tgetShellConfig,\n", "import {\n\tgetShellConfig,\n\tSHELL_COMMAND_ENV_VAR,\n"],
+		[
+			"\t\tconst { shell, args } = getShellConfig();",
+			"\t\tconst { shell, args, commandTransport } = getShellConfig();",
+		],
+		[
+			`		const child = spawn(spawnPlan.file, spawnPlan.args, {
+			cwd,
+			detached: process.platform !== "win32",
+			env: taskEnv(),
+`,
+			`		const envCommand = commandTransport === "env" && spawnPlan.args.at(-1) === command;
+		const child = spawn(spawnPlan.file, envCommand ? spawnPlan.args.slice(0, -1) : spawnPlan.args, {
+			cwd,
+			detached: process.platform !== "win32",
+			env: envCommand ? { ...taskEnv(), [SHELL_COMMAND_ENV_VAR]: command } : taskEnv(),
+`,
+		],
+	];
+	for (const [before, after] of reverse ? edits.reverse() : edits)
+		source = reverse ? replace(source, after, before) : replace(source, before, after);
+	return source;
 }
 function replace(source, from, to) {
 	if (source.split(from).length !== 2) throw new Error("Background flow source anchor changed.");

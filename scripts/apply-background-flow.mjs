@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile, realpath, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { paths, transform } from "./background-flow-transform.mjs";
+import { paths, transform, transformShellTransport } from "./background-flow-transform.mjs";
 import { resourceHelpers, transformBackgroundResources } from "./background-resource-transform.mjs";
 import { claimBackgroundWidget } from "./background-widget-transform.mjs";
 
@@ -40,13 +40,16 @@ export async function applyBackgroundFlow(packageRoot, checkOnly = false) {
 		if (digest === hashes.after) continue;
 		const upgradeWidget = path === paths[0] && digest === hashes.previousAfter;
 		const upgradeResources = digest === hashes.resourcePreviousAfter;
-		if (checkOnly || (digest !== hashes.before && !upgradeWidget && !upgradeResources))
+		const upgradeTransport = digest === hashes.transportPreviousAfter;
+		if (checkOnly || (digest !== hashes.before && !upgradeWidget && !upgradeResources && !upgradeTransport))
 			throw new Error(`Background flow hash mismatch: ${path}`);
-		const changed = upgradeWidget
-			? transformBackgroundResources(path, claimBackgroundWidget(original))
-			: upgradeResources
-				? transformBackgroundResources(path, original)
-				: transform(path, original);
+		const changed = upgradeTransport
+			? transformShellTransport(path, original)
+			: upgradeWidget
+				? transformShellTransport(path, transformBackgroundResources(path, claimBackgroundWidget(original)))
+				: upgradeResources
+					? transformShellTransport(path, transformBackgroundResources(path, original))
+					: transform(path, original);
 		if (sha(changed) !== hashes.after) throw new Error(`Background flow transform mismatch: ${path}`);
 		writes.push([join(packageRoot, path), changed]);
 	}

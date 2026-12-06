@@ -41,14 +41,14 @@ const MAX_OSC52_ENCODED_LENGTH = 100_000;`,
 	);
 	text = replace(
 		text,
-		`    if (!copied && p === "linux" && isWSL(env)) {
+		`    if (!copied && isWSL(p, env)) {
         // Windows Terminal supports OSC 52; prefer it over the slower PowerShell round trip.
         if (env.WT_SESSION)
             osc52Emitted = emitOsc52(text);
         copied = osc52Emitted || (await copyViaWindowsClipboard(text));
     }
     // OSC 52 cannot be verified, so a desktop session with a display reports the failure`,
-		`    if (!copied && p === "linux" && isWSL(env)) {
+		`    if (!copied && isWSL(p, env)) {
         // Windows Terminal supports OSC 52; prefer it over the slower PowerShell round trip.
         if (env.WT_SESSION && !tmuxEnabled)
             osc52Emitted = emitOsc52(text);

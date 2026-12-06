@@ -87,6 +87,14 @@ Review all generated manifest and lock changes before qualification. Run focused
 
 ## Update log
 
+### Pi 1.8.0 — qualified locally
+
+- **Provenance:** npm's SHA-512 digest matches the published tarball and build attestation. The attestation names `v1.8.0` at `867444aa64f64a5dd69efe74a620530fa5fd37ea`, the same commit as the Git tag. The registry does not report a separate `gitHead`.
+- **Dependencies:** The embedded Pi runtime packages use `1.8.0`, with `@earendil-works/pi-schema` `1.8.0` nested under the coding agent and MCP packages; Pi Server remains at `1.1.0`. Pi's `cross-spawn` 7.1.2 and `minimatch` 11.0.9 were already locked. Jouzu still requires Node.js `22.19.0` or newer.
+- **Compatibility:** Pi now queues a second prompt that reaches an idle session in the same tick instead of failing it. Jouzu checks for a Stop after the prompt's preparation and before Pi's new streaming check, so a stopped prompt neither starts a run nor joins one. The resume picker, resume by path, and the fork offered for a session in use follow Pi's custom-session-directory rule: without `--session-dir`, new sessions go to the current folder's default directory. Pi creates a session folder only with its first file. Skill discovery keeps Pi's copied names and descriptions. Pi gives Windows Bash builds the command in `PI_BASH_COMMAND`; the bundled background tasks now pass it the same way. The tmux clipboard patch uses Pi's shared WSL detection. Ten deviation manifests remain.
+- **Interface review:** Pi 1.8.0 adds no message catalog, locale setting, or other localization hook, and its settings keys are unchanged. New Pi-owned text, the notice after Pi exited because its terminal went away and the revised llama.cpp login guidance, stays English on the upstream-owned crash notice and login surfaces. Shift+Backspace and Shift+Delete join Pi's delete defaults and collide with no Jouzu action. The surface record names Pi 1.8.0.
+- **Qualification:** The local Linux candidate passed the release gate, packed installation, update and rollback, Python packaging, and API, CLI, and RPC contract checks. Native Windows, macOS, and live providers were not tested; background tasks under Windows Git Bash need native confirmation.
+
 ### Pi 1.7.0 — qualified locally
 
 - **Provenance:** npm's SHA-512 digest matches the published tarball and build attestation. The attestation names `v1.7.0` at `fb0fe823539f6d04850f6e34748c01f01f212e1f`, the same commit as the Git tag. The registry does not report a separate `gitHead`.

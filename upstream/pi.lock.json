@@ -1,20 +1,20 @@
 {
 	"schemaVersion": 2,
 	"repository": "https://github.com/earendil-works/pi",
-	"tag": "v1.7.0",
-	"tagCommit": "fb0fe823539f6d04850f6e34748c01f01f212e1f",
-	"commit": "fb0fe823539f6d04850f6e34748c01f01f212e1f",
+	"tag": "v1.8.0",
+	"tagCommit": "867444aa64f64a5dd69efe74a620530fa5fd37ea",
+	"commit": "867444aa64f64a5dd69efe74a620530fa5fd37ea",
 	"packages": {
 		"@earendil-works/pi-coding-agent": {
-			"version": "1.7.0",
-			"integrity": "sha512-opRelA1oqV/o+cByICMYU87oiHuICeCkghHMqsZsDwDz9F6qo8HFhoH4J/wZkr6tBeFor7ryOSwEmpZsusYrbA=="
+			"version": "1.8.0",
+			"integrity": "sha512-0ZsEDc+/Gl/ag6TNpPGecIWfC0DGsaVJonAT/8erGfBbSBwd8y/MQHZ+27uKT6SdWRsNjORQgcOz+dBILLep5g=="
 		},
 		"@earendil-works/pi-server": {
 			"version": "1.1.0",
 			"integrity": "sha512-L7yMVtBezWHo8KppSPULW89u1Tiu3c5bkU5/LIL25UgsTAZHU0K6U1iD6gJrbHAdTnl1wt6HBhqz7ZkjpzmkWg=="
 		}
 	},
-	"reviewedAt": "2026-11-29",
+	"reviewedAt": "2026-12-06",
 	"compatibilityStatus": "qualified",
 	"deviations": [
 		{
@@ -23,27 +23,27 @@
 		},
 		{
 			"path": "upstream/pi-content-policy/patch.lock.json",
-			"sha256": "85e8269f1b0832bb831b296e04fe7b6a6b556a5169a07649d8ecec69e7760cc9"
+			"sha256": "b29089ff985110094bb442cedc2985d8997625ede182c2776fcedfd95826a52d"
 		},
 		{
 			"path": "upstream/pi-flow-control/patch.lock.json",
-			"sha256": "e04e30c62cfa2902b38f6405d416c35b2c940a8d49ab23cad7845297a407cb7f"
+			"sha256": "2696c6bebaf1bbf2b48731f2caca05522610bf2a827991b07a3ec836615de96b"
 		},
 		{
 			"path": "upstream/pi-provider-receipts/patch.lock.json",
-			"sha256": "88885220d0ef5132fc2a4ec84b6b6c5a23b2bdbf20ae881281ebe6f63996be8c"
+			"sha256": "790964cb40dc6379f49b4138c03ebdbd02df89231c62d86d3c6e38043166cbc9"
 		},
 		{
 			"path": "upstream/pi-terminal-clipboard/patch.lock.json",
-			"sha256": "703b9461cc329eb82145878a6592c168a9d0cdb7f4388dc7eeb8e027428e588f"
+			"sha256": "e4bb133406832f49f1c2a812733f5d4ff180a9f8c4f6d88030e8b450318fa063"
 		},
 		{
 			"path": "upstream/pi-path-utils/patch.lock.json",
-			"sha256": "73b52ce2d110d8a922a5afc9a06d94839167bcf168772723e47612bced00a761"
+			"sha256": "2231c2b01ab582fd6b4d46afccbae859ea601861d106ab8bd8ec32d8540cfbcb"
 		},
 		{
 			"path": "upstream/background-flow/patch.lock.json",
-			"sha256": "bd742e867b53a18506d40d19597918961792486ea995ad63f71f8176414978ab"
+			"sha256": "41ceb4c2bdd373558f95bdc0f97ff7a948560f65d1051ab6c1d95c441cd7a0c3"
 		},
 		{
 			"path": "upstream/multiloop-wait-skill/patch.lock.json",

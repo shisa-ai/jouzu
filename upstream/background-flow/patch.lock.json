@@ -10,9 +10,10 @@
 	"files": {
 		"extensions/background-tasks.ts": {
 			"before": "e2ebf180ebaff5d627d4bd8658224ded0eebc6f38f008fc75bff567faa37c088",
-			"after": "77d45041e3d30219f02cc11ba7f034aaf1172b3fe5f27dce186fa0b72fe01976",
+			"after": "b9bc2250181bd690b5c5e9ecd737ee88006c0fd608f66b81a1ed4b3678581186",
 			"previousAfter": "f88da4a752a4f5aaf8853955c1e829b5ae0dfd606e7980817360852051e5d67d",
-			"resourcePreviousAfter": "79d9d38c1b72591f05adecf5a1993d97943256ee52b1984c5b3800dab4feac12"
+			"resourcePreviousAfter": "79d9d38c1b72591f05adecf5a1993d97943256ee52b1984c5b3800dab4feac12",
+			"transportPreviousAfter": "77d45041e3d30219f02cc11ba7f034aaf1172b3fe5f27dce186fa0b72fe01976"
 		},
 		"extensions/snapshot.ts": {
 			"before": "46c74c0c86367bfb65be7e6435fbb8f08abfe8ca43c8ea99eace152da0f3126a",

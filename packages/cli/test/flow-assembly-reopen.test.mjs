@@ -7,7 +7,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { getShellConfig } from "../node_modules/@earendil-works/pi-coding-agent/dist/utils/shell.js";
+import {
+	getShellConfig,
+	SHELL_COMMAND_ENV_VAR,
+} from "../node_modules/@earendil-works/pi-coding-agent/dist/utils/shell.js";
 import {
 	afterFlowCleanup,
 	assembledSession,
@@ -78,11 +81,17 @@ test("fixture cleanup joins a surviving background child before removing its wor
 	const root = await persistentRoot(scope);
 	const background = await controlledBackground(scope);
 	const { shell, args, commandTransport } = getShellConfig();
-	const child = spawn(shell, commandTransport === "stdin" ? args : [...args, background.command], {
-		cwd: root,
-		detached: process.platform !== "win32",
-		stdio: ["pipe", "ignore", "ignore"],
-	});
+	// Pi's shell configuration says how the command travels: stdin, an environment variable, or argv.
+	const child = spawn(
+		shell,
+		commandTransport === "stdin" || commandTransport === "env" ? args : [...args, background.command],
+		{
+			cwd: root,
+			detached: process.platform !== "win32",
+			env: commandTransport === "env" ? { ...process.env, [SHELL_COMMAND_ENV_VAR]: background.command } : process.env,
+			stdio: ["pipe", "ignore", "ignore"],
+		},
+	);
 	const exited = once(child, "exit");
 	child.stdin.end(commandTransport === "stdin" ? `${background.command}\n` : undefined);
 	t.after(async () => {

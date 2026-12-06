@@ -1,7 +1,7 @@
 {
 	"schemaVersion": 1,
 	"package": "@earendil-works/pi-ai",
-	"version": "1.7.0",
+	"version": "1.8.0",
 	"files": {
 		"dist/compat.js": {
 			"before": "df55dca273cb2a7053187b7b29d0fe5b91966a5099ab02d2efe38bb31c3f9738",
@@ -12,16 +12,16 @@
 			"after": "acd6d371511698cd347531e7050259cf04180433d67bee7ffc98ba6eb54de0c0"
 		},
 		"dist/api/openai-completions.js": {
-			"before": "345425e239d136010a8fa5fdc21060bebd2f04378c2f714973dde46083e3bb81",
-			"after": "34cc5a0a7eaf185559f834cef50db4bbd4e1071fdf33496df442a3a7231200a0"
+			"before": "528d9347477e0362545abf35a84a59bb8f5e74d3627011564f77b67f28c12a1c",
+			"after": "ddd5e4a3cdd8e02a975f8eab64a5ac4baf83e2d75ab6dff0ce8a014ae55eb8fc"
 		},
 		"dist/api/openai-responses.js": {
 			"before": "14abe6fe44bc6b40268c44c6d7372ae46bb23662db95be8b28d3d0cb905636dd",
 			"after": "e11f08b1495280100d067886babaf97823bf80beba7d6effe55ee01cfb17a152"
 		},
 		"dist/api/openai-codex-responses.js": {
-			"before": "2ad1b8b3f345b2c913fbc7ba16d1cc81e422f1a50e0db555793d14287895dbf4",
-			"after": "669e358ad855470c315df39a18f20d7967aeb3d60f243dbb706ab5fdc472a571"
+			"before": "8bcfc825f0304c77b2d13c6bbe4502987c75c3e88c53fc87fea07d8f2c6e71ce",
+			"after": "8a4925de46272c296f09bda7a60585045d2371926915aaa85a7f650fff2228c9"
 		},
 		"dist/utils/oauth-page.js": {
 			"before": "82ff736f89ccd7a5a780e97eba656aa73ee2a435eb231938b340ffd9167086c1",
@@ -36,8 +36,8 @@
 			"after": "c0ea9875e08683d641c2bb5a1e3bb133bdfddfb076a5441a7972c58d5f2a5aca"
 		},
 		"dist/utils/retry.js": {
-			"before": "57563ceb37f1ab529be296b5567d1f76fbf0011f002be14ca3f35e38fa6c247f",
-			"after": "6adc799f2bed52be26d1aae405809d67585b6624fbbed8439a9f4e089bb2e83f"
+			"before": "d748b789f34cb77a996e6d091f68f78edc81b9479554f067c44deaafec36b8a2",
+			"after": "0853f0b15efe44dafa17bd43e3076ca6888d9d1404a9340dbd2d3e39fe5b51ab"
 		}
 	}
 }

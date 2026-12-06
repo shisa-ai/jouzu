@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- Update the embedded Pi runtime to 1.8.0. Without `--session-dir`, `/new`, `/fork`, and `/clone` from a session resumed in another folder save the new session with the current folder's sessions. A prompt sent while another is starting joins that turn instead of failing. Under Git Bash on Windows, commands longer than about 8 KB, including background tasks, run in full. `/model` lists unloaded llama.cpp models when the router loads models on demand. Custom `models.json` entries with `"api": "openrouter-images"` for chat-completions image models must change to `openrouter-chat-images`, and on Windows an MCP `command` with embedded arguments must move them to `args`. See [Pi update review](docs/PI-UPDATES.md).
+
 ### Fixed
 
 - Deliver messages from an external input adapter in the order they were submitted. A later message could start the turn ahead of an earlier one, and the earlier one then waited for that turn to end. See [External user-input adapters](docs/user-input-adapters.md#submit-literal-text).

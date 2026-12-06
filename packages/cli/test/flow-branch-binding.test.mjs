@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { deferred } from "../../../scripts/fixtures/pi-flow-session.mjs";
@@ -138,6 +138,8 @@ test("changed persisted marker bytes cannot replace a registry's position bindin
 test("flush refuses to overwrite a conflicting session file", async (t) => {
 	const { manager } = await fixture(t);
 	manager.appendCustomEntry("fixture", {});
+	// Pi creates the session folder with the first session file, so the conflicting file needs it first.
+	await mkdir(dirname(manager.getSessionFile()), { recursive: true });
 	await writeFile(manager.getSessionFile(), "existing data\n");
 	assert.throws(() => manager.flush(), { code: "EEXIST" });
 	assert.equal(await readFile(manager.getSessionFile(), "utf8"), "existing data\n");
