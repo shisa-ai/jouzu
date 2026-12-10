@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { rewriteResumeHint, withJouzuOutput } from "../dist/runtime-output.js";
 
@@ -11,13 +15,16 @@ test("rewrites Pi resume hints to the isolated Jouzu command", () => {
 	);
 });
 
-test("preserves terminal styling while removing Pi and the internal session path", () => {
-	assert.equal(
-		rewriteResumeHint(
-			`\u001b[2mTo resume this session:\u001b[22m pi --session-dir '/tmp/owner'\\''s sessions' --session ${sessionId}\n`,
-		),
-		`\u001b[2mTo resume this session:\u001b[22m jz --session ${sessionId}\n`,
-	);
+test("preserves styling and the standalone command line with LF or CRLF", () => {
+	for (const lineEnding of ["\n", "\r\n"]) {
+		const heading = `\u001b[2mTo resume this session:\u001b[22m${lineEnding}`;
+		assert.equal(
+			rewriteResumeHint(
+				`${heading}pi --agent-dir /tmp/agent --session-dir '/tmp/owner'\\''s sessions' --session ${sessionId}${lineEnding}`,
+			),
+			`${heading}jz --session ${sessionId}${lineEnding}`,
+		);
+	}
 });
 
 test("does not rewrite unrelated Pi commands or incomplete hints", () => {
@@ -36,13 +43,45 @@ test("adapts process-level Pi output only for the runtime operation", async () =
 	try {
 		await withJouzuOutput(async () => {
 			process.stdout.write("\u001b]0;π - workspace\u0007");
-			process.stdout.write(`To resume this session: pi --session-dir /tmp/sessions --session ${sessionId}\n`);
+			process.stdout.write(`To resume this session:\npi --session-dir /tmp/sessions --session ${sessionId}\n`);
 		});
-		assert.equal(captured, `\u001b]0;π - workspace\u0007To resume this session: jz --session ${sessionId}\n`);
+		assert.equal(captured, `\u001b]0;π - workspace\u0007To resume this session:\njz --session ${sessionId}\n`);
 		assert.equal(process.stdout.write, captureWrite);
 	} finally {
 		process.stdout.write = processWrite;
 	}
+});
+
+test("embedded Pi shutdown prints a copyable Jouzu resume command", (t) => {
+	const cwd = mkdtempSync(join(tmpdir(), "jouzu-resume-"));
+	t.after(() => rmSync(cwd, { recursive: true, force: true }));
+	// Run Pi's real shutdown in a child because it calls process.exit().
+	const script = `
+		import { join } from "node:path";
+		import { InteractiveMode, SessionManager } from ${JSON.stringify(import.meta.resolve("@earendil-works/pi-coding-agent"))};
+		import { withJouzuOutput } from ${JSON.stringify(new URL("../dist/runtime-output.js", import.meta.url).href)};
+		const cwd = process.cwd();
+		const sessionManager = SessionManager.create(cwd, join(cwd, "sessions"), { id: ${JSON.stringify(sessionId)} });
+		sessionManager.appendMessage({ role: "user", content: "saved turn", timestamp: Date.now() });
+		process.stdout.isTTY = true;
+		const mode = {
+			sessionManager,
+			themeController: { disableAutoSync() {} },
+			ui: { terminal: { async drainInput() {} } },
+			stop() {},
+			runtimeHost: { async dispose() {} },
+		};
+		await withJouzuOutput(() => InteractiveMode.prototype.shutdown.call(mode), { interactive: true });
+	`;
+	const result = spawnSync(process.execPath, ["--input-type=module", "--eval", script], {
+		cwd,
+		encoding: "utf8",
+		env: { ...process.env, FORCE_COLOR: "0", PI_CODING_AGENT_DIR: join(cwd, "agent") },
+		timeout: 15_000,
+	});
+	assert.ifError(result.error);
+	assert.equal(result.status, 0, result.stderr);
+	assert.equal(result.stdout, `To resume this session:\njz --session ${sessionId}\n`);
 });
 
 test("passes machine-readable stdout through byte-exact", async () => {
@@ -54,7 +93,7 @@ test("passes machine-readable stdout through byte-exact", async () => {
 	};
 	process.stdout.write = captureWrite;
 	try {
-		const hint = `To resume this session: pi --session-dir /tmp/sessions --session ${sessionId}\n`;
+		const hint = `To resume this session:\npi --session-dir /tmp/sessions --session ${sessionId}\n`;
 		const titleWrite = "\u001b]0;π - workspace\u0007";
 		await withJouzuOutput(
 			async () => {

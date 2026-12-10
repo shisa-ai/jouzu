@@ -2,7 +2,7 @@ import { TerminalTitleFilter } from "./terminal-title-filter.js";
 
 const ANSI_SEQUENCE = String.raw`\x1B\[[0-?]*[ -/]*[@-~]`;
 const PI_RESUME_HINT = new RegExp(
-	String.raw`(To resume this session:(?:${ANSI_SEQUENCE})*[\t ]+)pi[^\r\n]*[\t ]--session[\t ]+([A-Za-z0-9._-]+)(?=\r?\n|$)`,
+	String.raw`(To resume this session:(?:${ANSI_SEQUENCE})*(?:[\t ]+|\r?\n))pi[^\r\n]*[\t ]--session[\t ]+([A-Za-z0-9._-]+)(?=\r?\n|$)`,
 	"g",
 );
 
