@@ -21,6 +21,7 @@ import {
 } from "@earendil-works/pi-tui";
 import { catalogText, defaultCatalog } from "./cli-messages.js";
 import type { CatalogBundle } from "./locale-catalog.js";
+import { jouzuResumeCommand } from "./runtime-output.js";
 
 /**
  * The catalog IDs for every setting in Pi's `SettingsSelectorComponent`,
@@ -1298,8 +1299,8 @@ export async function withPiUiLocalization<T>(
 	const originalShowWarning = prototype.showWarning;
 	const restoreWarnings = patchMethod(prototype, "showWarning", function (this: ErrorHost, message: string): void {
 		const warning = message.replace(
-			/(Features that load code on demand can fail until restart\. Restart with `)pi (?:[^\r\n]* )?--session ([A-Za-z0-9._-]+)` to continue this session\.$/,
-			"$1jz --session $2` to continue this session.",
+			/(Features that load code on demand can fail until restart\. Restart with `)(pi --[^\r\n]+)(` to continue this session\.)$/,
+			(_, prefix, command, suffix) => prefix + jouzuResumeCommand(command) + suffix,
 		);
 		originalShowWarning.call(this, warning);
 	});

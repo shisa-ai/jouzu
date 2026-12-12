@@ -2,13 +2,28 @@ import { TerminalTitleFilter } from "./terminal-title-filter.js";
 
 const ANSI_SEQUENCE = String.raw`\x1B\[[0-?]*[ -/]*[@-~]`;
 const PI_RESUME_HINT = new RegExp(
-	String.raw`(To resume this session:(?:${ANSI_SEQUENCE})*(?:[\t ]+|\r?\n))pi[^\r\n]*[\t ]--session[\t ]+([A-Za-z0-9._-]+)(?=\r?\n|$)`,
+	String.raw`(To resume this session:(?:${ANSI_SEQUENCE})*(?:[\t ]+|\r?\n))(pi --[^\r\n]+)(?=\r?\n|$)`,
 	"g",
 );
 
+// Match only the arguments emitted by Pi's formatResumeCommand. Keep its shell quoting
+// for explicit directories and external session files. Never evaluate the command.
+const PI_ARG = String.raw`(?:[a-zA-Z0-9_./~:@-]+|'(?:[^'\r\n]|'\\'')*')`;
+const PI_COMMAND = new RegExp(`^pi(?: --agent-dir ${PI_ARG})?(?: --session-dir (${PI_ARG}))? --session (${PI_ARG})$`);
+
+export function jouzuResumeCommand(command: string, root = process.env.PI_CODING_AGENT_SESSION_DIR): string {
+	const match = PI_COMMAND.exec(command);
+	if (!match) return command;
+	const [, directory, target] = match;
+	const path = directory?.startsWith("'") ? directory.slice(1, -1).replaceAll("'\\''", "'") : directory;
+	const args = ["jz"];
+	if (directory && path !== root) args.push("--session-dir", directory);
+	return [...args, "--session", target].join(" ");
+}
+
 /** Replace Pi's process-level exit hint without changing stock Pi or its session files. */
-export function rewriteResumeHint(text: string): string {
-	return text.replace(PI_RESUME_HINT, "$1jz --session $2");
+export function rewriteResumeHint(text: string, root = process.env.PI_CODING_AGENT_SESSION_DIR): string {
+	return text.replace(PI_RESUME_HINT, (_, heading, command) => heading + jouzuResumeCommand(command, root));
 }
 
 const PI_WINDOW_TITLE_PREFIX = "\u001b]0;π - ";

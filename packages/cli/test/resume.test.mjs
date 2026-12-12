@@ -4,13 +4,16 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { rewriteResumeHint, withJouzuOutput } from "../dist/runtime-output.js";
+import { jouzuResumeCommand, rewriteResumeHint, withJouzuOutput } from "../dist/runtime-output.js";
 
 const sessionId = "01a02007-8a6e-753c-b232-babb4ba4f3d5";
 
 test("rewrites Pi resume hints to the isolated Jouzu command", () => {
 	assert.equal(
-		rewriteResumeHint(`To resume this session: pi --session-dir '/home/example/Jouzu 上手' --session ${sessionId}\n`),
+		rewriteResumeHint(
+			`To resume this session: pi --session-dir '/home/example/Jouzu 上手' --session ${sessionId}\n`,
+			"/home/example/Jouzu 上手",
+		),
 		`To resume this session: jz --session ${sessionId}\n`,
 	);
 });
@@ -21,9 +24,19 @@ test("preserves styling and the standalone command line with LF or CRLF", () => 
 		assert.equal(
 			rewriteResumeHint(
 				`${heading}pi --agent-dir /tmp/agent --session-dir '/tmp/owner'\\''s sessions' --session ${sessionId}${lineEnding}`,
+				"/tmp/owner's sessions",
 			),
 			`${heading}jz --session ${sessionId}${lineEnding}`,
 		);
+	}
+});
+
+test("custom session roots and external session files keep Pi's quoted targets", () => {
+	const custom = `--session-dir '/tmp/owner'\\''s sessions' --session ${sessionId}`;
+	const external = `--session 'C:\\Saved Files\\session.jsonl'`;
+	assert.equal(jouzuResumeCommand(`pi ${custom}`, "/tmp/owner's sessions"), `jz --session ${sessionId}`);
+	for (const args of [custom, external]) {
+		assert.equal(jouzuResumeCommand(`pi --agent-dir '/some home' ${args}`, "/default"), `jz ${args}`);
 	}
 });
 
@@ -43,7 +56,7 @@ test("adapts process-level Pi output only for the runtime operation", async () =
 	try {
 		await withJouzuOutput(async () => {
 			process.stdout.write("\u001b]0;π - workspace\u0007");
-			process.stdout.write(`To resume this session:\npi --session-dir /tmp/sessions --session ${sessionId}\n`);
+			process.stdout.write(`To resume this session:\npi --session ${sessionId}\n`);
 		});
 		assert.equal(captured, `\u001b]0;π - workspace\u0007To resume this session:\njz --session ${sessionId}\n`);
 		assert.equal(process.stdout.write, captureWrite);
@@ -76,7 +89,12 @@ test("embedded Pi shutdown prints a copyable Jouzu resume command", (t) => {
 	const result = spawnSync(process.execPath, ["--input-type=module", "--eval", script], {
 		cwd,
 		encoding: "utf8",
-		env: { ...process.env, FORCE_COLOR: "0", PI_CODING_AGENT_DIR: join(cwd, "agent") },
+		env: {
+			...process.env,
+			FORCE_COLOR: "0",
+			PI_CODING_AGENT_DIR: join(cwd, "agent"),
+			PI_CODING_AGENT_SESSION_DIR: join(cwd, "sessions"),
+		},
 		timeout: 15_000,
 	});
 	assert.ifError(result.error);
@@ -96,7 +114,9 @@ test("the install-change warning renders the Jouzu command before terminal wrapp
 		const { withPiUiLocalization } = await import(${JSON.stringify(new URL("../dist/pi-ui-localization.js", import.meta.url).href)});
 		const { loadCatalog } = await import(${JSON.stringify(new URL("../dist/locale-catalog.js", import.meta.url).href)});
 		initTheme('dark');
-		const sessionManager = SessionManager.create(process.cwd(), join(process.cwd(), 'saved sessions'), {id:'${sessionId}'});
+		const root = join(process.cwd(), 'saved sessions');
+		process.env.PI_CODING_AGENT_SESSION_DIR = root;
+		const sessionManager = SessionManager.create(process.cwd(), root, {id:'${sessionId}'});
 		sessionManager.appendMessage({role:'user', content:'saved turn', timestamp:Date.now()});
 		process.stdout.isTTY = true;
 		writeFileSync('package.json', JSON.stringify({version:'1.10.0'}));
