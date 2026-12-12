@@ -49,6 +49,17 @@ test("terminal observation requires exact revision, session, contiguous pages an
 	}
 	assert.equal(terminalReadObservation({ ...item, completion: undefined }, 0, { totalBytes: 20 }, []), undefined);
 });
+test("a resumed execution is distinct from its unread predecessor", () => {
+	const prior = { ...run("original"), status: "failed" };
+	const next = { ...run("replacement"), previousRunId: prior.id, result: "x".repeat(300) };
+	const runs = [prior, next];
+	const message = subagentCompletionBatch("parent", "batch", [next], runs);
+	assert.match(message.content, /replacement.*resumed from original/);
+	assert.match(message.content, /256.*op=read/);
+	assert.equal(message.details.runs.length, 1);
+	assert.equal(prior.completion.handled, false);
+	assert.deepEqual([...observedSubagentResults(runs, [page(prior, 0, 10, 10)])], [prior.id]);
+});
 test("batch bounds the whole envelope, counts omitted failures and keeps review warnings", () => {
 	const runs = Array.from({ length: 100 }, (_, i) => ({
 		...run(`run-${i}`),

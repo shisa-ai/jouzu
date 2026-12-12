@@ -14,6 +14,7 @@ import { legacyScheduleStorePath } from "../flow-control/schedule-waits.js";
 import { createProtectedStateExtension } from "../protected-state-policy.js";
 import { TextGuardRuntime } from "../textguard-runtime.js";
 import { inheritedContextText, parentContextTool } from "./context.js";
+import { ChildCooldown, retryHintMs } from "./cooldown.js";
 import type { WorkerCommand, WorkerEvent, WorkerLaunch } from "./protocol.js";
 import { configureChildResources, expandedChildResourceLoader } from "./resources.js";
 import { resolveAgentThinking } from "./roles.js";
@@ -25,7 +26,7 @@ export { expandedChildResourceLoader as childResourceLoader } from "./resources.
 
 function boundedText(text: string, limit: number): string {
 	return text.length > limit
-		? `${text.slice(0, limit)}\n[Truncated; read the saved child session for the complete message.]`
+		? `${Buffer.from(text.slice(0, limit)).toString()}\n[Truncated at ${limit} UTF-16 units. Use subagent op=trace or inspect sessionFile from op=list for the full saved entry.]`
 		: text;
 }
 function send(event: WorkerEvent): void {
@@ -98,7 +99,7 @@ async function runGuardedWorker(
 	});
 	if (auth.apiKey) await runtime.setRuntimeApiKey(model.provider, auth.apiKey);
 	const settingsManager = SettingsManager.inMemory({
-		retry: { enabled: side, maxRetries: 2, baseDelayMs: 2000 },
+		retry: { enabled: true, maxRetries: 2, baseDelayMs: 2000, provider: { maxRetries: 0 } },
 		compaction: { enabled: !side },
 		cacheWarming: side ? "off" : launch.cacheWarming,
 	});
@@ -126,6 +127,12 @@ async function runGuardedWorker(
 			false,
 		);
 	}
+	const cooldown = new ChildCooldown();
+	const receive = (command: WorkerCommand) => {
+		if (command.type === "cooldown") cooldown.defer(command.until);
+	};
+	let limited = false;
+	let retryAt = 0;
 	let turns = 0;
 	let exhausted = false;
 	const resources = await expandedChildResourceLoader(
@@ -148,6 +155,19 @@ async function runGuardedWorker(
 			{
 				name: "jouzu-child-lifecycle",
 				factory(pi) {
+					pi.on("after_provider_response", ({ status, headers }) => {
+						limited = status === 429;
+						const delay = limited || status === 503 ? retryHintMs(headers) : 0;
+						retryAt = status >= 400 ? Date.now() + delay : 0;
+						if (delay > 60_000 || (status >= 400 && headers["x-should-retry"] === "false"))
+							settingsManager.setRetryEnabled(false);
+					});
+					pi.on("before_provider_request", async () => {
+						await cooldown.wait(signal);
+						if (retryAt) send({ type: "activity", tool: "request" });
+						limited = false;
+						retryAt = 0;
+					});
 					pi.on("before_agent_start", () => {
 						if (turns >= role.maxTurns) {
 							exhausted = true;
@@ -191,6 +211,7 @@ async function runGuardedWorker(
 		void session.abort();
 	};
 	signal.addEventListener("abort", abort, { once: true });
+	process.on("message", receive);
 	try {
 		if (modelFallbackMessage) throw new Error("Model: the requested model could not be restored.");
 		// The tools option already enforces the role allowlist. Keep session_start's
@@ -203,6 +224,11 @@ async function runGuardedWorker(
 		let lastStop = "";
 		let lastError = "";
 		unsubscribe = session.subscribe((event) => {
+			if (event.type === "auto_retry_start") {
+				const until = Math.max(retryAt, Date.now() + event.delayMs);
+				cooldown.defer(until);
+				send({ type: "retry", attempt: event.attempt, until, limited });
+			}
 			if (!side && event.type === "turn_start" && turns >= role.maxTurns) {
 				exhausted = true;
 				failureController.abort(new Error("Agent limit reached. Work is incomplete."));
@@ -234,11 +260,13 @@ async function runGuardedWorker(
 					send({
 						type: "message",
 						role: `tool:${message.toolName}`,
-						text: message.content
-							.filter((part) => part.type === "text")
-							.map((part) => part.text)
-							.join("\n")
-							.slice(0, 16_000),
+						text: boundedText(
+							message.content
+								.filter((part) => part.type === "text")
+								.map((part) => part.text)
+								.join("\n"),
+							16_000,
+						),
 						entryId: sessionManager.getLeafId() ?? undefined,
 					});
 				}
@@ -280,10 +308,11 @@ async function runGuardedWorker(
 		send({
 			type: "result",
 			status: failed ? "failed" : "completed",
-			text: exhausted ? "Agent limit reached. Work is incomplete." : failed ? failure : lastText.slice(0, 32_000),
+			text: exhausted ? "Agent limit reached. Work is incomplete." : failed ? failure : boundedText(lastText, 32_000),
 		});
 	} finally {
 		unsubscribe();
+		process.off("message", receive);
 		signal.removeEventListener("abort", abort);
 		try {
 			await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });

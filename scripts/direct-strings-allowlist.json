@@ -1051,6 +1051,27 @@
 	},
 	{
 		"file": "packages/cli/src/subagents/completion.ts",
+		"kind": "conditional-branch",
+		"text": "… [256-character preview; use op=read with this id and follow nextOffset.]",
+		"category": "model-facing",
+		"reason": "The parent model needs the exact read operation and cursor field for a clipped completion."
+	},
+	{
+		"file": "packages/cli/src/subagents/completion.ts",
+		"kind": "conditional-branch",
+		"text": " resumed from {…}",
+		"category": "model-facing",
+		"reason": "Connects execution IDs in the parent model's English completion message."
+	},
+	{
+		"file": "packages/cli/src/subagents/trace.ts",
+		"kind": "record-value",
+		"text": "Record exceeds {…} bytes. Inspect entryId in sessionFile from op=list. nextOffset skips this entry.",
+		"category": "model-facing",
+		"reason": "Explains trace recovery to the calling model using the tool's exact field names."
+	},
+	{
+		"file": "packages/cli/src/subagents/completion.ts",
 		"kind": "fallback-branch",
 		"text": "Read its output for details.",
 		"category": "model-facing",
@@ -1185,7 +1206,7 @@
 	{
 		"file": "packages/cli/src/subagents/worker.ts",
 		"kind": "conditional-branch",
-		"text": "{…}\n[Truncated; read the saved child session for the complete message.]",
+		"text": "{…}\n[Truncated at {…} UTF-16 units. Use subagent op=trace or inspect sessionFile from op=list for the full saved entry.]",
 		"category": "model-facing",
 		"reason": "The truncation marker the child worker appends to the message text it returns to the parent model as tool result text; it stays English."
 	},

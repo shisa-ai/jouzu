@@ -151,6 +151,30 @@ test("subsequent user input invalidates a current-run no-reply choice", async ()
 	}
 });
 
+for (const event of ["session_compact", "session_compact_failed"]) {
+	test(`simultaneous child outcomes held through ${event} survive restart without replay`, async () => {
+		const f = fixture();
+		try {
+			f.records.push({ id: "resumed", revision: "terminal-2", handled: false });
+			f.inbox.request();
+			await tick();
+			assert.equal(f.sent.length, 0);
+			f.idle(true);
+			f.handlers.get(event)({}, f.ctx);
+			await tick();
+			assert.equal(f.sent.length, 1);
+			assert.ok(f.records.every((item) => item.batchId === f.sent[0].details.inbox.batchId));
+			f.branch.push({ type: "custom_message", ...f.sent[0] });
+			f.inbox.shutdown();
+			f.inbox.start(f.ctx);
+			await tick();
+			assert.ok(f.records.every((item) => item.handled));
+			assert.equal(f.sent.length, 1);
+		} finally {
+			f.inbox.shutdown();
+		}
+	});
+}
 test("inbox waits for idle and queued user work, then reconciles the durable receipt", async () => {
 	const f = fixture();
 	try {

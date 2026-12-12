@@ -205,6 +205,10 @@ Children load Jouzu's bundled extensions and active profile guidance, plus bundl
 
 Task lists, loops, and flow-control records use child-owned storage. Child startup does not reopen the project's task automation. Resume retains the child's task list.
 
+Launch and list results show `limits.contextWindow` (total context tokens), `compactAboveTokens` (the estimated token count above which automatic compaction can run), and `maxTokens` (the model's response limit). These are separate from the execution log. Use `read` with `nextOffset` to page through that log. It retains up to 32,000 UTF-16 units per assistant message and 16,000 per tool result. For longer entries, use `trace` or inspect the saved `sessionFile` from `list`.
+
+A child retries a transient provider failure at most twice per turn, with jitter around two and four seconds. A 429 or 503 retry hint can extend the delay up to 60 seconds. Longer hints stop retries. Children in the same session using the same provider share a cooldown after a retryable 429. A parent 429 can delay children too. This does not coordinate separate sessions or change the parent's retry settings. Stop the child to cancel a wait. A resumed child has a new run ID; completion notices identify the previous run separately.
+
 A worker joins requested task continuations, background executions, and requested compaction before reporting its final result, within the role's turn and time limits. An unfinished task list alone does not keep a child running.
 
 The parent owns scheduling and additional agent launches. Child roles receive neither the scheduler extension nor the `subagent` launcher. Children should return scheduling and delegation requests to the parent, including when the request would otherwise use a shell command.

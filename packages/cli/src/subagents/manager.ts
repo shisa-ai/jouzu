@@ -12,6 +12,7 @@ import {
 	realpathSync,
 } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { SettingsManager } from "@earendil-works/pi-coding-agent";
 import { CatalogMessageId, catalogText, defaultCatalog } from "../cli-messages.js";
 import type { CatalogBundle } from "../locale-catalog.js";
 import type { NotificationRecord } from "../notifications/inbox.js";
@@ -66,6 +67,7 @@ export interface AgentRun {
 	cancelledSchedules?: number;
 	parentContextFile?: string;
 	currentTool?: string;
+	limits?: { contextWindow: number; maxTokens: number; compactAboveTokens?: number };
 	result?: string;
 	usage: RunUsage;
 }
@@ -251,6 +253,19 @@ export class SubagentManager {
 	private readonly runs = new Map<string, AgentRun>();
 	private readonly pending = new Map<string, WorkerLaunch>();
 	private readonly workers = new Map<string, WorkerHandle>();
+	private readonly cooldowns = new Map<string, number>();
+	deferProvider(provider: string, until: number): void {
+		if (until <= (this.cooldowns.get(provider) ?? 0)) return;
+		this.cooldowns.set(provider, until);
+		for (const [id, worker] of this.workers) {
+			if (this.runs.get(id)?.model.provider !== provider) continue;
+			try {
+				worker.send({ type: "cooldown", until: until + Math.floor(Math.random() * 500) });
+			} catch {
+				/* Already exiting. */
+			}
+		}
+	}
 	private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
 	private readonly results = new Map<string, WorkerEvent & { type: "result" }>();
 	private readonly listeners = new Set<() => void>();
@@ -445,6 +460,13 @@ export class SubagentManager {
 			roleRevision: digest(launch.role),
 			thinkingLevel: launch.thinkingLevel,
 			model: { provider: launch.model.provider, id: launch.model.id, name: launch.model.name },
+			limits: {
+				contextWindow: launch.model.contextWindow,
+				maxTokens: launch.model.maxTokens,
+				compactAboveTokens: launch.purpose
+					? undefined
+					: launch.model.contextWindow - SettingsManager.inMemory().getCompactionSettings(launch.model).reserveTokens,
+			},
 			cwd: realpathSync(launch.cwd),
 			task: launch.task,
 			status: "queued",
@@ -604,6 +626,7 @@ export class SubagentManager {
 						this.catalog,
 					);
 					this.workers.set(id, handle);
+
 					this.timers.set(
 						id,
 						setTimeout(() => {
@@ -631,9 +654,15 @@ export class SubagentManager {
 				run.status = "running";
 				run.sessionFile = event.sessionFile;
 				run.childSessionId = event.sessionId;
+				const until = this.cooldowns.get(run.model.provider);
+				if (until && until > Date.now()) this.workers.get(id)?.send({ type: "cooldown", until });
 			}
 			if (event.type === "schedule_warning") run.scheduleWarning = event.text;
 			if (event.type === "schedules_cancelled") run.cancelledSchedules = event.count;
+			if (event.type === "retry") {
+				run.currentTool = `${event.limited ? "429 · " : ""}retry ${event.attempt}/2`;
+				if (event.limited) this.deferProvider(run.model.provider, event.until);
+			}
 			if (event.type === "activity") run.currentTool = event.tool;
 			if (event.type === "usage") addWorkerUsage(run.usage, event);
 			if (event.type === "result") this.results.set(id, event);

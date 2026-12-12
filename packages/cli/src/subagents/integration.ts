@@ -29,6 +29,7 @@ import {
 	terminalReadObservation,
 } from "./completion.js";
 import { captureChildContext, type LaunchOptions } from "./context.js";
+import { retryHintMs } from "./cooldown.js";
 import { SubagentDashboard } from "./dashboard.js";
 import { roleLanguageContract } from "./language.js";
 import { type AgentRun, isActiveRun, SubagentManager, type WorkerFactory } from "./manager.js";
@@ -118,6 +119,8 @@ export function createWorkflowIntegration(
 		context: run.context,
 		review: run.review,
 		usage: run.usage,
+		limits: run.limits,
+		activity: run.currentTool,
 		previousRunId: run.previousRunId,
 		childSessionId: run.childSessionId,
 		sessionFile: run.sessionFile,
@@ -555,6 +558,10 @@ export function createWorkflowIntegration(
 					}
 					await open();
 				},
+			});
+			pi.on("after_provider_response", ({ status, headers }, active) => {
+				if (status === 429 && active.model)
+					manager?.deferProvider(active.model.provider, Date.now() + Math.min(60000, retryHintMs(headers) || 2000));
 			});
 			pi.on("session_start", async (_event, active) => {
 				const generation = ++sessionGeneration;

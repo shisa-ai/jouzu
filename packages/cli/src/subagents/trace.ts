@@ -22,6 +22,7 @@ export interface TraceRecord {
 	stopReason?: string;
 	summary?: string;
 	truncated?: boolean;
+	recovery?: string;
 	preview?: string;
 }
 export interface TracePage {
@@ -113,6 +114,7 @@ function bounded(record: TraceRecord): TraceRecord {
 		toolName: record.toolName?.slice(0, 256),
 		isError: record.isError,
 		truncated: true,
+		recovery: `Record exceeds ${TRACE_RECORD_BYTES} bytes. Inspect entryId in sessionFile from op=list. nextOffset skips this entry.`,
 		preview: bytes.subarray(0, end).toString("utf8"),
 	};
 	while (Buffer.byteLength(JSON.stringify(preview)) > TRACE_RECORD_BYTES) {

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { captureChildContext } from "../dist/subagents/context.js";
+import { ChildCooldown, retryHintMs } from "../dist/subagents/cooldown.js";
 import { SubagentManager, workerEnvironment } from "../dist/subagents/manager.js";
 import {
 	AgentRoleStore,
@@ -50,6 +51,32 @@ function fixture(maxConcurrent = 2) {
 		},
 	};
 }
+
+test("provider cooldowns respect server hints, isolate providers and allow cancellation", async () => {
+	assert.equal(retryHintMs({ "retry-after": "1.5" }), 1500);
+	assert.equal(retryHintMs({ "retry-after-ms": "26", "retry-after": "5" }), 26);
+	assert.equal(retryHintMs({ "retry-after": new Date(8000).toUTCString() }, 3000), 5000);
+	const gate = new ChildCooldown();
+	const controller = new AbortController();
+	const until = Date.now() + 60000;
+	gate.defer(until);
+	gate.defer(Date.now());
+	const waiting = gate.wait(controller.signal);
+	controller.abort();
+	await assert.rejects(waiting, { name: "AbortError" });
+	const f = fixture();
+	try {
+		f.launch(defaultAgentConfig().roles[2]);
+		f.launch(defaultAgentConfig().roles[2]);
+		f.manager.deferProvider("other", until);
+		assert.ok(f.children.every((child) => !child.commands.length));
+		f.children[0].emit({ type: "retry", attempt: 1, until, limited: true });
+		assert.equal(f.children[1].commands[0].type, "cooldown");
+		assert.ok(f.children[1].commands[0].until >= until);
+	} finally {
+		await f.manager.dispose();
+	}
+});
 
 test("usage keeps billed zero and known partial mixed totals across persistence", async () => {
 	const f = fixture();
@@ -393,7 +420,9 @@ test("failure and timeout never become empty successful results", async () => {
 test("a real child reports the provider error instead of an opaque failure", { timeout: 20000 }, async () => {
 	const { createServer } = await import("node:http");
 	const { once } = await import("node:events");
+	let requests = 0;
 	const server = createServer((_req, res) => {
+		requests++;
 		res.writeHead(503, { "Content-Type": "application/json" });
 		res.end(JSON.stringify({ detail: "Not Found" }));
 	});
@@ -429,6 +458,7 @@ test("a real child reports the provider error instead of an opaque failure", { t
 		assert.equal(result.status, "failed");
 		assert.match(result.result, /Provider error: /u);
 		assert.match(result.result, /503|Not Found/u);
+		assert.equal(requests, 3);
 		assert.equal(JSON.stringify(result).includes("fixture-key"), false);
 	} finally {
 		await manager.dispose();
@@ -497,16 +527,28 @@ test("a real child preserves a bounded structured allowance error", { timeout: 2
 	}
 });
 
-test("real child process completes through the pinned Pi SDK and persists a recoverable session", {
+test("real children retry transient limits, respect hints and resume once", {
 	timeout: 20000,
 }, async () => {
 	const { createServer } = await import("node:http");
 	const { once } = await import("node:events");
 	const requests = [];
+	const limited = new Map();
 	const server = createServer(async (req, res) => {
 		const chunks = [];
 		for await (const chunk of req) chunks.push(chunk);
-		requests.push(JSON.parse(Buffer.concat(chunks).toString()));
+		const body = JSON.parse(Buffer.concat(chunks).toString());
+		if (body.model !== "resumed-model") {
+			const times = limited.get(body.model) ?? [];
+			limited.set(body.model, times);
+			times.push(Date.now());
+			if (times.length === 1) {
+				res.writeHead(429, { "Content-Type": "application/json", "Retry-After": "3" });
+				res.end(JSON.stringify({ error: { message: "Rate limit exceeded", code: "rate_limit_exceeded" } }));
+				return;
+			}
+		}
+		requests.push(body);
 		res.writeHead(200, { "Content-Type": "text/event-stream" });
 		res.write(
 			`data: ${JSON.stringify({ id: "test", object: "chat.completion.chunk", choices: [{ index: 0, delta: { role: "assistant", content: "Verified fixture result." }, finish_reason: null }] })}\n\n`,
@@ -523,7 +565,10 @@ test("real child process completes through the pinned Pi SDK and persists a reco
 	const done = new Promise((resolve) => {
 		completed = resolve;
 	});
-	const manager = new SubagentManager(p, "real-parent", 2, undefined, (run) => completed(run));
+	const sibling = Promise.withResolvers();
+	const manager = new SubagentManager(p, "real-parent", 2, undefined, (run) =>
+		run.model.id === "sibling" ? sibling.resolve(run) : completed(run),
+	);
 	try {
 		const role = { ...defaultAgentConfig().roles[2], model: "same", thinking: "same" };
 		const selectedModel = {
@@ -546,12 +591,31 @@ test("real child process completes through the pinned Pi SDK and persists a reco
 			cwd: p.cwd,
 			task: "Report fixture result.",
 		});
+		manager.launch({
+			role,
+			model: { ...selectedModel, id: "sibling" },
+			thinkingLevel: "low",
+			auth: { apiKey: "fixture-key" },
+			cwd: p.cwd,
+			task: "Independent check.",
+		});
 		const result = await done;
+		const peer = await sibling.promise;
+		assert.equal(peer.status, "completed", peer.result);
+		assert.equal(limited.get("sibling").length, 2);
 		assert.equal(result.status, "completed", result.result);
+		assert.equal(result.limits.compactAboveTokens, 32000 - 16384);
 		assert.match(result.result, /Verified fixture/);
 		assert.ok(result.sessionFile);
 		assert.match(readFileSync(result.sessionFile, "utf8"), /Verified fixture/);
-		assert.equal(requests.length, 1);
+		const times = limited.get(selectedModel.id);
+		assert.equal(times.length, 2);
+		assert.ok(times[1] - times[0] >= 3000);
+		assert.equal(requests.length, 2);
+		requests.splice(
+			requests.findIndex((r) => r.model === "sibling"),
+			1,
+		);
 		assert.equal(requests[0].model, selectedModel.id);
 		assert.equal(requests[0].reasoning_effort, "low");
 		assert.ok(requests[0].tools.some((tool) => tool.function.name === "vcc_recall"));

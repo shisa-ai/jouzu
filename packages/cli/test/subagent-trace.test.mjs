@@ -133,6 +133,7 @@ test("trace bounds large outputs, reports partial lines, and rejects malformed c
 		const page = await readSessionTrace(path);
 		assert.ok(Buffer.byteLength(JSON.stringify(page)) < 50000);
 		assert.equal(page.records[0].truncated, true);
+		assert.match(page.records[0].recovery, /sessionFile.*nextOffset/);
 		assert.doesNotMatch(JSON.stringify(page), /\ufffd/);
 		const original = readFileSync(path, "utf8");
 		writeFileSync(path, `${original}{"type":`);
