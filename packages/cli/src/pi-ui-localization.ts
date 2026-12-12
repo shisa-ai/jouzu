@@ -1292,7 +1292,17 @@ export async function withPiUiLocalization<T>(
 	const restorePrototypes = installPrototypePatches(localizationRuntime, trustPrototype);
 	const prototype = (runtime.InteractiveMode ?? InteractiveMode).prototype as unknown as {
 		showError(this: ErrorHost, message: string): void;
+		showWarning(message: string): void;
 	};
+	// Unlike the exit hint, this command must be replaced before Pi wraps the warning.
+	const originalShowWarning = prototype.showWarning;
+	const restoreWarnings = patchMethod(prototype, "showWarning", function (this: ErrorHost, message: string): void {
+		const warning = message.replace(
+			/(Features that load code on demand can fail until restart\. Restart with `)pi (?:[^\r\n]* )?--session ([A-Za-z0-9._-]+)` to continue this session\.$/,
+			"$1jz --session $2` to continue this session.",
+		);
+		originalShowWarning.call(this, warning);
+	});
 	const originalShowError = prototype.showError;
 	const restoreErrors = patchMethod(prototype, "showError", function (this: ErrorHost, message: string): void {
 		if (message !== "Compaction failed: Nothing to compact (session too small)") {
@@ -1323,6 +1333,7 @@ export async function withPiUiLocalization<T>(
 		return await operation();
 	} finally {
 		restoreErrors();
+		restoreWarnings();
 		restorePrototypes();
 	}
 }

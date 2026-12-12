@@ -84,6 +84,45 @@ test("embedded Pi shutdown prints a copyable Jouzu resume command", (t) => {
 	assert.equal(result.stdout, `To resume this session:\njz --session ${sessionId}\n`);
 });
 
+test("the install-change warning renders the Jouzu command before terminal wrapping", (t) => {
+	const cwd = mkdtempSync(join(tmpdir(), "jouzu-update-"));
+	t.after(() => rmSync(cwd, { recursive: true, force: true }));
+	const script = `
+		import { writeFileSync } from 'node:fs';
+		import { join } from 'node:path';
+		import { stripVTControlCharacters } from 'node:util';
+		writeFileSync('package.json', JSON.stringify({version:'1.5.2',piConfig:{name:'pi'}}));
+		const { InteractiveMode, SessionManager, initTheme } = await import(${JSON.stringify(import.meta.resolve("@earendil-works/pi-coding-agent"))});
+		const { withPiUiLocalization } = await import(${JSON.stringify(new URL("../dist/pi-ui-localization.js", import.meta.url).href)});
+		const { loadCatalog } = await import(${JSON.stringify(new URL("../dist/locale-catalog.js", import.meta.url).href)});
+		initTheme('dark');
+		const sessionManager = SessionManager.create(process.cwd(), join(process.cwd(), 'saved sessions'), {id:'${sessionId}'});
+		sessionManager.appendMessage({role:'user', content:'saved turn', timestamp:Date.now()});
+		process.stdout.isTTY = true;
+		writeFileSync('package.json', JSON.stringify({version:'1.10.0'}));
+		const children = [];
+		const mode = {sessionManager, ui:{requestRender(){}}, chatContainer:{addChild(c){children.push(c)}},
+			showWarning(text){InteractiveMode.prototype.showWarning.call(this,text)}};
+		const original = InteractiveMode.prototype.showWarning;
+		await withPiUiLocalization(()=>loadCatalog('en'), async()=>{
+			InteractiveMode.prototype.maybeShowInstallChangeWarning.call(mode);
+			console.log(stripVTControlCharacters(children.at(-1).render(100).join(' ')));
+		});
+		if (InteractiveMode.prototype.showWarning !== original) throw new Error('warning handler not restored');
+	`;
+	const result = spawnSync(process.execPath, ["--input-type=module", "--eval", script], {
+		cwd,
+		encoding: "utf8",
+		timeout: 15000,
+		env: { ...process.env, PI_PACKAGE_DIR: cwd, PI_CODING_AGENT_DIR: join(cwd, "agent") },
+	});
+	assert.ifError(result.error);
+	assert.equal(result.status, 0, result.stderr);
+	assert.match(result.stdout, /updated to 1\.10\.0/);
+	assert.ok(result.stdout.replace(/\s+/g, " ").includes(`jz --session ${sessionId}`), result.stdout);
+	assert.doesNotMatch(result.stdout, /--session-dir|--agent-dir|pi --session/);
+});
+
 test("passes machine-readable stdout through byte-exact", async () => {
 	const processWrite = process.stdout.write;
 	let captured = "";
