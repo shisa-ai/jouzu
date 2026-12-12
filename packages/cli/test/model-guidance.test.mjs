@@ -8,7 +8,7 @@ import { buildModelGuidance } from "../dist/model-guidance.js";
 import { createJouzuPresentationExtension } from "../dist/presentation.js";
 import { childResourceLoader } from "../dist/subagents/worker.js";
 
-const gpt6Models = ["gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.2-astra"];
+const gpt6Models = ["gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"];
 const base =
 	"You are an expert coding assistant operating inside pi, a coding agent harness. You help users by reading files, executing commands, editing code, and writing new files.";
 function hook() {
@@ -32,6 +32,10 @@ function assertRecoveryGuidance(prompt) {
 		"compare the requested deliverables against verification evidence",
 		"A failed first attempt or a completed task list is not proof of completion",
 		"completion checklist",
+		"Reassess blockers when permissions or evidence change",
+		"try another permitted approach",
+		"without assuming a change request",
+		"self-contained final answer",
 	]) {
 		assert.ok(prompt.includes(clause), `Missing recovery instruction: ${clause}`);
 	}
@@ -46,7 +50,7 @@ test("GPT-6 guidance follows the selected model on every turn without accumulati
 	assert.match(first.systemPrompt, /do not substitute a plan, acknowledgement, or offer to continue/);
 	assert.match(first.systemPrompt, /Ask only when missing information affects correctness or authorization/);
 	assert.match(first.systemPrompt, /Respect diagnosis-only, review-only, pause, and cancellation requests/);
-	assert.match(first.systemPrompt, /Authorization persists across turns/);
+	assert.match(first.systemPrompt, /Authorization persists within its original scope unless revoked or superseded/);
 	assertRecoveryGuidance(first.systemPrompt);
 	assert.match(first.systemPrompt, /repeat passing checks only/);
 	assert.doesNotMatch(first.systemPrompt, /Use task tools|agent_wait|Use subagent/);
@@ -68,6 +72,9 @@ test("delegation guidance describes only the active Jouzu tool", () => {
 		"office-pool/gpt-6.1-terra",
 		"gpt-6.2",
 		"gpt-6.2-astra-preview",
+		"gpt-6.2-sol-healthcare",
+		"gpt-6.3-astra-preview",
+		"office-pool/gpt-6.3-astra",
 		"gpt-5.6-sol",
 	])
 		assert.equal(buildModelGuidance(id, ["subagent"]), "");

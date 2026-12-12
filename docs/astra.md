@@ -1,10 +1,11 @@
 # GPT-6 Astra
 
 Jouzu adds the same working guidance for `gpt-6-astra`, `gpt-6.1-sol`,
-`gpt-6.1-terra`, and `gpt-6.2-astra` when the session uses the default system
-prompt. It asks the model to finish authorized work, carry steering across turns,
-keep responses concise, and stop expanding verification after required checks
-pass. Delegation instructions appear when the session exposes the `subagent`
+`gpt-6.1-terra`, `gpt-6.2-astra`, `gpt-6.2-sol`, and `gpt-6.3-astra` when the
+session uses the default system prompt. Model IDs must match exactly.
+The guidance asks the model to finish authorized work, carry steering across
+turns, keep responses concise, and stop expanding verification after required
+checks pass. Delegation instructions appear when the session exposes the `subagent`
 tool. Custom system prompts remain user-owned.
 
 For configured `openai/gpt-6-astra` entries using `openai-responses` at
@@ -31,8 +32,14 @@ and continue toward every requested deliverable. Review-only and diagnosis-only
 requests keep their stated boundaries. The instructions prohibit weakening checks
 or silently reducing scope to obtain a passing result.
 
+The agent should try another permitted approach when progress stalls and
+reassess blockers when permissions or evidence change. Prior authorization
+applies only within its original scope. A question about a decision calls for
+an explanation, without assuming the user wants a change. The final answer
+should include relevant assumptions and limitations.
+
 For assignments with three or more independently verifiable deliverables, the
-the guidance asks the agent to create an overall completion checklist covering each
+guidance asks the agent to create an overall completion checklist covering each
 requested deliverable and verification row before implementation. In Jouzu
 sessions with task tools, the agent uses those tools selectively for bounded,
 coherent work packages. Cascade task progress is an execution queue: an
