@@ -81,6 +81,15 @@ assert.equal(jouzuBindings.matches("\u001b[27;5;13~", "app.message.followUp"), t
 assert.equal(jouzuBindings.matches("\t", "app.message.followUp"), false);
 assert.equal(jouzuBindings.matches("\t", "tui.input.tab"), true);
 const interactiveText = readFileSync(interactiveModeSource, "utf8");
+// Some Pi builds ship a one-time Radius animation. Never rely on a returning user's settings to suppress it.
+if (interactiveText.includes("this.playRadius()")) {
+	assert.match(interactiveText, /const RADIUS_INTRO_ENABLED = false;/);
+	assert.match(
+		interactiveText,
+		/if \(RADIUS_INTRO_ENABLED && !this\.settingsManager\.getRadiusIntroShown\(\) && this\.playRadius\(\)\)/,
+		"Review Pi's first-launch Radius intro before updating",
+	);
+}
 assert.ok(interactiveText.includes('onAction("app.message.followUp"'), "Pi editor lost the follow-up semantic action");
 assert.ok(interactiveText.includes('onAction("app.message.dequeue"'), "Pi editor lost the dequeue semantic action");
 assert.ok(interactiveText.includes('onAction("app.model.cycleForward"'), "Pi editor lost forward model cycling");

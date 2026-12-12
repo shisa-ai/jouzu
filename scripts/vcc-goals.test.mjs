@@ -602,6 +602,26 @@ test("an ignored recall parameter names the call that would use it", async (t) =
 		assert.doesNotMatch(recall(args), /separate call/);
 });
 
+test("extension results remain searchable without becoming user requests or shifting indices", async (t) => {
+	const { parseToolRequest, openRecallView, runRecall } = await load(t);
+	const temp = await mkdtemp(join(tmpdir(), "jouzu-vcc-extension-"));
+	t.after(() => rm(temp, { recursive: true, force: true }));
+	const history = join(temp, "session.jsonl");
+	const entries = [
+		{ type: "message", id: "a", message: { role: "user", content: "Start build" } },
+		{ type: "custom_message", id: "b", parentId: "a", customType: "job", content: "Build finished" },
+		{ type: "message", id: "c", parentId: "b", message: { role: "user", content: "Review build" } },
+	];
+	await writeFile(history, `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`);
+	const hints = { outOfRange: () => "", nextPage: () => "" };
+	const recall = (query, skip = []) =>
+		runRecall(parseToolRequest({ query }), openRecallView(history, "all", { getBranch: () => entries }, skip), hints);
+	assert.match(recall("finished"), /#0 \[ext:job\] Build finished/);
+	assert.doesNotMatch(recall("finished", ["job"]), /Build finished/);
+	assert.match(recall("[user]"), /#1 \[user\] Review build/);
+	assert.doesNotMatch(recall("[user]"), /Build finished/);
+});
+
 test("a search for the user label lists the user's requests", async (t) => {
 	const { parseToolRequest, openRecallView, runRecall } = await load(t);
 	const temp = await mkdtemp(join(tmpdir(), "jouzu-vcc-recall-"));

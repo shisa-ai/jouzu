@@ -87,12 +87,12 @@
 		},
 		{
 			"name": "@sting8k/pi-vcc",
-			"version": "0.12.1",
-			"source": "https://registry.npmjs.org/@sting8k/pi-vcc/-/pi-vcc-0.12.1.tgz",
-			"integrity": "sha512-h4E6H9YZfb3nTR+Ss7H7bwMYhaGgfZna+9wg5FEBHjnqzv8qtzSJup2J7FznCDjYsNkd1M5qyj4CkHjImiBxDg==",
+			"version": "0.13.1",
+			"source": "https://registry.npmjs.org/@sting8k/pi-vcc/-/pi-vcc-0.13.1.tgz",
+			"integrity": "sha512-Uqn3wKZchhXTjKfObex2k9et2PL1DT7GYdDBHtrO8LqWOXd7pZoHxNmsalYUFxKLDCX/hwDzEC4Ja0Zs5wjC/A==",
 			"repository": "https://github.com/sting8k/pi-vcc",
 			"license": "MIT",
-			"licenseEvidence": "README.md#license",
+			"licenseEvidence": "LICENSE",
 			"extensions": ["index.ts"],
 			"skills": []
 		},

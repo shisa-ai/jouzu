@@ -1,23 +1,23 @@
 {
 	"schemaVersion": 1,
 	"package": "@sting8k/pi-vcc",
-	"version": "0.12.1",
+	"version": "0.13.1",
 	"files": {
 		"src/hooks/before-compact.ts": {
-			"before": "e9f30b8904ae53c829b40c1b73bc626bfcde020b6f13ad7bb46e95ca36e03fc2",
-			"after": "22771dab8c6763626054fde122ead12ce086e231ee35284b99100371d6bc2c0e"
+			"before": "d2cf2738d23c0601d53388b7c01fffe5ed02a79efe1229f8d9c736be1ca6b594",
+			"after": "7e35a582f0bdaaa04566957aab116531c616e77ac70796ab66b5a733b3ace7f7"
 		},
 		"src/core/summary-messages.ts": {
 			"before": "739ff68af7324e2f55f19b95b097c5b2c87a5225adbec35b1e825dc17dddfde0",
 			"after": "1cc4fe26b91a5fddf969025c75b30f48c8d750dd4f8afdc60db01a0104af16ff"
 		},
 		"src/types.ts": {
-			"before": "5a3dc499a6414dfebb06aacfd41867476f9df50ad1b0204023ae61fcb7313d91",
-			"after": "d53ed457b86ef4489d8a9ee42ecefc74fdaeca055be27ce0b5689c807422378d"
+			"before": "610774e45785b1a3d40784a6c12a4268435b1ca616dca9f2b85c23d336079a8a",
+			"after": "f211dd80424fecb169954d50e507a66fea53a861d1e51f5d483ed1ccedda449c"
 		},
 		"src/core/normalize.ts": {
-			"before": "28afa8485ec7015ff6fe74d5f00ebef6822184cc01c6c349b9f22f97b2212c13",
-			"after": "738a45ebbd31eeca5cc691e754dd07e7019db2c716029b1183b5e93f034760c4"
+			"before": "ae835c2eed0c6714ff9e569d09563c33cf76ebb4af0ce8caf114f39c09060fed",
+			"after": "848f32307d61fbc14382317b88dd03cad4e4f8f20d9dfa3d6873b18695a29517"
 		},
 		"src/extract/user-messages.ts": {
 			"before": "38e6b3cd2894bf4dcfffbe2bbdd4cd1d28564dc112db9b520842900a3106e4ad",
@@ -40,12 +40,12 @@
 			"after": "b46028640d7a3c2ee695844f583f479e640361b1674330cb1c5d5b2da980cb04"
 		},
 		"src/core/recall-run.ts": {
-			"before": "7a5b79e191555f789f23cb3c63b6a034dc8524eab20189619bea3b9dc11c80c5",
-			"after": "929813c04373df40003daa18f80089922b9305b5d766ac99acd4d067daf85381"
+			"before": "0ab97c07b52e8d00266c3cc39b4aa6ed69d54d00953ed2d33adfd38d202acbf0",
+			"after": "3b46348d171e3ede62fbe37d27a0e6e09f227b7c83527b940b3e50631687712a"
 		},
 		"src/tools/recall.ts": {
-			"before": "336f176ec87bd0f3647bbbbfebd22427415e261b1d6f8e516a5e749849578e9f",
-			"after": "23ab76e3d07ba397a0e2fce84646c17a527d4ebdf497caaea3ae0a7bbd722443"
+			"before": "a062327d186591fef316aab39f4138614b56d27022ee117a7a8873eddf08d337",
+			"after": "6a858802f5e3432df404f6717e2f8b8fb902882edb23d860ee95bd401dbeb1f4"
 		}
 	},
 	"runtime": "326f6510d105e006a29ea301ba8fa27e9b88929349a86f29731534d7ca67d6d7"
