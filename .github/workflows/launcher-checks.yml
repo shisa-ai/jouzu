@@ -8,6 +8,7 @@ on:
       - 'apps/launcher/**'
       - 'packaging/launcher/**'
       - '.github/workflows/launcher-checks.yml'
+      - '.github/scripts/check-nsis-signing.mjs'
 permissions:
   contents: read
 concurrency:
@@ -46,6 +47,8 @@ jobs:
       - name: Build unsigned application binaries
         working-directory: apps/launcher/src-tauri
         run: cargo build --locked --release --bins
+      - name: Compile NSIS with a recording sign command (no credentials)
+        run: node .github/scripts/check-nsis-signing.mjs
       - name: Install browser test runner
         working-directory: apps/launcher
         run: npx playwright install chromium
