@@ -9,11 +9,24 @@ import { assertInstalledTarget } from './installed-target.mjs';
 import { checkStagedHealth } from './check-update-health.mjs';
 import { fetchReleaseNotes } from './jouzu-notes.mjs';
 
-async function download(url, limit) {
- const response = await fetch(url, {redirect:'error',signal:AbortSignal.timeout(120000)});
- if (!response.ok || !response.body) throw new Error('Published input download failed');
+const delays = [5000, 10000, 20000];
+async function download(url, limit, request, sleep) {
+ // The registry can expose a version before all edges have its tarball.
+ // Only retry explicit transient statuses, never redirects or content failures.
+ for (let attempt = 0; ; attempt++) {
+  const response = await request(url, {redirect:'error',signal:AbortSignal.timeout(120000)});
+  if (response.ok && response.body) return readBytes(response.body, limit);
+  await response.body?.cancel();
+  if (attempt >= delays.length || ![404,408,429,500,502,503,504].includes(response.status)) {
+   throw new Error(`Published input download failed: HTTP ${response.status} for ${url}`);
+  }
+  console.warn(`HTTP ${response.status} for ${url}; retrying in ${delays[attempt]} ms`);
+  await sleep(delays[attempt]);
+ }
+}
+async function readBytes(body, limit) {
  const chunks=[]; let size=0;
- for await (const chunk of response.body) {
+ for await (const chunk of body) {
   size+=chunk.length;
   if(size>limit) throw new Error('Published input exceeds size limit');
   chunks.push(chunk);
@@ -26,16 +39,21 @@ function run(executable,args,cwd) {
  if(result.status!==0) throw new Error('Windows runtime preparation failed');
 }
 
+export async function downloadPublishedInput(version, request=fetch, sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))) {
+ if(!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Expected an exact release version');
+ const registry='https://registry.npmjs.org/jouzu';
+ const metadata=JSON.parse((await download(`${registry}/${version}`,1024*1024,request,sleep)).toString('utf8'));
+ // Construct the URL rather than fetching an unvalidated metadata-controlled host.
+ const bytes=await download(`${registry}/-/jouzu-${version}.tgz`,512*1024*1024,request,sleep);
+ return {bytes,metadata,receipt:verifyPublishedTarball(bytes,metadata,version)};
+}
+
 /** Build a Windows update recipe from the same published package npm users install. */
 export async function preparePublishedRuntime({version,output,pnpm}) {
  if(process.platform!=='win32' || process.arch!=='x64') throw new Error('Windows x64 builder required');
- if(!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Expected an exact release version');
  const root=resolve(output);
  if(existsSync(root)) throw new Error('Output must not exist');
- const metadata=JSON.parse((await download(`https://registry.npmjs.org/jouzu/${version}`,1024*1024)).toString('utf8'));
- // Construct the URL rather than fetching an unvalidated metadata-controlled host.
- const bytes=await download(`https://registry.npmjs.org/jouzu/-/jouzu-${version}.tgz`,512*1024*1024);
- const receipt=verifyPublishedTarball(bytes,metadata,version);
+ const {bytes,metadata,receipt}=await downloadPublishedInput(version);
  mkdirSync(root,{recursive:true});
  writeFileSync(join(root,'source.tgz'),bytes);
  writeFileSync(join(root,'source.json'),JSON.stringify(receipt,null,2)+'\n');
