@@ -2,7 +2,8 @@
 
 Jouzu adds the same working guidance for `gpt-6-astra`, `gpt-6.1-sol`,
 `gpt-6.1-terra`, `gpt-6.2-astra`, `gpt-6.2-sol`, and `gpt-6.3-astra` when the
-session uses the default system prompt. Model IDs must match exactly.
+session uses the default system prompt. Jouzu matches these names anywhere
+in the model ID, ignoring case, so prefixes and suffixes are allowed.
 The guidance asks the model to finish authorized work, carry steering across
 turns, keep responses concise, and stop expanding verification after required
 checks pass. Delegation instructions appear when the session exposes the `subagent`

@@ -65,18 +65,18 @@ test("delegation guidance describes only the active Jouzu tool", () => {
 	assert.match(buildModelGuidance("gpt-6-astra", ["subagent"]), /Follow its role-discovery and assignment contract/);
 	assert.doesNotMatch(buildModelGuidance("gpt-6-astra", ["read"]), /subagent|configured roles/);
 	for (const id of [
-		undefined,
 		"gpt-6-astra-preview",
 		"custom-gpt-6-astra",
 		"gpt-6.1-sol-preview",
 		"office-pool/gpt-6.1-terra",
-		"gpt-6.2",
 		"gpt-6.2-astra-preview",
 		"gpt-6.2-sol-healthcare",
 		"gpt-6.3-astra-preview",
 		"office-pool/gpt-6.3-astra",
-		"gpt-5.6-sol",
+		"office-pool/GPT-6.3-ASTRA-fast",
 	])
+		assert.equal(buildModelGuidance(id), buildModelGuidance("gpt-6-astra"));
+	for (const id of [undefined, "gpt-6.2", "gpt-5.6-sol", "office-pool/gpt-6.3", "local/other"])
 		assert.equal(buildModelGuidance(id, ["subagent"]), "");
 });
 
