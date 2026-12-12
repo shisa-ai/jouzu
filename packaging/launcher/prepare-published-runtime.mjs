@@ -10,18 +10,22 @@ import { checkStagedHealth } from './check-update-health.mjs';
 import { fetchReleaseNotes } from './jouzu-notes.mjs';
 
 const delays = [5000, 10000, 20000];
-async function download(url, limit, request, sleep) {
+async function download(url, limit, request, sleep, visibility) {
  // The registry can expose a version before all edges have its tarball.
  // Only retry explicit transient statuses, never redirects or content failures.
  for (let attempt = 0; ; attempt++) {
   const response = await request(url, {redirect:'error',signal:AbortSignal.timeout(120000)});
   if (response.ok && response.body) return readBytes(response.body, limit);
   await response.body?.cancel();
-  if (attempt >= delays.length || ![404,408,429,500,502,503,504].includes(response.status)) {
+  // Share the propagation window across metadata and tarball. Other failures keep the short retry schedule.
+  const missing = response.status === 404;
+  const delay = missing ? Math.min(delays[attempt] ?? 30000, visibility.remaining) : delays[attempt];
+  if (!delay || ![404,408,429,500,502,503,504].includes(response.status)) {
    throw new Error(`Published input download failed: HTTP ${response.status} for ${url}`);
   }
-  console.warn(`HTTP ${response.status} for ${url}; retrying in ${delays[attempt]} ms`);
-  await sleep(delays[attempt]);
+  if (missing) visibility.remaining -= delay;
+  console.warn(`HTTP ${response.status} for ${url}; retrying in ${delay} ms`);
+  await sleep(delay);
  }
 }
 async function readBytes(body, limit) {
@@ -42,9 +46,10 @@ function run(executable,args,cwd) {
 export async function downloadPublishedInput(version, request=fetch, sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))) {
  if(!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Expected an exact release version');
  const registry='https://registry.npmjs.org/jouzu';
- const metadata=JSON.parse((await download(`${registry}/${version}`,1024*1024,request,sleep)).toString('utf8'));
+ const visibility={remaining:12*60*1000};
+ const metadata=JSON.parse((await download(`${registry}/${version}`,1024*1024,request,sleep,visibility)).toString('utf8'));
  // Construct the URL rather than fetching an unvalidated metadata-controlled host.
- const bytes=await download(`${registry}/-/jouzu-${version}.tgz`,512*1024*1024,request,sleep);
+ const bytes=await download(`${registry}/-/jouzu-${version}.tgz`,512*1024*1024,request,sleep,visibility);
  return {bytes,metadata,receipt:verifyPublishedTarball(bytes,metadata,version)};
 }
 
@@ -76,6 +81,6 @@ export async function preparePublishedRuntime({version,output,pnpm}) {
 }
 if(process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
  const [version,output,pnpm]=process.argv.slice(2);
- if(!pnpm) throw new Error('Usage: npm exec -- node packaging/launcher/prepare-published-runtime.mjs <version> <new-output> <pnpm.cjs>');
+ if(!pnpm) throw new Error('Usage: node packaging/launcher/prepare-published-runtime.mjs <version> <new-output> <pnpm.cjs>');
  await preparePublishedRuntime({version,output,pnpm});
 }

@@ -67,7 +67,7 @@ jobs:
         run: |
           npm install --prefix "$env:RUNNER_TEMP/build-tools" pnpm@10.34.7 --ignore-scripts --no-audit --no-fund
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          npm exec -- node packaging/launcher/prepare-published-runtime.mjs "$env:JOUZU_VERSION" "$env:RUNNER_TEMP/jouzu-runtime" "$env:RUNNER_TEMP/build-tools/node_modules/pnpm/bin/pnpm.cjs"
+          node packaging/launcher/prepare-published-runtime.mjs "$env:JOUZU_VERSION" "$env:RUNNER_TEMP/jouzu-runtime" "$env:RUNNER_TEMP/build-tools/node_modules/pnpm/bin/pnpm.cjs"
       - name: Sign and verify recipe
         env:
           RECIPE_KEY: ${{ secrets.JOUZU_RECIPE_PRIVATE_KEY }}
