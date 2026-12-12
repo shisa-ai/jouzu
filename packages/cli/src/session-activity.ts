@@ -3,6 +3,7 @@ import type { SessionUiActivity } from "./session-ui/index.js";
 export interface SessionActivityInput {
 	/** Status text the multiloop extension publishes for this session, for example "multiloop: 1 running". */
 	loopStatus?: string;
+	persistent?: boolean;
 	/** Child runs that are queued, starting, or running in this session. */
 	activeAgents: number;
 	/** Running background jobs the dashboard shows in place of the producer's widget. */
@@ -23,6 +24,7 @@ const LOOP_RUNNING = /\b\d+ running\b/;
  */
 export function sessionActivity(input: SessionActivityInput): SessionUiActivity | undefined {
 	const parts: string[] = [];
+	if (input.persistent) parts.push("/persistent");
 	const loop = input.loopStatus?.trim();
 	if (loop) parts.push(loop);
 	if (input.activeAgents > 0) parts.push(`${input.activeAgents} subagent${input.activeAgents === 1 ? "" : "s"}`);

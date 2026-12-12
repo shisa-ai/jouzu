@@ -1,5 +1,9 @@
 # Models and catalogs
 
+## Persistence
+
+`/persistent on --time 2h --tokens 500k` asks the model to check for worthwhile improvements before finishing. Both limits are optional. Use `/persistent status` to check the session budget and `/persistent off` to turn it off. `/goal --persistent --time 2h --tokens 500k <objective>` continues across replies with its own limits. Persistence does not change the model, thinking level, or permissions.
+
 ## Model selection
 
 User `/model` or `Ctrl+L` opens Models. Type to search; Enter selects and saves the **project default**. `Ctrl+F` toggles favorite, `Ctrl+Shift+R` refreshes catalogs/providers. Outside the Palette, `Ctrl+P` cycles scoped favorites. `/status` shows the active model; a settings file alone does not.

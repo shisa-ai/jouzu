@@ -1216,7 +1216,13 @@ export interface MainOptions {
 		);
 		change(
 			"            await this.agent.prompt(messages);",
-			'            if (trigger.messageType === "queued") {\n                if (!(await this.agent.continueQueued())) return;\n            } else await this.agent.prompt(messages);',
+			`            if (trigger.messageType === "queued") {
+                // Preserve queued source positions unless persistence needs a prompt update or removal.
+                const update = messages.find((message) => message.role === "system");
+                const previous = update && getCurrentSystemMessage(this.agent.state.messages);
+                const persistent = update?.sections?.addendum?.includes("<persistent_mode>") || previous?.sections?.addendum?.includes("<persistent_mode>");
+                if (!(await this.agent.continueQueued(persistent ? [update] : []))) return;
+            } else await this.agent.prompt(messages);`,
 		);
 		change(
 			`            while (!this._agentRunAbortRequested) {

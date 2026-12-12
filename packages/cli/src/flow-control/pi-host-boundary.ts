@@ -62,7 +62,7 @@ export class PiHostBoundary {
 		const resume = agent.continue.bind(agent),
 			resumeQueued = agent.continueQueued.bind(agent);
 		this.hooks.set(agent, "continue", () => this.execution(resume));
-		this.hooks.set(agent, "continueQueued", () => this.execution(resumeQueued));
+		this.hooks.set(agent, "continueQueued", (...args) => this.execution(() => resumeQueued(...args)));
 		const sessionPrompt = session.prompt.bind(session);
 		this.hooks.set(session, "prompt", (text, options) => {
 			// Match Pi's extension-command dispatch; literal slash text and unknown commands

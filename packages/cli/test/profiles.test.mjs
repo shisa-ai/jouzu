@@ -78,8 +78,8 @@ test("bundled Core and JA profiles resolve exact ordered assets", () => {
 			"skills/jouzu-source-check/SKILL.md",
 		],
 	);
-	assert.equal(core.manifestSha256, "be4d895b668368045194e2e045233ccc1ef1272e2b57c54f98475555cf44a727");
-	assert.equal(ja.manifestSha256, "5845dc1d0619875e8c87d39fe3e31466eac6155768e8fee8bdb94f35c0c8c8ff");
+	assert.equal(core.manifestSha256, "7e90c050993ab656f462164d11a5589839436c66bbc8be34456198a745db55b7");
+	assert.equal(ja.manifestSha256, "8f64f96e382784398c7582dc751dd5f7a0849596c3b6c316b01f2ece123eae2b");
 });
 
 test("reference skill has compact entry and offline links in both profiles", () => {

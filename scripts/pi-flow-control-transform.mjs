@@ -142,7 +142,7 @@ export function transform(path, source) {
 		);
 		change(
 			"    normalizePromptInput(input, images) {",
-			`    async continueQueued() {
+			`    async continueQueued(loadout = []) {
         // Own the run before awaiting queue admission, including an empty transcript.
         let consumed = false;
         await this.runWithLifecycle(async (signal) => {
@@ -150,7 +150,7 @@ export function transform(path, source) {
             const prompts = steering.length > 0 ? steering : await this.followUpQueue.drain(signal);
             if (prompts.length === 0) return;
             consumed = true;
-            await runAgentLoop(prompts, this.createContextSnapshot(),
+            await runAgentLoop([...loadout, ...prompts], this.createContextSnapshot(),
                 this.createLoopConfig({ skipInitialSteeringPoll: steering.length > 0 }),
                 (event) => this.processEvents(event), signal, this.streamFunction);
         });
@@ -188,7 +188,10 @@ export function transform(path, source) {
     const response = await streamFunction(config.model, llmContext, {`,
 		);
 	} else if (path === "dist/agent.d.ts") {
-		change("    continue(): Promise<void>;", "    continue(): Promise<void>;\n    continueQueued(): Promise<boolean>;");
+		change(
+			"    continue(): Promise<void>;",
+			"    continue(): Promise<void>;\n    continueQueued(loadout?: AgentMessage[]): Promise<boolean>;",
+		);
 		text = `import type { FlowCheckpoints, FlowQueuedMessage, FlowQueueChange } from "./jouzu-flow.js";\nexport type { FlowCheckpoints, FlowQueuedMessage, FlowQueueChange, FlowRequestInput, FlowQueueClaim } from "./jouzu-flow.js";\n${text}`;
 		change(
 			"export interface AgentOptions {",

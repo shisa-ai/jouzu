@@ -55,6 +55,7 @@ import {
 import { projectDefaultAppliesAtStartup } from "./model-picker-state.js";
 import { createModelsStoreExitExtension } from "./models-store-exit.js";
 import { resolveJouzuPaths } from "./paths.js";
+import { createPersistentExtension } from "./persistent.js";
 import { offerPiConfigurationImport, PiImportError } from "./pi-import.js";
 import { buildPreRuntimeContext } from "./pre-runtime.js";
 import { writeProfileChoice } from "./profile-choice.js";
@@ -732,6 +733,7 @@ export async function runMainCli(args: string[]): Promise<void> {
 			const snapshot = dashboardController.getSnapshot();
 			const selection = snapshot ? selectWork(snapshot, Date.now(), 0) : undefined;
 			const activity = sessionActivity({
+				persistent: extensionStatuses.has("jouzu-persistent"),
 				...(loopStatus ? { loopStatus } : {}),
 				activeAgents: (snapshot && activeChildCount(snapshot)) ?? modelPicker.activeAgentCount(),
 				activeJobs: snapshot?.sources.jobs?.units.filter((unit) => unit.state === "running").length ?? 0,
@@ -877,6 +879,7 @@ export async function runMainCli(args: string[]): Promise<void> {
 				createSideConversationExtension(modelPicker.workflowService, preRuntime.catalog.bundle),
 				createAstraCompatibilityExtension(),
 				createFastModeExtension(preRuntime.catalog.bundle),
+				createPersistentExtension(preRuntime.catalog.bundle),
 				createPluginsExtension(preRuntime.catalog.bundle),
 				createResponsesToolSchemaExtension(),
 				voice,

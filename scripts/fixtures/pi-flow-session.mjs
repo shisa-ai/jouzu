@@ -175,6 +175,7 @@ function sseFor(reply) {
 			choices: [{ index: 0, delta: { content: reply?.text ?? "Done" }, finish_reason: reply?.finishReason ?? "stop" }],
 		});
 	}
+	if (reply?.usage) frames.push({ id: "fixture", choices: [], usage: reply.usage });
 	return `${frames.map((frame) => `data: ${JSON.stringify(frame)}`).join("\n\n")}\n\ndata: [DONE]\n\n`;
 }
 

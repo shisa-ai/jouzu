@@ -5,7 +5,7 @@
 	"files": {
 		"dist/agent.js": {
 			"before": "f45ae001e2b14fced8ae151f0a00303b5fbdb5fc4b25418d45de6a5546f48a8c",
-			"after": "ffb0ac1340aa4749b984640530e52edacd3e2f77db57972dbbbe22212f5984cf"
+			"after": "059ef682ad94117f1e998a2b190047ff47eb914b1415ce801fef796b6bd5dae5"
 		},
 		"dist/agent-loop.js": {
 			"before": "804c6b15e67f265cb1fe5f09b4e0c7a3fd502e3e5f086ae0378ca6864436b75e",
@@ -13,7 +13,7 @@
 		},
 		"dist/agent.d.ts": {
 			"before": "05968f90cf20eec86cfd352c6a87dff94f7e177d8579c3864697e8a7bb773ace",
-			"after": "6d161b7ab50936abed0fefa4f5cdfbde1d82401acb368a4d46b7844fa92ff97d"
+			"after": "919ab8d90548a4d145b444a8a485b3df6db71085a4959b4c166090619115599d"
 		},
 		"dist/types.d.ts": {
 			"before": "dbdda5a3f7d873b07c9aa0502ab165672d898c9114767a95c28e987daab0075d",

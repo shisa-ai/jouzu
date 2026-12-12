@@ -67,6 +67,34 @@ Set `exposure` to `direct` to declare a server's tools immediately, or `hidden` 
 - Resume prompts the agent immediately when idle, or queues the request while it works.
 - The Session Line shows running, paused, stopped, and completed counts for goals and loops in the session.
 
+## Persistent mode
+
+Use `/persistent on --time 2h --tokens 500k` to ask the agent to check for
+worthwhile improvements before finishing each assignment. Both limits are
+optional. `/persistent` or `/persistent status` shows the deadline and remaining
+tokens. `/persistent off` turns off the session setting. Running `on` again
+starts a fresh budget. The Session Line shows `/persistent` while the policy
+is active. The setting follows the session branch across restarts.
+It does not change the model, thinking level, or permissions.
+
+For an objective that should continue across replies, use a persistent goal:
+
+```text
+/goal --persistent --time 2h --tokens 500k Fix the import bug and verify the result
+```
+
+Put the optional limits before the objective. Use `s`, `m`, or `h` for time
+and `k` or `M` for thousands or millions of tokens. The maximum interval is
+2,147,483,647 milliseconds. Time includes waiting.
+The goal has its own budget and uses the goal completion check. Its time limit
+pauses the goal. `/goal resume` grants another interval. Use `/goal tokens`
+to inspect or adjust its token cap. `/persistent off` does not stop a goal.
+
+Token limits use reported input and output, excluding separate cache counts.
+They can overshoot during a request. Session limits end the session policy,
+not the session. Background jobs continue independently. Custom system prompts
+keep their own instructions.
+
 ## Compaction
 
 [pi-vcc](https://github.com/sting8k/pi-vcc), based on [VCC](https://github.com/lllyasviel/VCC), compacts the conversation without a model call when it nears or exceeds the context window.

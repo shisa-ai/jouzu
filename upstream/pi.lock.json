@@ -23,11 +23,11 @@
 		},
 		{
 			"path": "upstream/pi-content-policy/patch.lock.json",
-			"sha256": "b29089ff985110094bb442cedc2985d8997625ede182c2776fcedfd95826a52d"
+			"sha256": "3d8b0d2c3547dd7ff0a968e6cd447d2837aa779a3de4dcc99e7031094b8aca49"
 		},
 		{
 			"path": "upstream/pi-flow-control/patch.lock.json",
-			"sha256": "2696c6bebaf1bbf2b48731f2caca05522610bf2a827991b07a3ec836615de96b"
+			"sha256": "cd56d5ed85262ee88f650a4405bcd77934efa65c8c2c7269ce86a0cd584ac6d2"
 		},
 		{
 			"path": "upstream/pi-provider-receipts/patch.lock.json",
@@ -47,7 +47,7 @@
 		},
 		{
 			"path": "upstream/multiloop-wait-skill/patch.lock.json",
-			"sha256": "93c6496f99524a886e9d27d5a5fef1d5d1cd38e3a92df653f3cf128ec8c9cc0d"
+			"sha256": "ff5f3fe6134ad4f1d3f62e87272e50eb3cf46bba85c1b4b14010a50024d4c1d8"
 		},
 		{
 			"path": "upstream/task-flow/patch.lock.json",

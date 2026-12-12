@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { transformShellTransport } from "../background-flow-transform.mjs";
 import { transformBackgroundResources } from "../background-resource-transform.mjs";
+import { persistentGoals } from "../multiloop-flow-transform.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 export const sha256 = (text) => createHash("sha256").update(text).digest("hex");
@@ -81,6 +82,8 @@ export function backgroundStorePredecessor(source) {
 
 /** Reconstruct each supported partial patch, preserving all fork-owned source bytes. */
 export function multiloopPredecessors(source) {
+	source = persistentGoals(source, true);
+	const persistencePreviousAfter = source;
 	source = replace(source, "      if (flow.retained?.(lane)) continue;\n", "");
 	let previous = replace(
 		source,
@@ -118,6 +121,8 @@ export function multiloopPredecessors(source) {
 		'    pi.events.emit("jouzu:workflow-start", { session: ctx.sessionManager.getSessionId(), objective: state.goal, identity: stateKey(state) });\n';
 	if (continuation.split(label).length !== 3) throw new Error("Multiloop label upgrade fixture differs.");
 	return {
+		persistencePreviousAfter,
+		retainedPreviousAfter: source,
 		previousAfter: previous,
 		continuationPreviousAfter: continuation,
 		labelsPreviousAfter: continuation.replaceAll(label, ""),

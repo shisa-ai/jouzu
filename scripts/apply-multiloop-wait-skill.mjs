@@ -6,6 +6,7 @@ import {
 	driveMultiloopAfterOtherTurns,
 	extensionPath,
 	notifyMultiloopLabels,
+	persistentGoals,
 	preservePendingMultiloopContinuations,
 	transformMultiloopAutonomy,
 	transformMultiloopFlow,
@@ -57,6 +58,7 @@ export async function applyMultiloopWaitSkill(packageRoot, checkOnly = false) {
 			checkOnly ||
 			![
 				lock.extension.before,
+				lock.extension.persistencePreviousAfter,
 				lock.extension.retainedPreviousAfter,
 				lock.extension.previousAfter,
 				lock.extension.labelsPreviousAfter,
@@ -69,11 +71,12 @@ export async function applyMultiloopWaitSkill(packageRoot, checkOnly = false) {
 			changed = transformMultiloopFlow(extension);
 		} else if (extensionDigest === lock.extension.retainedPreviousAfter) {
 			changed = preservePendingMultiloopContinuations(extension);
-		} else {
+		} else if (extensionDigest !== lock.extension.persistencePreviousAfter) {
 			if (extensionDigest === lock.extension.labelsPreviousAfter) changed = notifyMultiloopLabels(changed);
 			if (extensionDigest !== lock.extension.previousAfter) changed = driveMultiloopAfterOtherTurns(changed);
 			changed = preservePendingMultiloopContinuations(transformMultiloopAutonomy(changed));
 		}
+		changed = persistentGoals(changed);
 		if (sha(changed) !== lock.extension.after) throw new Error("Multiloop flow transform differs.");
 		writes.push([join(packageRoot, extensionPath), changed]);
 	}

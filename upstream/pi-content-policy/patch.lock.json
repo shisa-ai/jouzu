@@ -81,7 +81,7 @@
 		},
 		"dist/core/agent-session.js": {
 			"before": "6ded6b225eaf0d9e4c33b8df2e7828f62cee45e13f6dee2ea370ef77fee64584",
-			"after": "925b4df258e98398f8c37088b6ccf4e2eb0efe8d467e3f69d3af996dadd08f0f"
+			"after": "cb7ba9e95c3b087449fc3c9ad5db4debb810606f486a70ac195132f7c2ec910c"
 		},
 		"dist/core/agent-session.d.ts": {
 			"before": "20a47452a4c8bc691d5ebf63ab882c7a48fb3551d2f0a1bcf89d1aa4ae71809e",

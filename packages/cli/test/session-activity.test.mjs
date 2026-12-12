@@ -8,6 +8,14 @@ test("reports nothing while the session works alone", () => {
 	assert.equal(sessionActivity({ loopStatus: "   ", activeAgents: 0 }), undefined);
 });
 
+test("the persistent indicator does not imply an active run", () => {
+	assert.deepEqual(sessionActivity({ persistent: true, activeAgents: 0 }), { text: "/persistent", active: false });
+	assert.deepEqual(sessionActivity({ persistent: true, activeAgents: 1 }), {
+		text: "/persistent · 1 subagent",
+		active: true,
+	});
+});
+
 test("reports loop counts with the marker state the loop reports", () => {
 	assert.deepEqual(sessionActivity({ loopStatus: "multiloop: 1 running", activeAgents: 0 }), {
 		text: "multiloop: 1 running",

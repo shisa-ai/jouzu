@@ -435,6 +435,18 @@
       "detail_surfaces": "not-exercised"
     },
     {
+      "command": "persistent",
+      "registered_extension": true,
+      "english": "Check for useful improvements before finishing work",
+      "japanese": "作業を終える前に有用な改善点を確認",
+      "catalog": "translation-exists",
+      "message_ids": [
+        "jouzu.cli.session.slash.persistent"
+      ],
+      "startup_description": "catalog-japanese-observed",
+      "detail_surfaces": "not-exercised"
+    },
+    {
       "command": "pi-vcc",
       "registered_extension": true,
       "english": "Compact conversation with pi-vcc structured summary",

@@ -346,6 +346,8 @@ test("installed commands await campaign transitions and route explicit resumes t
 	);
 	await f.command("goal", "Test campaign commands");
 	assert.equal(intents.at(-1).reason, "goal-start");
+	assert.doesNotMatch(intents.at(-1).build(), /multiloop_log/);
+	assert.match(intents.at(-1).build(), /Report progress in your replies/);
 	await f.command("goal", "pause");
 	await f.command("goal", "resume");
 	assert.equal(intents.at(-1).reason, "goal-resume");
@@ -505,7 +507,7 @@ test("installed multiloop gate-change upgrade replaces only the pinned preceding
 	await applyMultiloopWaitSkill(target);
 	assert.equal(await readFile(join(target, "extensions/pi-multiloop/index.ts"), "utf8"), source);
 	assert.equal(await applyMultiloopWaitSkill(target, true), 0);
-	const preceding = source.replace("      if (flow.retained?.(lane)) continue;\n", "");
+	const preceding = multiloopPredecessors(source).retainedPreviousAfter;
 	assert.equal(sha256(preceding), lock.extension.retainedPreviousAfter);
 	await writeFile(join(target, "extensions/pi-multiloop/index.ts"), preceding);
 	await assert.rejects(applyMultiloopWaitSkill(target, true), /hash differs/);

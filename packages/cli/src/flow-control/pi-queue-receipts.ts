@@ -55,9 +55,9 @@ export class PiQueueReceipts {
 			return continueRun(...args);
 		});
 		const continueQueued = agent.continueQueued.bind(agent);
-		this.hooks.set(agent, "continueQueued", () => {
+		this.hooks.set(agent, "continueQueued", (...args) => {
 			this.assertNoDispatchPermit();
-			return continueQueued();
+			return continueQueued(...args);
 		});
 		const previous = agent.flowCheckpoints;
 		this.hooks.set(agent, "flowCheckpoints", {

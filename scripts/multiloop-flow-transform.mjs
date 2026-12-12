@@ -1,4 +1,81 @@
 export const extensionPath = "extensions/pi-multiloop/index.ts";
+
+// Keep goal ownership, budget pauses and continuation scheduling inside multiloop.
+export function persistentGoals(source, reverse = false) {
+	const changes = [
+		['  pi.on("agent_start", async () => {\n    agentRunning = true;', `  // An aborted agent_end may contain only the synthetic failure message.
+  // Retain observed usage so a budget stop still charges the completed requests.
+  let observed = { input: 0, output: 0 };
+  pi.on("turn_end", (event) => {
+    const usage = collectAssistantUsage([event.message]);
+    observed.input += usage.input;
+    observed.output += usage.output;
+  });
+  pi.on("agent_start", async () => {
+    observed = { input: 0, output: 0 };
+    agentRunning = true;`],
+		['    accountTurn(ctx, collectAssistantUsage(event.messages ?? []), elapsedSeconds, turnToolCalls);', `    const usage = collectAssistantUsage(event.messages ?? []);
+    accountTurn(ctx, {
+      input: Math.max(usage.input, observed.input),
+      output: Math.max(usage.output, observed.output),
+    }, elapsedSeconds, turnToolCalls);
+    observed = { input: 0, output: 0 };`],
+		['    queueExplicitFlow(pi, ctx, state, "goal-start", () => buildQuickGoalStartPrompt({ lane: state.lane, runTag: state.runTag, objective }));', `    queueExplicitFlow(pi, ctx, state, "goal-start", () => {
+      const prompt = buildQuickGoalStartPrompt({ lane: state.lane, runTag: state.runTag, objective });
+      if (pi.getActiveTools?.().includes("multiloop_log")) return prompt;
+      // Only edit the instructions after the escaped objective, never the user's text.
+      const end = prompt.lastIndexOf("</untrusted_objective>");
+      return prompt.slice(0, end) + prompt.slice(end).replace(
+        "Record progress with multiloop_log when a step is done, and keep working",
+        "Report progress in your replies and keep working"
+      );
+    });`],
+		["    kind?: \"goal\" | \"measured\";", "    kind?: \"goal\" | \"measured\";\n    persistence?: { durationMs?: number };"],
+		["    ensureLaneDir(ctx.cwd, id);\n    saveState(ctx.cwd, id, state);\n\n    const entry: RegistryEntry", `    if (config.persistence) Object.assign(state, { persistence: { ...config.persistence, since: Date.now() } });
+    ensureLaneDir(ctx.cwd, id);
+    saveState(ctx.cwd, id, state);
+
+    const entry: RegistryEntry`],
+		["    tokenBudget: number | undefined\n  ): Promise<LoopState>", "    tokenBudget: number | undefined,\n    persistence?: { durationMs?: number }\n  ): Promise<LoopState>"],
+		['      kind: "goal",\n      tokenBudget,', '      kind: "goal",\n      persistence,\n      tokenBudget,'],
+		['      const command = parseGoalCommand(args);', `      const options: { args: string; persistence?: { durationMs?: number }; error?: string } = { args };
+      if (/^--persistent(?:\\s|$)/.test(trimmed)) {
+        pi.events.emit("jouzu:persistent-goal-options", options);
+        if (!options.persistence || options.error) {
+          ctx.ui.notify(options.error ?? "Use /goal --persistent [--time 2h] [--tokens 50k] <objective>.", "error");
+          return;
+        }
+      }
+      const command = parseGoalCommand(options.args);
+      if (options.persistence && command.kind !== "setObjective" && command.kind !== "error") {
+        ctx.ui.notify("Provide an objective after --persistent.", "error");
+        return;
+      }`],
+		['          await startQuickGoal(ctx, objective, command.tokenBudget);', '          await startQuickGoal(ctx, objective, command.tokenBudget, options.persistence);'],
+		['              "  /goal --tokens 50k <obj>', '              "  /goal --persistent [--time 2h] [--tokens 50k] <objective>   Check for further improvements before completion.",\n              "  /goal --tokens 50k <obj>'],
+		['    state.status = "running";\n    state.finishedAt = undefined;\n    saveState(ctx.cwd, id, state);\n    runOwners.set', `    state.status = "running";
+    state.finishedAt = undefined;
+    const persistence = (state as LoopState & { persistence?: { since: number } }).persistence;
+    if (persistence) persistence.since = Date.now();
+    saveState(ctx.cwd, id, state);
+    runOwners.set`],
+		['  function updateStatus(ctx: ExtensionContext | ExtensionCommandContext, changedState?: LoopState) {', `  function updateStatus(ctx: ExtensionContext | ExtensionCommandContext, changedState?: LoopState) {
+    const current = runningStates().find(s => isQuickGoal(s) && runOwners.get(stateKey(s)) === ctx.sessionManager.getSessionId());
+    const policy = (current as (LoopState & { persistence?: { since: number; durationMs?: number } }) | undefined)?.persistence;
+    pi.events.emit("jouzu:persistent-goal", {
+      sessionId: ctx.sessionManager.getSessionId(), active: Boolean(policy),
+      deadline: policy?.durationMs ? policy.since + policy.durationMs : undefined,
+      remaining: () => current?.tokenBudget === undefined ? undefined : Math.max(0, current.tokenBudget - accountedTokens(readAccounting(current))),
+      pause: async () => {
+        if (!current || !policy || activeStates.get(stateKey(current)) !== current || current.status !== "running") return;
+        await pauseLoop(ctx, goalId(current), { reason: "time limit reached", hint: "Use /goal resume to grant another interval." });
+      },
+    });`],
+		['      `  mode ${state.mode}, ${state.iteration} recorded step${state.iteration === 1 ? "" : "s"}`,', '      `  mode ${state.mode}${"persistence" in state ? " (persistent)" : ""}, ${state.iteration} recorded step${state.iteration === 1 ? "" : "s"}`,'],
+	];
+	for (const [from, to] of reverse ? changes.reverse() : changes) source = reverse ? replace(source, to, from) : replace(source, from, to);
+	return source;
+}
 function replace(source, from, to) {
 	if (source.split(from).length !== 2) throw new Error("Multiloop flow source anchor differs.");
 	return source.replace(from, to);
