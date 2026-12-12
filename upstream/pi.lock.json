@@ -23,7 +23,7 @@
 		},
 		{
 			"path": "upstream/pi-content-policy/patch.lock.json",
-			"sha256": "bdaf41db133d57243f68bccb6a66a2090fa9c4620e079cb541fea7c9b54747ea"
+			"sha256": "7b14479eb20c2f952a649f5b443c3b96912f69fd83cd439b14b949d5acb904d2"
 		},
 		{
 			"path": "upstream/pi-flow-control/patch.lock.json",
@@ -55,7 +55,7 @@
 		},
 		{
 			"path": "upstream/code-previews/patch.lock.json",
-			"sha256": "768df0c74527367ceb3a019e106c2702afdb1392a8e1ad5182c5516dfd5de6fd"
+			"sha256": "e861663a9c14c5f5e48086937048fd12a1e48cfaede6ecfd8b4d03e397032bb2"
 		}
 	]
 }

@@ -11,6 +11,10 @@
 		"src/extension/index.ts": {
 			"before": "07db78ba148635adcabf870a1c176ccf01479c928aa4f459ed70d0a4816e2fd3",
 			"after": "927db3d326a60b903d202bf6fca142e3cbdd75c4d60fd35d7f59938124fa45a9"
+		},
+		"src/write/preview-execution.ts": {
+			"before": "83f2f864d386d9ad8a51ba3354cabbb8a7345845d200ddc8777f1104c45a8dd3",
+			"after": "e6231346256eb7f25edaeaa7188167a504105b1ad24a36d3b5daa8ca440db640"
 		}
 	}
 }

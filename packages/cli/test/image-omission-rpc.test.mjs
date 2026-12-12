@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { count, lastStatus, launchRpc, response, rpcHome } from "./fixtures/rpc-runtime.mjs";
@@ -107,6 +109,21 @@ async function command(f, id, message) {
 	await f.waitFor(() => f.frames.filter((frame) => frame.method === "notify").length > notices, `${id} notice`);
 	return f.frames.findLast((frame) => frame.method === "notify");
 }
+
+test("Block images keeps text usable without withholding later requests", async (t) => {
+	const provider = await imageRejectingProvider(t);
+	const home = await rpcHome(t, provider.port, { input: ["text", "image"] });
+	await writeFile(join(home.jouzu, "agent", "settings.json"), JSON.stringify({ images: { blockImages: true } }));
+	const f = launchRpc(t, home);
+	await turn(f, "mixed", "Read the description", attach(GOOD_PNG));
+	await turn(f, "only", "", attach(GOOD_PNG));
+	await turn(f, "text", "Still working?");
+	assert.deepEqual(
+		provider.requests.map((request) => request.images),
+		[0, 0, 0],
+	);
+	assert.deepEqual(lastStatus(f.frames, "jouzu-flow").withheld, []);
+});
 
 test("a rejected image stays out of later requests only after the user omits it", async (t) => {
 	const provider = await imageRejectingProvider(t);

@@ -1,12 +1,88 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
+import { build } from "esbuild";
 import { applyCodePreviews } from "./apply-code-previews.mjs";
 import { transform } from "./code-previews-transform.mjs";
+import { ensureWriteParent } from "./write-parent.mjs";
+
+test("parent creation checks cancellation between components and never retries a refused directory", async () => {
+	const controller = new AbortController();
+	const created = [];
+	const missing = Object.assign(new Error("missing"), { code: "ENOENT" });
+	const stat = async (path) => {
+		if (path !== "/") throw missing;
+		return { isDirectory: () => true };
+	};
+	const { dirname } = (await import("node:path")).posix;
+	await assert.rejects(
+		ensureWriteParent(
+			"/a/b",
+			controller.signal,
+			async (path) => {
+				created.push(path);
+				controller.abort();
+			},
+			stat,
+			dirname,
+		),
+		/Operation aborted/,
+	);
+	await assert.rejects(
+		ensureWriteParent(
+			"/b",
+			undefined,
+			async (path) => {
+				created.push(path);
+				throw missing;
+			},
+			stat,
+			dirname,
+		),
+		{ code: "ENOENT" },
+	);
+	assert.deepEqual(created, ["/a", "/b"]);
+});
+
+test("native and preview writes create parents and settle when procfs refuses mkdir", async (t) => {
+	const root = await mkdtemp(join(process.cwd(), "node_modules", ".jouzu-write-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const entry = join(root, "probe.mjs");
+	await build({
+		entryPoints: [join(packageRoots[1], "src/write/preview-execution.ts")],
+		bundle: true,
+		packages: "external",
+		platform: "node",
+		format: "esm",
+		outfile: join(root, "preview.mjs"),
+	});
+	await writeFile(
+		entry,
+		`import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createWriteTool } from '@earendil-works/pi-coding-agent';
+import { executeWriteWithPreview } from './preview.mjs';
+const cwd = process.cwd();
+const native = createWriteTool(cwd);
+for (const [name, write] of Object.entries({
+  native: (path, signal) => native.execute('write', {path, content: 'ok'}, signal, undefined, {cwd}),
+  preview: (path, signal) => executeWriteWithPreview('preview', path, 'ok', cwd, signal),
+})) {
+  const file = name + '/nested/file';
+  await write(file);
+  assert.equal(await readFile(file, 'utf8'), 'ok');
+  await assert.rejects(write(name + '/cancelled/file', AbortSignal.abort()), /abort/i);
+  if (process.platform === 'linux') await assert.rejects(write('/proc/self/jouzu-missing/child/file'), {code: 'ENOENT'});
+}`,
+	);
+	await promisify(execFile)(process.execPath, [entry], { cwd: root, timeout: 15000, killSignal: "SIGKILL" });
+});
 
 const IDEOGRAPHIC_SPACE = "\u3000";
 const packageRoots = [resolve("node_modules/pi-code-previews"), resolve("packages/cli/node_modules/pi-code-previews")];

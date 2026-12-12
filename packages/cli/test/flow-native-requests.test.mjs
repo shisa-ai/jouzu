@@ -665,9 +665,14 @@ test("Pi extension-runner clone checkpoint preserves model source provenance", a
 	assert.equal(request.outcome, "success");
 });
 
-test("Pi blocked-image conversion cannot retain an intact source receipt", async (t) => {
-	const f = await nativeRequests(t, { retainInputs: true, contextTransform: (messages) => messages });
-	f.session.settingsManager.setBlockImages(true);
+test("enabling image blocking after capture cannot retain an intact source receipt", async (t) => {
+	const f = await nativeRequests(t, {
+		retainInputs: true,
+		contextTransform: (messages) => {
+			f.session.settingsManager.setBlockImages(true);
+			return messages;
+		},
+	});
 	await f.session.prompt("image", { images: [pngImage] });
 	const [request] = await f.store.snapshot();
 	assert.equal(request.sourceCapture.context.members[0].status, "intact");

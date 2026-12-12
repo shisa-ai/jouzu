@@ -1,4 +1,6 @@
 // Exact-source changes for the bundled pi-code-previews extension. Hashes are checked by apply-code-previews.mjs.
+import { ensureWriteParent } from "./write-parent.mjs";
+
 function replace(text, before, after) {
 	const parts = text.split(before);
 	if (parts.length !== 2) throw new Error(`Code previews path contract mismatch: ${before.slice(0, 100)}`);
@@ -66,6 +68,16 @@ function transformExtension(source) {
 }
 
 export function transform(path, source) {
+	if (path === "src/write/preview-execution.ts") {
+		const imported = replace(source, "import { mkdir, writeFile }", "import { mkdir, stat, writeFile }");
+		return (
+			replace(
+				imported,
+				"await mkdir(dirname(absolutePath), { recursive: true });",
+				"await ensureWriteParent(dirname(absolutePath), signal, mkdir, stat, dirname);",
+			) + `\n${ensureWriteParent}\n`
+		);
+	}
 	if (path === "src/paths/resolve.ts") return transformResolve(source);
 	if (path === "src/extension/index.ts") return transformExtension(source);
 	throw new Error(`Unknown patch path ${path}`);

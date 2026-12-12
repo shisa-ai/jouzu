@@ -1,6 +1,7 @@
 // Exact-source changes for the pinned Pi package. Hashes are checked by apply-pi-content-policy.mjs.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { ensureWriteParent } from "./write-parent.mjs";
 
 function replace(text, before, after, count = 1) {
 	const parts = text.split(before);
@@ -1079,7 +1080,25 @@ export interface MainOptions {
 			"export interface CreateAgentSessionOptions {",
 			"export interface CreateAgentSessionOptions {\n    contentPolicy?: ContentPolicy;\n    flowCheckpoints?: FlowCheckpoints;\n    flowIngress?: FlowIngress;",
 		);
+	} else if (path === "dist/core/tools/write.js") {
+		change("mkdir as fsMkdir, writeFile as fsWriteFile", "mkdir as fsMkdir, stat, writeFile as fsWriteFile");
+		change("const defaultWriteOperations = {", `${ensureWriteParent}\nconst defaultWriteOperations = {`);
+		change(
+			"mkdir: (dir) => fsMkdir(dir, { recursive: true }).then(() => { }),",
+			"mkdir: (dir, signal) => ensureWriteParent(dir, signal, fsMkdir, stat, dirname),",
+		);
+		change(
+			"await ops.mkdir(dir);",
+			"if (ops === defaultWriteOperations) await ops.mkdir(dir, signal);\n                else await ops.mkdir(dir);",
+		);
 	} else if (path === "dist/core/agent-session.js") {
+		// Apply the user's setting before native input capture, not as a later change to required content.
+		change(
+			"    async _normalizePromptImages(images) {",
+			`    async _normalizePromptImages(images) {
+        if (images?.length && this.settingsManager.getBlockImages())
+            return { images: [], hints: ["Image reading is disabled."] };`,
+		);
 		change(
 			'import { getLatestCompactionEntry, SessionManager, } from "./session-manager.js";',
 			'import { getLatestCompactionEntry, retainCustomContextMessage, SessionManager, } from "./session-manager.js";',
@@ -2671,6 +2690,7 @@ export const paths = [
 	"dist/core/compaction/compaction.js",
 	"dist/core/compaction/branch-summarization.js",
 	"dist/core/compaction/branch-summarization.d.ts",
+	"dist/core/tools/write.js",
 	"dist/core/agent-session.js",
 	"dist/core/agent-session.d.ts",
 	"dist/core/agent-session-services.js",

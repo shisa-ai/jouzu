@@ -81,7 +81,7 @@
 		},
 		"dist/core/agent-session.js": {
 			"before": "a0468f1cd0ac56c235df4b88d57771c24b44f0088aca2b4c5c1ba7ec1a30496f",
-			"after": "147f8627d0046b33189eb848452d0ca11f1cd64303c652a06012391a26f0d377"
+			"after": "ff2f83a54f301842ebe6c6d27eff05862f9548eca13bea479eb402cd3725f615"
 		},
 		"dist/core/agent-session.d.ts": {
 			"before": "c3827999764710ba9df198ec3de41c1e9224c22ef3213a167659b3bd0a8cc19b",
@@ -182,6 +182,10 @@
 		"dist/index.d.ts": {
 			"before": "c11e0b9866c25beca811d37691f5c764a98433ed179ced530f6542295bf6ff58",
 			"after": "3cc710a88f726acfbddd8b15df1a6b097c40dd0750427a54835b2668bd120ec9"
+		},
+		"dist/core/tools/write.js": {
+			"before": "0e9daec15a5001cafe651db391aed63a463c346d29b60e6dc91ef09477fd22f5",
+			"after": "586d49c828774110332ba760939fe236368c419028d181d51aed1c2f3b33ff2b"
 		}
 	},
 	"types": "14e9fb4505bf13670b82e12a72fb589d8a2c1142ecab5e1615ab2a5dba774863",
