@@ -537,6 +537,8 @@ test("real children retry transient limits, respect hints and resume once", {
 	const { once } = await import("node:events");
 	const requests = [];
 	const limited = new Map();
+	// Return both 429s together so a provider-wide cooldown does not serialize the retries.
+	const bothStarted = Promise.withResolvers();
 	const server = createServer(async (req, res) => {
 		const chunks = [];
 		for await (const chunk of req) chunks.push(chunk);
@@ -546,6 +548,13 @@ test("real children retry transient limits, respect hints and resume once", {
 			limited.set(body.model, times);
 			times.push(Date.now());
 			if (times.length === 1) {
+				if (limited.size === 2) bothStarted.resolve();
+				try {
+					await bothStarted.promise;
+				} catch {
+					res.destroy();
+					return;
+				}
 				res.writeHead(429, { "Content-Type": "application/json", "Retry-After": "3" });
 				res.end(JSON.stringify({ error: { message: "Rate limit exceeded", code: "rate_limit_exceeded" } }));
 				return;
@@ -611,11 +620,22 @@ test("real children retry transient limits, respect hints and resume once", {
 			cwd: p.cwd,
 			task: "Independent check.",
 		});
+		const timer = setTimeout(() => {
+			const missing = [selectedModel.id, "sibling"].filter((id) => !limited.has(id));
+			bothStarted.reject(new Error(`Missing initial requests: ${missing.join(", ")}`));
+		}, 10000);
+		try {
+			await bothStarted.promise;
+		} finally {
+			clearTimeout(timer);
+		}
 		const result = await done;
 		const peer = await sibling.promise;
 		assert.equal(peer.status, "completed", peer.result);
 		assert.equal(limited.get("sibling").length, 2);
 		assert.ok(limited.get("sibling")[0] >= startupUntil);
+		const lastStart = Math.max(...Array.from(limited.values(), (times) => times[0]));
+		for (const times of limited.values()) assert.ok(times[1] - lastStart >= 3000);
 		assert.equal(result.status, "completed", result.result);
 		assert.equal(result.limits.compactAboveTokens, 32000 - 16384);
 		assert.match(result.result, /Verified fixture/);

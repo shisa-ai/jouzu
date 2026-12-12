@@ -78,12 +78,6 @@ if (process.env.ACP_FAKE_STATUS === "1") {
 	setStatus("fake-footer", "not Jouzu state");
 }
 
-if (loadedPath && failLoadOnceMarker && !existsSync(failLoadOnceMarker)) {
-	writeFileSync(failLoadOnceMarker, "");
-	log({ type: "crash", stage: "load-once" });
-	process.exit(42);
-}
-
 const models = [
 	{ provider: "fake", id: "model-a", name: "Fake A", contextWindow: 1000, reasoning: false },
 	{ provider: "fake", id: "model-b", name: "Fake B", contextWindow: 2000, reasoning: true },
@@ -311,6 +305,12 @@ rl.on("line", (line) => {
 		command = JSON.parse(line);
 	} catch {
 		return;
+	}
+	// Read the first request before crashing so the caller observes exit, not a racing EPIPE.
+	if (loadedPath && failLoadOnceMarker && !existsSync(failLoadOnceMarker)) {
+		writeFileSync(failLoadOnceMarker, "");
+		log({ type: "crash", stage: "load-once" });
+		process.exit(42);
 	}
 	log({ type: "command", command: command.type, message: command.message });
 	switch (command.type) {
