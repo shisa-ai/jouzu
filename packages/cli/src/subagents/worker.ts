@@ -36,6 +36,7 @@ export async function runWorker(
 	launch: WorkerLaunch,
 	onSession: (session: AgentSession) => void,
 	signal: AbortSignal = new AbortController().signal,
+	cooldown = new ChildCooldown(),
 ): Promise<void> {
 	const cancelledSchedules = configureChildResources(launch, (text) => send({ type: "schedule_warning", text }));
 	if (cancelledSchedules) send({ type: "schedules_cancelled", count: cancelledSchedules });
@@ -52,7 +53,7 @@ export async function runWorker(
 		...(launch.textguardMode ? { mode: launch.textguardMode } : {}),
 	});
 	try {
-		await runGuardedWorker(launch, onSession, textguard, flow, stop, failure);
+		await runGuardedWorker(launch, onSession, textguard, flow, stop, failure, cooldown);
 	} finally {
 		try {
 			await flow.dispose();
@@ -69,6 +70,7 @@ async function runGuardedWorker(
 	flow: FlowControlRuntime,
 	signal: AbortSignal,
 	failureController: AbortController,
+	cooldown: ChildCooldown,
 ): Promise<void> {
 	const { model, auth, role } = launch;
 	const side = launch.purpose === "side-conversation";
@@ -127,10 +129,7 @@ async function runGuardedWorker(
 			false,
 		);
 	}
-	const cooldown = new ChildCooldown();
-	const receive = (command: WorkerCommand) => {
-		if (command.type === "cooldown") cooldown.defer(command.until);
-	};
+	if (launch.cooldownUntil) cooldown.defer(launch.cooldownUntil);
 	let limited = false;
 	let retryAt = 0;
 	let turns = 0;
@@ -211,7 +210,6 @@ async function runGuardedWorker(
 		void session.abort();
 	};
 	signal.addEventListener("abort", abort, { once: true });
-	process.on("message", receive);
 	try {
 		if (modelFallbackMessage) throw new Error("Model: the requested model could not be restored.");
 		// The tools option already enforces the role allowlist. Keep session_start's
@@ -312,7 +310,6 @@ async function runGuardedWorker(
 		});
 	} finally {
 		unsubscribe();
-		process.off("message", receive);
 		signal.removeEventListener("abort", abort);
 		try {
 			await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
@@ -339,7 +336,10 @@ if (process.send) {
 			process.exit(1);
 		});
 	});
+	// Capture updates even while the first session is still being constructed.
+	const cooldown = new ChildCooldown();
 	process.on("message", (raw: WorkerCommand) => {
+		if (raw.type === "cooldown") return cooldown.defer(raw.until);
 		if (raw.type === "stop") {
 			cancelled = true;
 			cancellation.abort(new Error("Agent cancelled."));
@@ -370,6 +370,7 @@ if (process.send) {
 				}
 			},
 			cancellation.signal,
+			cooldown,
 		)
 			.catch(() => {
 				// Provider exceptions may contain headers or URLs. Keep diagnostics out of IPC/storage.

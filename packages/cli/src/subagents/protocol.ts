@@ -8,6 +8,7 @@ import type { WorkerUsage } from "./usage.js";
 
 /** Credentials travel only over the private parent/child pipe, never into run records. */
 export interface WorkerLaunch {
+	cooldownUntil?: number;
 	/** User-owned Q&A has no tools, extension discovery, or parent result delivery. */
 	purpose?: "side-conversation";
 	sideContext?: SideContext;

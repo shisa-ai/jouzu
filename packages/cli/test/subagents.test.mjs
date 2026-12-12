@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { captureChildContext } from "../dist/subagents/context.js";
 import { ChildCooldown, retryHintMs } from "../dist/subagents/cooldown.js";
-import { SubagentManager, workerEnvironment } from "../dist/subagents/manager.js";
+import { processWorker, SubagentManager, workerEnvironment } from "../dist/subagents/manager.js";
 import {
 	AgentRoleStore,
 	defaultAgentConfig,
@@ -73,6 +73,9 @@ test("provider cooldowns respect server hints, isolate providers and allow cance
 		f.children[0].emit({ type: "retry", attempt: 1, until, limited: true });
 		assert.equal(f.children[1].commands[0].type, "cooldown");
 		assert.ok(f.children[1].commands[0].until >= until);
+		f.launch(defaultAgentConfig().roles[2]);
+		f.children[0].exit(false);
+		assert.equal(f.children[2].launch.cooldownUntil, until);
 	} finally {
 		await f.manager.dispose();
 	}
@@ -566,7 +569,16 @@ test("real children retry transient limits, respect hints and resume once", {
 		completed = resolve;
 	});
 	const sibling = Promise.withResolvers();
-	const manager = new SubagentManager(p, "real-parent", 2, undefined, (run) =>
+	let startupUntil;
+	const factory = (launch, ...args) => {
+		const worker = processWorker(launch, ...args);
+		if (launch.model.id === "sibling") {
+			startupUntil = Date.now() + 3000;
+			worker.send({ type: "cooldown", until: startupUntil });
+		}
+		return worker;
+	};
+	const manager = new SubagentManager(p, "real-parent", 2, factory, (run) =>
 		run.model.id === "sibling" ? sibling.resolve(run) : completed(run),
 	);
 	try {
@@ -603,6 +615,7 @@ test("real children retry transient limits, respect hints and resume once", {
 		const peer = await sibling.promise;
 		assert.equal(peer.status, "completed", peer.result);
 		assert.equal(limited.get("sibling").length, 2);
+		assert.ok(limited.get("sibling")[0] >= startupUntil);
 		assert.equal(result.status, "completed", result.result);
 		assert.equal(result.limits.compactAboveTokens, 32000 - 16384);
 		assert.match(result.result, /Verified fixture/);

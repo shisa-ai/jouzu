@@ -620,13 +620,12 @@ export class SubagentManager {
 				this.persist(run);
 				try {
 					const handle = this.factory(
-						launch,
+						{ ...launch, cooldownUntil: this.cooldowns.get(run.model.provider) },
 						(event) => this.receive(id, event),
 						(ok) => this.exited(id, ok),
 						this.catalog,
 					);
 					this.workers.set(id, handle);
-
 					this.timers.set(
 						id,
 						setTimeout(() => {
