@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { applyInstalledBackgroundFlow } from "./apply-background-flow.mjs";
 import { applyInstalledMultiloopWaitSkill } from "./apply-multiloop-wait-skill.mjs";
 import { applyInstalledDefuddleDiagnostics } from "./apply-webaio-defuddle-quiet.mjs";
+import { bundleTypebox } from "./bundle-typebox.mjs";
 import { externalizeBundledCanvas } from "./canvas-package-boundary.mjs";
 import {
 	releaseBundleFingerprint,
@@ -118,7 +119,10 @@ async function installReleaseBundle() {
 		renameSync(bundledTypeboxSource, bundledTypeboxTarget);
 	}
 	rmSync(resolve(cli, "node_modules", "pi-skill-dollar", "README.md"), { force: true });
-	if (!sourceOnly) externalizeBundledCanvas(cli);
+	if (!sourceOnly) {
+		externalizeBundledCanvas(cli);
+		await bundleTypebox(bundledTypeboxTarget);
+	}
 	await applyInstalledBackgroundFlow();
 	await applyInstalledMultiloopWaitSkill();
 	console.log("installed the exact release-owned extension bundle without lifecycle scripts");

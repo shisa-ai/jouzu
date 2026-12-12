@@ -1,13 +1,44 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
+import { bundleTypebox } from "./bundle-typebox.mjs";
 import {
 	compiledExtensionResource,
 	compiledExtensionResources,
 	compileReleaseExtensions,
 } from "./compile-release-extensions.mjs";
+
+test("TypeBox release entries preserve exports and share the format registry", async (t) => {
+	const root = mkdtempSync(join(tmpdir(), "jouzu-typebox-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	cpSync(join(import.meta.dirname, "../node_modules/typebox"), root, { recursive: true, dereference: true });
+	const manifest = () => JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+	const original = manifest();
+	await bundleTypebox(root);
+	const packed = manifest();
+	const load = (entry) => import(pathToFileURL(join(root, entry)).href);
+	for (const [key, target] of Object.entries(original.exports)) {
+		const entry = packed.exports[key];
+		assert.equal(entry.default, entry.import);
+		assert.deepEqual(Object.keys(await load(entry.import)), Object.keys(await load(target.import)));
+	}
+	const api = (key) => load(packed.exports[key].import);
+	const { Type } = await api(".");
+	assert.equal(Type.String, (await api("./type")).String);
+	const { Format } = await api("./format");
+	const { Compile } = await api("./compile");
+	const { Check } = await api("./value");
+	Format.Set("fixture", (value) => value === "ok");
+	const schema = Type.String({ format: "fixture" });
+	const validator = Compile(schema);
+	for (const value of ["ok", "invalid"]) {
+		assert.equal(Check(schema, value), value === "ok");
+		assert.equal(validator.Check(value), value === "ok");
+	}
+});
 
 function fixturePackage(cli, name, packageJson, files) {
 	const root = join(cli, "node_modules", ...name.split("/"));

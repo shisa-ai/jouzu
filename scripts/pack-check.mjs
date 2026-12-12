@@ -330,6 +330,13 @@ for (const directory of executedDirectly ? packageDirectories : []) {
 		assertVoiceBundlePresent(packed.files);
 		assertPiNativeHelpersPresent(packed.files);
 		assertTerminalClipboardBundlePresent(packed.files);
+		const typebox = "node_modules/typebox/";
+		if (
+			!packed.files.some(({ path }) => path === `${typebox}jouzu/index.mjs`) ||
+			packed.files.some(({ path }) => path.startsWith(`${typebox}build/`))
+		) {
+			throw new Error("jouzu must ship the shared TypeBox bundle instead of individual modules");
+		}
 		if (!packed.files.some((file) => file.path === "dist/release-extensions.json")) {
 			throw new Error("jouzu tarball is missing dist/release-extensions.json");
 		}
