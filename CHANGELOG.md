@@ -1,16 +1,25 @@
 # Changelog
 
-## Unreleased
+## 0.2.8 - 2026-12-12
+
+### Added
+
+- `/persistent on` asks the agent to check for further improvements before finishing each assignment. `/goal --persistent` applies that instruction to one goal. Both accept optional `--time` and `--tokens` limits. See [Persistent mode](docs/tools.md#persistent-mode).
 
 ### Changed
 
+- Recognize GPT-6.3 Astra and GPT-6.2 Sol in pooled model IDs so they receive the same instructions as directly selected models.
+- Child agents retry temporary provider failures up to twice per turn. Children in the same session using the same provider share a cooldown after a retryable HTTP 429. Completion notices identify resumed runs and explain how to read clipped output. Launch and list results show context, compaction and response limits.
 - `vcc_recall` can find messages added by extensions, including background results. These messages share an existing entry number, so earlier references still work (pi-vcc 0.13.1).
-- Start faster: the bundled extensions load from files prepared when Jouzu is built, which saves about 0.3 seconds each time a session starts or reloads.
+- Load bundled extensions from files prepared at build time. In local tests, the first RPC response arrived about 0.3 seconds sooner.
 - Update the embedded Pi runtime to 1.10.0. Pi names the active model in the system prompt and updates it when you switch models. The OpenAI and Codex catalogs include GPT-6.3 Astra. Long transcripts redraw faster in regular terminal mode.
-- Without `--session-dir`, `/new`, `/fork`, and `/clone` from a session resumed in another folder save the new session with the current folder's sessions. A prompt sent while another is starting joins that turn instead of failing. Under Git Bash on Windows, commands longer than about 8 KB, including background tasks, run in full. `/model` lists unloaded llama.cpp models when the router loads models on demand. Custom `models.json` entries with `"api": "openrouter-images"` for chat-completions image models must change to `openrouter-chat-images`, and on Windows an MCP `command` with embedded arguments must move them to `args`. See [Pi update review](docs/PI-UPDATES.md).
+- Without `--session-dir`, `/new`, `/fork`, and `/clone` from a session resumed in another folder save the new session with the current folder's sessions. A prompt sent while another is starting joins that turn instead of failing. On Windows, pass long Git Bash commands through an environment variable to avoid truncation, including for background tasks. `/model` lists unloaded llama.cpp models when the router loads models on demand. Custom `models.json` entries with `"api": "openrouter-images"` for chat-completions image models must change to `openrouter-chat-images`, and on Windows an MCP `command` with embedded arguments must move them to `args`. See [Pi update review](docs/PI-UPDATES.md).
 
 ### Fixed
 
+- On exit, show the `jz --session` command for reopening the conversation.
+- Keep system instructions and extension context with queued prompts. Count completed requests when a goal reaches its deadline. Refuse to resume a goal with no tokens left. Raise its cap with `/goal tokens` followed by a larger total, or remove it with `/goal tokens off`, then run `/goal resume`.
+- Keep accepting messages after a blocked image. Report an error instead of hanging when the operating system refuses to create a folder for a file write.
 - Deliver messages from an external input adapter in the order they were submitted. A later message could start the turn ahead of an earlier one, and the earlier one then waited for that turn to end. See [External user-input adapters](docs/user-input-adapters.md#submit-literal-text).
 
 ## 0.2.7 - 2026-12-03

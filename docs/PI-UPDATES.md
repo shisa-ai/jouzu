@@ -94,6 +94,11 @@ Review all generated manifest and lock changes before qualification. Run focused
 - **Integration:** The system prompt now identifies the active model. A session test switches from pooled Astra to Qwen and checks that the model name changes and GPT guidance clears. The OpenAI and Codex catalogs include GPT-6.3 Astra. Jouzu keeps deferred MCP discovery; the new pending namespace API does not require enabling codemode. The existing prompt, queue, provider, path and clipboard transforms still apply.
 - **Interface:** Pi supports provider-specific sign-in labels and warns about invalid keybindings. The Radius startup animation is disabled in this build; the contract checks the guard. The new `radiusIntroShown` setting records whether the intro has played. These changes add no localization hook or default keybinding.
 
+### Configuration changes when upgrading Jouzu from 0.2.7 to 0.2.8
+
+- In `models.json`, change `openrouter-images` to `openrouter-chat-images` for custom models that generate images through chat completions. Keep `openrouter-images` for OpenRouter's `POST /images` endpoint.
+- On Windows, put only the executable in an MCP server's `command` field. For example, replace `"command": "npx -y foo"` with `"command": "npx", "args": ["-y", "foo"]`.
+
 ### Pi 1.8.0 — qualified locally
 
 - **Provenance:** npm's SHA-512 digest matches the published tarball and build attestation. The attestation names `v1.8.0` at `867444aa64f64a5dd69efe74a620530fa5fd37ea`, the same commit as the Git tag. The registry does not report a separate `gitHead`.

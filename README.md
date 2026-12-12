@@ -51,6 +51,7 @@ The first launch asks for interface and response languages separately and offers
 | `/btw <question>` | Ask about the current work while the main agent continues |
 | `/plugins` | Learn how to install Pi packages and customize Jouzu |
 | `/workflow` | Configure agents and inspect child runs |
+| `/persistent on --time 2h --tokens 500k` | Ask the agent to check for further improvements before finishing each assignment |
 | `/goal`, `/multiloop` | Manage goals and loops |
 | `/bg` | Manage background jobs |
 | `/flow` | Show why automatic work stopped and how to resume it |
@@ -114,7 +115,7 @@ Modified keys such as `Ctrl+Enter` need terminal support. See the [key collision
 
 ## Updates
 
-Global npm installations update automatically at launch. Change this with `jz self-update policy notify` or `jz self-update policy off`.
+Global npm installations check for updates before interactive startup and install them automatically by default. After a successful check, Jouzu waits 24 hours before checking again. Change this with `jz self-update policy notify` or `jz self-update policy off`.
 
 ## Development
 
