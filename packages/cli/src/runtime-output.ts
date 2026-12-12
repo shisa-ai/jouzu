@@ -1,3 +1,5 @@
+import { realpathSync } from "node:fs";
+import { isAbsolute } from "node:path";
 import { TerminalTitleFilter } from "./terminal-title-filter.js";
 
 const ANSI_SEQUENCE = String.raw`\x1B\[[0-?]*[ -/]*[@-~]`;
@@ -11,13 +13,24 @@ const PI_RESUME_HINT = new RegExp(
 const PI_ARG = String.raw`(?:[a-zA-Z0-9_./~:@-]+|'(?:[^'\r\n]|'\\'')*')`;
 const PI_COMMAND = new RegExp(`^pi(?: --agent-dir ${PI_ARG})?(?: --session-dir (${PI_ARG}))? --session (${PI_ARG})$`);
 
+function isDefaultRoot(path: string, root: string | undefined): boolean {
+	if (path === root) return true;
+	if (!root || !isAbsolute(path) || !isAbsolute(root)) return false;
+	try {
+		return realpathSync.native(path) === realpathSync.native(root);
+	} catch {
+		// Preserve explicit targets when either directory is unavailable.
+		return false;
+	}
+}
+
 export function jouzuResumeCommand(command: string, root = process.env.PI_CODING_AGENT_SESSION_DIR): string {
 	const match = PI_COMMAND.exec(command);
 	if (!match) return command;
 	const [, directory, target] = match;
 	const path = directory?.startsWith("'") ? directory.slice(1, -1).replaceAll("'\\''", "'") : directory;
 	const args = ["jz"];
-	if (directory && path !== root) args.push("--session-dir", directory);
+	if (directory && path && !isDefaultRoot(path, root)) args.push("--session-dir", directory);
 	return [...args, "--session", target].join(" ");
 }
 

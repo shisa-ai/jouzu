@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -38,6 +38,19 @@ test("custom session roots and external session files keep Pi's quoted targets",
 	for (const args of [custom, external]) {
 		assert.equal(jouzuResumeCommand(`pi --agent-dir '/some home' ${args}`, "/default"), `jz ${args}`);
 	}
+});
+
+test("a physical session path still matches a symlinked default root", (t) => {
+	const cwd = mkdtempSync(join(tmpdir(), "jouzu-alias-"));
+	t.after(() => rmSync(cwd, { recursive: true, force: true }));
+	const alias = join(cwd, "alias");
+	const physical = join(cwd, "sessions");
+	mkdirSync(physical);
+	symlinkSync(physical, alias, "junction");
+	assert.equal(
+		jouzuResumeCommand(`pi --session-dir '${physical}' --session ${sessionId}`, alias),
+		`jz --session ${sessionId}`,
+	);
 });
 
 test("does not rewrite unrelated Pi commands or incomplete hints", () => {
