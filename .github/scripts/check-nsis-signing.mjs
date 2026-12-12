@@ -1,6 +1,6 @@
 // Exercise Tauri's signed plugin staging without signing or publishing anything.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -8,6 +8,9 @@ if (process.platform !== 'win32') throw new Error('Windows bundler required');
 const work = mkdtempSync(join(tmpdir(), 'nsis-check-'));
 const launcher = resolve('apps/launcher');
 const packaging = resolve('packaging/launcher');
+const {version} = JSON.parse(readFileSync(join(launcher,'package.json'),'utf8'));
+const output = join(launcher,'src-tauri/target/release/bundle/nsis',`Jouzu Launcher_${version}_x64-setup.exe`);
+if (existsSync(output)) throw new Error('Expected a clean installer output path');
 const record = join(work, 'record.cjs');
 const log = join(work, 'calls.txt');
 writeFileSync(record, `const {basename}=require('node:path');
@@ -25,5 +28,4 @@ execFileSync(process.execPath, ['node_modules/@tauri-apps/cli/tauri.js','bundle'
 });
 const calls = readFileSync(log,'utf8').split(/\r?\n/);
 if (!calls.some(name => /^System\.dll$/i.test(name))) throw new Error('NSIS System.dll signing path not exercised');
-const output = join(launcher,'src-tauri/target/release/bundle/nsis');
-if (!readdirSync(output).some(name => name.endsWith('-setup.exe'))) throw new Error('Missing NSIS installer');
+if (!statSync(output).size) throw new Error('Empty NSIS installer');
