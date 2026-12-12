@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import {
 	driveMultiloopAfterOtherTurns,
 	extensionPath,
+	guardGoalResume,
 	notifyMultiloopLabels,
 	persistentGoals,
 	preservePendingMultiloopContinuations,
@@ -58,6 +59,7 @@ export async function applyMultiloopWaitSkill(packageRoot, checkOnly = false) {
 			checkOnly ||
 			![
 				lock.extension.before,
+				lock.extension.resumePreviousAfter,
 				lock.extension.persistencePreviousAfter,
 				lock.extension.retainedPreviousAfter,
 				lock.extension.previousAfter,
@@ -67,7 +69,9 @@ export async function applyMultiloopWaitSkill(packageRoot, checkOnly = false) {
 		)
 			throw new Error("Multiloop extension source hash differs.");
 		let changed = extension;
-		if (extensionDigest === lock.extension.before) {
+		if (extensionDigest === lock.extension.resumePreviousAfter) {
+			changed = persistentGoals(extension, true);
+		} else if (extensionDigest === lock.extension.before) {
 			changed = transformMultiloopFlow(extension);
 		} else if (extensionDigest === lock.extension.retainedPreviousAfter) {
 			changed = preservePendingMultiloopContinuations(extension);
@@ -76,7 +80,7 @@ export async function applyMultiloopWaitSkill(packageRoot, checkOnly = false) {
 			if (extensionDigest !== lock.extension.previousAfter) changed = driveMultiloopAfterOtherTurns(changed);
 			changed = preservePendingMultiloopContinuations(transformMultiloopAutonomy(changed));
 		}
-		changed = persistentGoals(changed);
+		changed = guardGoalResume(persistentGoals(changed));
 		if (sha(changed) !== lock.extension.after) throw new Error("Multiloop flow transform differs.");
 		writes.push([join(packageRoot, extensionPath), changed]);
 	}

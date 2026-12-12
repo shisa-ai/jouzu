@@ -125,7 +125,13 @@ test("background store upgrades only the pinned previous store", async (t) => {
 	assert.equal(await f.apply(f.packageRoot, true), 0);
 });
 
-for (const stage of ["previousAfter", "continuationPreviousAfter", "labelsPreviousAfter", "persistencePreviousAfter"]) {
+for (const stage of [
+	"previousAfter",
+	"continuationPreviousAfter",
+	"labelsPreviousAfter",
+	"persistencePreviousAfter",
+	"resumePreviousAfter",
+]) {
 	test(`multiloop upgrades ${stage} without writing during check-only`, async (t) => {
 		const f = await extensionPatchFixture(t, "multiloop", process.env.JOUZU_MULTILOOP_SOURCE);
 		await f.apply(f.packageRoot);

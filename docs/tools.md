@@ -88,7 +88,9 @@ and `k` or `M` for thousands or millions of tokens. The maximum interval is
 2,147,483,647 milliseconds. Time includes waiting.
 The goal has its own budget and uses the goal completion check. Its time limit
 pauses the goal. `/goal resume` grants another interval. Use `/goal tokens`
-to inspect or adjust its token cap. `/persistent off` does not stop a goal.
+to inspect its token cap. If you've spent the budget, raise the cap with
+`/goal tokens 100k` or remove it with `/goal tokens off` before resuming.
+`/persistent off` does not stop a goal.
 
 Token limits use reported input and output, excluding separate cache counts.
 They can overshoot during a request. Session limits end the session policy,

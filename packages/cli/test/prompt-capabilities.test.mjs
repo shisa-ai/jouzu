@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getCurrentSystemPrompt, getCurrentTools } from "@earendil-works/pi-ai";
-import { assistant, createFlowSession, model } from "../../../scripts/fixtures/pi-flow-session.mjs";
+import { assistant, createFlowSession, message, model } from "../../../scripts/fixtures/pi-flow-session.mjs";
 import { createFlowNoReplyExtension } from "../dist/flow-control/no-reply-tool.js";
 import { createFlowWaitExtension } from "../dist/flow-control/wait-tools.js";
 import { createJouzuPresentationExtension } from "../dist/presentation.js";
@@ -54,6 +54,23 @@ test("model identity and guidance follow a pooled model switch in the same sessi
 	await session.setModel({ ...model, id: "pool/qwen4", name: "Qwen4" });
 	await session.prompt("Second");
 	assert.match(requests[0].prompt, /Astra .*pool\/gpt-6\.3-astra/);
+	assert.match(requests[0].prompt, /Carry authorized work/);
+	assert.match(requests[1].prompt, /Qwen4 .*pool\/qwen4/);
+	assert.doesNotMatch(requests[1].prompt, /gpt-6\.3-astra|Carry authorized work/);
+});
+
+test("queued work refreshes the prompt after a pooled model switch", async (t) => {
+	const { session } = await createFlowSession(t, {
+		model: { ...model, id: "pool/gpt-6.3-astra", name: "Astra" },
+		extensions: [createJouzuPresentationExtension({}, {})],
+	});
+	await session.bindExtensions({ mode: "json" });
+	const requests = capture(session);
+	session.agent.followUp(message("First"));
+	await session.continueQueued();
+	await session.setModel({ ...model, id: "pool/qwen4", name: "Qwen4" });
+	session.agent.followUp(message("Second"));
+	await session.continueQueued();
 	assert.match(requests[0].prompt, /Carry authorized work/);
 	assert.match(requests[1].prompt, /Qwen4 .*pool\/qwen4/);
 	assert.doesNotMatch(requests[1].prompt, /gpt-6\.3-astra|Carry authorized work/);

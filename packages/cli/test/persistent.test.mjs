@@ -151,7 +151,8 @@ test("persistent goal keeps its own policy across pause and resume, then clears 
 	const state = async () => JSON.parse(await readFile(join(f.root, ".multiloop/active", id, "state.json"), "utf8"));
 	assert.equal((await state()).goal, "Verify fixture");
 	assert.equal((await state()).tokenBudget, 30000);
-	assert.equal((await state()).persistence.durationMs, 3600000);
+	const initial = (await state()).persistence;
+	assert.equal(initial.durationMs, 3600000);
 	const output = t.mock.method(console, "log", () => {});
 	await f.session.prompt("/goal pause");
 	await f.session.prompt("/persistent status");
@@ -164,6 +165,7 @@ test("persistent goal keeps its own policy across pause and resume, then clears 
 	assert.match(JSON.stringify(f.bodies[0].messages[0]), /<persistent_mode>/);
 	assert.match(JSON.stringify(f.bodies[0].messages[0]), /Remaining tokens: 30000/);
 	assert.equal((await state()).status, "completed");
+	assert.ok((await state()).persistence.since > initial.since);
 	await f.session.prompt("Independent question");
 	assert.doesNotMatch(JSON.stringify(f.bodies.at(-1).messages[0]), /<persistent_mode>/);
 	assert.deepEqual(f.errors, []);
@@ -189,6 +191,40 @@ test("a token-limited goal preserves usage and pauses before the second request"
 	assert.equal(f.bodies.length, 1);
 	assert.deepEqual(f.errors, []);
 });
+
+for (const mode of ["", "--persistent "]) {
+	test(`fresh ${mode}goal gets a system prompt and cannot resume on an exhausted cap`, async (t) => {
+		const f = await assembledSession(t, {
+			producerExtensions: [
+				...(await installedProducerExtensions({ freshMultiloop: true })),
+				createPersistentExtension(),
+			],
+			script: [
+				{ text: "OK", usage: { prompt_tokens: 20, completion_tokens: 3, total_tokens: 23 } },
+				{ toolCalls: [{ name: "update_goal", arguments: { status: "complete" } }] },
+				{ text: "Done" },
+			],
+		});
+		const notices = capturedNotices(f.session);
+		const run = async (args) => {
+			await f.session.prompt(`/goal ${args}`);
+			await f.ingress.wakeProducers();
+			await f.session.waitForIdle();
+		};
+		await run(`${mode}--tokens 1 Verify budget`);
+		assert.equal(f.bodies[0].messages[0].role, "system");
+		assert.equal(JSON.stringify(f.bodies[0].messages[0]).includes("<persistent_mode>"), Boolean(mode));
+		for (let attempt = 0; attempt < 2; attempt++) {
+			await run("resume");
+			assert.match(notices.at(-1).text, /Goal token budget reached/);
+			assert.equal(f.bodies.length, 1);
+		}
+		await run(mode ? "tokens off" : "tokens 30000");
+		await run("resume");
+		assert.ok(f.bodies.length > 1);
+		assert.deepEqual(f.errors, []);
+	});
+}
 
 function holdDispatch(t, f) {
 	const host = f.ingress.branch().host;

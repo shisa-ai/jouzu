@@ -1217,11 +1217,10 @@ export interface MainOptions {
 		change(
 			"            await this.agent.prompt(messages);",
 			`            if (trigger.messageType === "queued") {
-                // Preserve queued source positions unless persistence needs a prompt update or removal.
-                const update = messages.find((message) => message.role === "system");
-                const previous = update && getCurrentSystemMessage(this.agent.state.messages);
-                const persistent = update?.sections?.addendum?.includes("<persistent_mode>") || previous?.sections?.addendum?.includes("<persistent_mode>");
-                if (!(await this.agent.continueQueued(persistent ? [update] : []))) return;
+                // Pi prepares the initial system message and subsequent loadout changes here.
+                // The queue owns the user input; do not replay it as a second prompt.
+                const loadout = messages.filter((message) => message.role === "system");
+                if (!(await this.agent.continueQueued(loadout))) return;
             } else await this.agent.prompt(messages);`,
 		);
 		change(

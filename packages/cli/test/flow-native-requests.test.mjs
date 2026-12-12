@@ -56,7 +56,7 @@ test("Anthropic native and summary requests disable server-side thread deltas", 
 test("native source capture distinguishes duplicate input by operation before context filtering", async (t) => {
 	const f = await nativeRequests(t, {
 		retainInputs: true,
-		contextTransform: async (messages) => structuredClone(messages).slice(1),
+		contextTransform: async (messages) => structuredClone(messages).filter((_, index) => index !== 1),
 	});
 	await f.session.followUp("same");
 	await f.session.followUp("same");
@@ -65,7 +65,8 @@ test("native source capture distinguishes duplicate input by operation before co
 	const records = await f.attachment.submissions.snapshot();
 	const [request] = await f.store.snapshot();
 	assert.equal(request.outcome, "success");
-	assert.equal(request.sourceCapture.count, 2);
+	assert.equal(request.sourceCapture.count, 3);
+	assert.equal(f.sent[0].messages[0].role, "system");
 	assert.equal(request.sourceCapture.members.length, 2);
 	assert.deepEqual(
 		request.sourceCapture.members.map((member) => member.operationId),
@@ -73,7 +74,7 @@ test("native source capture distinguishes duplicate input by operation before co
 	);
 	assert.deepEqual(
 		request.sourceCapture.members.map((member) => member.index),
-		[0, 1],
+		[1, 2],
 	);
 	assert.deepEqual(
 		request.sourceCapture.members.map((member) => member.queue),
@@ -448,7 +449,8 @@ for (const mode of ["reorder", "edit", "clone", "remove", "duplicate"])
 	test(`native context dispositions retain exact identity through ${mode}`, async (t) => {
 		const f = await nativeRequests(t, {
 			retainInputs: true,
-			contextTransform: async (messages) => {
+			contextTransform: async ([system, ...messages]) => {
+				assert.equal(system.role, "system");
 				if (mode === "reorder") return [...messages].reverse();
 				if (mode === "edit") {
 					messages[0].content[0].text = "edited";
@@ -494,7 +496,7 @@ for (const mode of ["reorder", "edit", "clone", "remove", "duplicate"])
 		);
 		assert.deepEqual(
 			context.members.map(({ sourceIndex }) => sourceIndex),
-			[0, 1],
+			[1, 2],
 		);
 		assert.equal(request.inclusion, undefined);
 		assert.equal(request.outcome, "success");
@@ -543,7 +545,8 @@ for (const mode of ["reorder", "clone", "remove", "duplicate"])
 		const f = await nativeRequests(t, {
 			retainInputs: true,
 			contextTransform: (messages) => messages,
-			modelTransform: (messages) => {
+			modelTransform: ([system, ...messages]) => {
+				assert.equal(system.role, "system");
 				if (mode === "reorder") return [...messages].reverse();
 				if (mode === "clone") return structuredClone(messages);
 				if (mode === "remove") return messages.slice(1);
@@ -702,7 +705,7 @@ for (const mode of ["filter", "clone", "edit"])
 			request.sourceCapture.model.members.map((member) => member.status),
 			expected,
 		);
-		if (mode === "filter") assert.equal(request.sourceCapture.model.members[1].index, 0);
+		if (mode === "filter") assert.equal(request.sourceCapture.model.members[1].index, 1);
 		assert.equal(request.outcome, "success");
 	});
 
@@ -900,7 +903,7 @@ for (const stage of ["context", "payload"])
 			f.session.agent.followUpMode = "all";
 			await f.session.continueQueued();
 			const [request] = await f.store.snapshot();
-			assert.deepEqual(request.requiredSources, [0, 1]);
+			assert.deepEqual(request.requiredSources, [1, 2]);
 			// Required content is judged at model conversion. A `context` transform runs before that
 			// checkpoint and still withholds; a `payload` transform runs after it, inside the trust
 			// boundary, so the request is transmitted and the edit is not detected.
@@ -1211,7 +1214,8 @@ test("partial cancellation preserves duplicate instruction identity and remainin
 	f.session.agent.followUpMode = "all";
 	await f.session.continueQueued();
 	const [held] = await f.store.snapshot();
-	await f.store.cancelSources(held.id, held.withheldPayload.hash, [0]);
+	assert.deepEqual(held.requiredSources, [1, 2]);
+	await f.store.cancelSources(held.id, held.withheldPayload.hash, [1]);
 	assert.equal(f.store.recoveryBlocked, true);
 	await f.store.authorizeRetry(held.id, held.withheldPayload.hash);
 	reject = false;

@@ -1,5 +1,28 @@
 export const extensionPath = "extensions/pi-multiloop/index.ts";
 
+// All resume entry points share this check before activation, timer renewal or dispatch.
+export function guardGoalResume(source, reverse = false) {
+	const signature = "  async function resumeLoop(ctx: ExtensionContext | ExtensionCommandContext, id: LaneId): Promise<LoopState | null> {";
+	const start = `${signature}\n    const state = reconstructState(ctx.cwd, id);\n    if (!state) return null;`;
+	const changes = [[start, `${start.replace("LoopState | null", "LoopState | string | null")}
+    if (isQuickGoal(state) && budgetExhausted(state)) {
+      return "Goal token budget reached. Raise or clear the cap with /goal tokens <N|off>, then resume.";
+    }`]];
+	for (const [indent, variable, target, tool] of [
+		[6, "state", "resolution.id", true],
+		[8, "resumed", "resolution.id", false],
+		[10, "resumed", "goalId(goal)", false],
+		[8, "state", "resolution.id", false],
+	]) {
+		const prefix = "\n" + " ".repeat(indent);
+		const call = `${prefix}const ${variable} = await resumeLoop(ctx, ${target});`;
+		const report = tool ? `return textResult(${variable});` : `{ ctx.ui.notify(${variable}, "error"); return; }`;
+		changes.push([call, `${call}${prefix}if (typeof ${variable} === "string") ${report}`]);
+	}
+	for (const [from, to] of reverse ? changes.reverse() : changes) source = reverse ? replace(source, to, from) : replace(source, from, to);
+	return source;
+}
+
 // Keep goal ownership, budget pauses and continuation scheduling inside multiloop.
 export function persistentGoals(source, reverse = false) {
 	const changes = [

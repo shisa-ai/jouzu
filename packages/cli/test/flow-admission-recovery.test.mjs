@@ -147,12 +147,12 @@ test("clear preserves partially cancelled source evidence", async (t) => {
 	f.session.agent.followUpMode = "all";
 	await f.session.continueQueued();
 	const [held] = await f.store.snapshot();
-	assert.equal(held.requiredSources.length, 2);
-	await f.store.cancelSources(held.id, held.withheldPayload.hash, [0]);
+	assert.deepEqual(held.requiredSources, [1, 2]);
+	await f.store.cancelSources(held.id, held.withheldPayload.hash, [1]);
 	assert.equal(await f.store.reset(), 1);
 	const [reset] = await f.store.snapshot();
 	assert.equal(reset.reset, true);
-	assert.deepEqual(reset.cancelledSources, [0]);
+	assert.deepEqual(reset.cancelledSources, [1]);
 	assert.deepEqual(reset.withheldPayload, held.withheldPayload);
 	assert.equal(f.store.recoveryBlocked, false);
 	assert.equal(await f.store.reset(), 0, "reset is idempotent");

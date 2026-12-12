@@ -9,7 +9,8 @@
 	"extension": {
 		"path": "extensions/pi-multiloop/index.ts",
 		"before": "c604712870e5adee55f1d977f54af736a40e9dfc4eb2f1f1684502d60a9e4b65",
-		"after": "366fce46bc825c5d3bf1e5f825044b0e7d38f910baf3e38f410f5ff0fbeaff0f",
+		"after": "54fae51abe31ffe5fc6d92c987a115b82d4973988738b6619a3119d877944be7",
+		"resumePreviousAfter": "366fce46bc825c5d3bf1e5f825044b0e7d38f910baf3e38f410f5ff0fbeaff0f",
 		"persistencePreviousAfter": "aa31e54aaf4af6a35ddd92e8944c0e8dee2db3e5f10c8822d733a6120e3aea38",
 		"continuationPreviousAfter": "9b9cc76d7a40f164eb7905c5e28ac521948216d97600aa30bad008be194cdb31",
 		"labelsPreviousAfter": "7f444ce96b899175ee63049cd900b531559e604424f89b34ee9f483ece22f17f",

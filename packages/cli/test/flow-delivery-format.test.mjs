@@ -111,8 +111,11 @@ test("registered custom delivery persists and converts identical text and image 
 	assert.equal(saved.customType, "jouzu-flow");
 	assert.equal(saved.display, true);
 	assert.deepEqual(saved.content, input.content);
-	assert.deepEqual(requests[0][0].content, input.content);
-	assert.equal(requests[0][0].role, "user");
+	assert.deepEqual(
+		requests[0].map((message) => message.role),
+		["system", "user"],
+	);
+	assert.deepEqual(requests[0][1].content, input.content);
 	assert.equal(input.inspect(requests[0])[0].disposition, "included");
 });
 

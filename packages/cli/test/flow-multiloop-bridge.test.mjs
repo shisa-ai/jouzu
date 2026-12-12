@@ -359,6 +359,36 @@ test("installed commands await campaign transitions and route explicit resumes t
 	assert.deepEqual(f.sends, []);
 });
 
+test("an exhausted goal refuses tool and command resumes before activating the lane", async (t) => {
+	const f = await fixture(t);
+	const transitions = [];
+	const intents = [];
+	t.after(
+		f.attachMultiloopFlow("session", {
+			version: 1,
+			submit: (intent) => intents.push(intent),
+			waiting: () => false,
+			changed() {},
+			async transition(lane, status) {
+				transitions.push({ ...lane, status });
+			},
+		}),
+	);
+	await f.command("goal", "--tokens 1 Check limits");
+	intents.at(-1).admitted();
+	await f.emit("agent_start");
+	await f.emit("agent_end", { messages: [{ role: "assistant", usage: { input: 2, output: 1 } }] });
+	const paused = transitions.at(-1);
+	assert.equal(paused.status, "paused");
+	const target = `${paused.lane}/${paused.runTag}`;
+	const result = await f.execute("multiloop_resume", { target });
+	assert.match(result.content[0].text, /Goal token budget reached/);
+	await f.command("multiloop", `resume ${target}`);
+	assert.match(f.notifications.at(-1), /Goal token budget reached/);
+	assert.equal(transitions.at(-1), paused);
+	assert.equal(intents.length, 1);
+});
+
 test("goal and measured loop lifecycle immediately update footer status", async (t) => {
 	const f = await fixture(t);
 	await f.command("goal", "Finish the status test");
