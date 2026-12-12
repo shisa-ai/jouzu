@@ -46,6 +46,9 @@ export function testInvocation(args, env = process.env, cwd = process.cwd()) {
 			throw new Error("JOUZU_TEST_CONCURRENCY must be an integer from 1 to 64.");
 		options.push(`--test-concurrency=${value}`);
 	}
+	// High-core hosts can otherwise starve short wall-clock watchdogs in unrelated suites.
+	if (!options.some((option) => option.startsWith("--test-concurrency=")))
+		options.push(`--test-concurrency=${Math.max(1, Math.min(8, availableParallelism() - 1))}`);
 	const files = new Set();
 	for (const pattern of patterns) {
 		const literal = resolve(cwd, pattern);

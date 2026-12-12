@@ -30,7 +30,8 @@ test("runner expands quoted globs, deduplicates files, and retains name filters"
 	const invocation = testInvocation(["--test-name-pattern", "pass=one", "*.test.mjs", path], {}, root);
 	assert.deepEqual(invocation.files, [path]);
 	assert.equal(invocation.cwd, root);
-	assert.deepEqual(invocation.options, ["--test-name-pattern=pass=one"]);
+	assert.equal(invocation.options[0], "--test-name-pattern=pass=one");
+	assert.match(invocation.options[1], /^--test-concurrency=[1-8]$/);
 	assert.equal(invocation.testTimeout, 120_000);
 	assert.equal(invocation.suiteTimeout, 600_000);
 	const result = run(path);
