@@ -16,9 +16,9 @@
 
 /** The pinned Pi provenance this record was taken from. */
 export const RELEASE_SURFACE_PI_PROVENANCE = {
-	version: "1.8.0",
-	tag: "v1.8.0",
-	commit: "867444aa64f64a5dd69efe74a620530fa5fd37ea",
+	version: "1.10.0",
+	tag: "v1.10.0",
+	commit: "23b38e60d3506a7fefc2b31db65e680f4d7a8350",
 } as const;
 
 /** `pi`, `service`, or a bundled release-extension package ID. */

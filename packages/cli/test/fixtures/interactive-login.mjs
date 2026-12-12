@@ -18,6 +18,7 @@ export function interactiveLoginHost(session, options = {}) {
 			},
 			setModel: (...args) => session.setModel(...args),
 			modelRuntime: {
+				getProvider: (id) => session.modelRuntime.getProvider(id),
 				login: (...args) => session.modelRuntime.login(...args),
 				getAvailableSnapshot: () => session.modelRuntime.getAvailableSnapshot(),
 				refresh: async (request) => {

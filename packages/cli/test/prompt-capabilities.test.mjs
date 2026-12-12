@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getCurrentSystemPrompt, getCurrentTools } from "@earendil-works/pi-ai";
-import { assistant, createFlowSession } from "../../../scripts/fixtures/pi-flow-session.mjs";
+import { assistant, createFlowSession, model } from "../../../scripts/fixtures/pi-flow-session.mjs";
 import { createFlowNoReplyExtension } from "../dist/flow-control/no-reply-tool.js";
 import { createFlowWaitExtension } from "../dist/flow-control/wait-tools.js";
 import { createJouzuPresentationExtension } from "../dist/presentation.js";
@@ -42,6 +42,22 @@ function capture(session) {
 	};
 	return requests;
 }
+
+test("model identity and guidance follow a pooled model switch in the same session", async (t) => {
+	const { session } = await createFlowSession(t, {
+		model: { ...model, id: "pool/gpt-6.3-astra", name: "Astra" },
+		extensions: [createJouzuPresentationExtension({}, {})],
+	});
+	await session.bindExtensions({ mode: "json" });
+	const requests = capture(session);
+	await session.prompt("First");
+	await session.setModel({ ...model, id: "pool/qwen4", name: "Qwen4" });
+	await session.prompt("Second");
+	assert.match(requests[0].prompt, /Astra .*pool\/gpt-6\.3-astra/);
+	assert.match(requests[0].prompt, /Carry authorized work/);
+	assert.match(requests[1].prompt, /Qwen4 .*pool\/qwen4/);
+	assert.doesNotMatch(requests[1].prompt, /gpt-6\.3-astra|Carry authorized work/);
+});
 
 test("real sessions update routing and skills with the declared tool set without rewriting the leading prompt", async (t) => {
 	let api;

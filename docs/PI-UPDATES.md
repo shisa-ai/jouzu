@@ -87,6 +87,13 @@ Review all generated manifest and lock changes before qualification. Run focused
 
 ## Update log
 
+### Pi 1.10.0
+
+- **Provenance:** The npm tarball matches the registry SHA-512 and build attestation. The attestation and Git tag `v1.10.0` identify `23b38e60d3506a7fefc2b31db65e680f4d7a8350`. npm reports no separate `gitHead`.
+- **Dependencies:** The embedded runtime and schema packages use 1.10.0. Pi Server and Protocol stay at 1.1.0. Both lockfiles select minimatch 11.0.12, css-what 8.1.0, Hono 4.13.24 and its Node adapter 2.1.11. The Node minimum and native package set are unchanged.
+- **Integration:** The system prompt now identifies the active model. A session test switches from pooled Astra to Qwen and checks that the model name changes and GPT guidance clears. The OpenAI and Codex catalogs include GPT-6.3 Astra. Jouzu keeps deferred MCP discovery; the new pending namespace API does not require enabling codemode. The existing prompt, queue, provider, path and clipboard transforms still apply.
+- **Interface:** Pi supports provider-specific sign-in labels and warns about invalid keybindings. The Radius startup animation is disabled in this build; the contract checks the guard. The new `radiusIntroShown` setting records whether the intro has played. These changes add no localization hook or default keybinding.
+
 ### Pi 1.8.0 — qualified locally
 
 - **Provenance:** npm's SHA-512 digest matches the published tarball and build attestation. The attestation names `v1.8.0` at `867444aa64f64a5dd69efe74a620530fa5fd37ea`, the same commit as the Git tag. The registry does not report a separate `gitHead`.

@@ -11,6 +11,7 @@ function session(before, after = before) {
 		model: before,
 		setModel: async () => assert.fail("completion must not replace a selected model"),
 		modelRuntime: {
+			getProvider: () => ({ auth: {} }),
 			login: async () => {
 				result.model = after;
 			},

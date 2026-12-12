@@ -1,15 +1,15 @@
 {
 	"schemaVersion": 1,
 	"package": "@earendil-works/pi-ai",
-	"version": "1.8.0",
+	"version": "1.10.0",
 	"files": {
 		"dist/compat.js": {
-			"before": "df55dca273cb2a7053187b7b29d0fe5b91966a5099ab02d2efe38bb31c3f9738",
-			"after": "b5f7c048f1916c0194231ff14f7136ce660973a369a590a9e971f31ee49d972f"
+			"before": "48d3b296abed435ee3ae1f3de5ed1b98c1459cb4cfbccffd5e97c626e77c3337",
+			"after": "e7082756037bc1719e2110177ee0cde48d6473fc3f2822174ed91e369074db45"
 		},
 		"dist/compat.d.ts": {
-			"before": "a019947050719ef61fdca8a8aa6791df61f9706ac16ac58cfe1a150076038aae",
-			"after": "acd6d371511698cd347531e7050259cf04180433d67bee7ffc98ba6eb54de0c0"
+			"before": "4ba5c8208ce12fd3f7d8d6fcce1c4282bb0f0553e13ed5829535cd2e835b000a",
+			"after": "f4959c2a434c6686dd043974594f9e3d8cf11165d330b8e76a025fc4cdedfda9"
 		},
 		"dist/api/openai-completions.js": {
 			"before": "528d9347477e0362545abf35a84a59bb8f5e74d3627011564f77b67f28c12a1c",
@@ -36,8 +36,8 @@
 			"after": "c0ea9875e08683d641c2bb5a1e3bb133bdfddfb076a5441a7972c58d5f2a5aca"
 		},
 		"dist/utils/retry.js": {
-			"before": "d748b789f34cb77a996e6d091f68f78edc81b9479554f067c44deaafec36b8a2",
-			"after": "0853f0b15efe44dafa17bd43e3076ca6888d9d1404a9340dbd2d3e39fe5b51ab"
+			"before": "63aa19ba9d4ccfea40b329747a5be0ec384b28a678579c393c4f1120dc5caa05",
+			"after": "e6430b8308784f376092d399e70b877aa17a295f962e96d749dd2032e33a4fb9"
 		}
 	}
 }

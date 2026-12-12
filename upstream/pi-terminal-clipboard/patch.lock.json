@@ -1,7 +1,7 @@
 {
 	"schemaVersion": 1,
 	"package": "@earendil-works/pi-coding-agent",
-	"version": "1.8.0",
+	"version": "1.10.0",
 	"files": {
 		"dist/utils/clipboard.js": {
 			"before": "827e4cd774a522ffa6d2ccb74c0ca912614c49f1470c1a438bd51d4f7b3b6eef",
