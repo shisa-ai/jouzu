@@ -1165,6 +1165,10 @@ export interface MainOptions {
 			'        if (trigger.messageType === "custom") {\n            messages.push(trigger.message);\n        }\n        else {',
 			'        if (trigger.messageType === "custom") {\n            messages.push(trigger.message);\n        }\n        else if (trigger.messageType !== "queued") {',
 		);
+		change(
+			"        messages.push(...this._pendingNextTurnMessages);\n        this._pendingNextTurnMessages = [];",
+			'        if (trigger.messageType !== "queued") messages.push(...this._pendingNextTurnMessages.splice(0));',
+		);
 		// Agent-turn retries use a longer, jittered ramp than Pi's default. Summaries keep a short
 		// budget so a stalled compaction cannot hold the session for the agent-turn budget.
 		change(
@@ -1236,10 +1240,8 @@ export interface MainOptions {
 		change(
 			"            await this.agent.prompt(messages);",
 			`            if (trigger.messageType === "queued") {
-                // Pi prepares the initial system message and subsequent loadout changes here.
-                // The queue owns the user input; do not replay it as a second prompt.
-                const loadout = messages.filter((message) => message.role === "system");
-                if (!(await this.agent.continueQueued(loadout))) return;
+                // The queue owns user input. Only consume pending context after admission.
+                if (!(await this.agent.continueQueued(messages, () => this._pendingNextTurnMessages.splice(0)))) return;
             } else await this.agent.prompt(messages);`,
 		);
 		change(

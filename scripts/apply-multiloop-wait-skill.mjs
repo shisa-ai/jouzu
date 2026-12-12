@@ -9,6 +9,7 @@ import {
 	notifyMultiloopLabels,
 	persistentGoals,
 	preservePendingMultiloopContinuations,
+	recoverGoalBudget,
 	transformMultiloopAutonomy,
 	transformMultiloopFlow,
 } from "./multiloop-flow-transform.mjs";
@@ -59,6 +60,7 @@ export async function applyMultiloopWaitSkill(packageRoot, checkOnly = false) {
 			checkOnly ||
 			![
 				lock.extension.before,
+				lock.extension.budgetPreviousAfter,
 				lock.extension.resumePreviousAfter,
 				lock.extension.persistencePreviousAfter,
 				lock.extension.retainedPreviousAfter,
@@ -69,7 +71,9 @@ export async function applyMultiloopWaitSkill(packageRoot, checkOnly = false) {
 		)
 			throw new Error("Multiloop extension source hash differs.");
 		let changed = extension;
-		if (extensionDigest === lock.extension.resumePreviousAfter) {
+		if (extensionDigest === lock.extension.budgetPreviousAfter) {
+			changed = persistentGoals(guardGoalResume(extension, true), true);
+		} else if (extensionDigest === lock.extension.resumePreviousAfter) {
 			changed = persistentGoals(extension, true);
 		} else if (extensionDigest === lock.extension.before) {
 			changed = transformMultiloopFlow(extension);
@@ -80,7 +84,7 @@ export async function applyMultiloopWaitSkill(packageRoot, checkOnly = false) {
 			if (extensionDigest !== lock.extension.previousAfter) changed = driveMultiloopAfterOtherTurns(changed);
 			changed = preservePendingMultiloopContinuations(transformMultiloopAutonomy(changed));
 		}
-		changed = guardGoalResume(persistentGoals(changed));
+		changed = recoverGoalBudget(guardGoalResume(persistentGoals(changed)));
 		if (sha(changed) !== lock.extension.after) throw new Error("Multiloop flow transform differs.");
 		writes.push([join(packageRoot, extensionPath), changed]);
 	}

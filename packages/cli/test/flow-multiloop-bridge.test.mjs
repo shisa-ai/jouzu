@@ -389,6 +389,36 @@ test("an exhausted goal refuses tool and command resumes before activating the l
 	assert.equal(intents.length, 1);
 });
 
+for (const persistent of [false, true])
+	test(`saved budget recovery after restart, persistent=${persistent}`, async (t) => {
+		const f = await fixture(t);
+		let policy;
+		f.events.on("jouzu:persistent-goal-options", (options) =>
+			Object.assign(options, { args: "--tokens 3 Test restart", persistence: { durationMs: 5000 } }),
+		);
+		f.events.on("jouzu:persistent-goal", (value) => {
+			if (value.active) policy = value;
+		});
+		await f.command("goal", persistent ? "--persistent Test restart" : "--tokens 3 Test restart");
+		await f.emit("agent_start");
+		const message = { role: "assistant", usage: { input: 2, output: 1 } };
+		await f.emit("message_end", { message });
+		// A deadline can expire while the assistant's tool is still running.
+		if (persistent) await policy.pause();
+		await f.emit("turn_end", { message });
+		await f.emit("agent_end", { messages: persistent ? [] : [message] });
+		const reopened = await fixture(t);
+		reopened.ctx.cwd = f.ctx.cwd;
+		await reopened.emit("session_start");
+		await reopened.command("goal", "resume");
+		assert.match(reopened.notifications.at(-1), /Goal token budget reached/);
+		await reopened.command("goal", "tokens");
+		assert.doesNotMatch(reopened.notifications.at(-1), /No goal/);
+		await reopened.command("goal", persistent ? "tokens 4" : "tokens off");
+		await reopened.command("goal", "resume");
+		assert.equal(reopened.statuses.get("multiloop"), "multiloop: 1 running");
+	});
+
 test("goal and measured loop lifecycle immediately update footer status", async (t) => {
 	const f = await fixture(t);
 	await f.command("goal", "Finish the status test");

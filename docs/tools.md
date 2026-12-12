@@ -90,6 +90,9 @@ The goal has its own budget and uses the goal completion check. Its time limit
 pauses the goal. `/goal resume` grants another interval. Use `/goal tokens`
 to inspect its token cap. If you've spent the budget, raise the cap with
 `/goal tokens 100k` or remove it with `/goal tokens off` before resuming.
+After a restart, `/goal tokens` selects the only paused goal if none is attached.
+For a specific saved goal, use `/goal tokens 750k <lane/run-tag>` or
+`/goal tokens off <lane/run-tag>`. Use `/goal` to list the IDs.
 `/persistent off` does not stop a goal.
 
 Token limits use reported input and output, excluding separate cache counts.

@@ -28,6 +28,27 @@ for (const initialized of [false, true])
 		assert.equal(requests.length, 1);
 	});
 
+test("queued work keeps next-turn and extension context in order across a denied claim", async (t) => {
+	const custom = (customType) => ({ customType, content: customType, display: false });
+	const { session, requests } = await createFlowSession(t, {
+		extensions: [(pi) => pi.on("before_agent_start", () => ({ message: custom("extension-context") }))],
+	});
+	await session.sendCustomMessage(custom("pending-context"), { deliverAs: "nextTurn" });
+	session.agent.followUp(message("queued"));
+	let admitted = false;
+	session.agent.flowCheckpoints = { beforeQueueClaim: () => admitted };
+	await session.continueQueued();
+	assert.equal(requests.length, 0);
+	admitted = true;
+	await session.continueQueued();
+	assert.deepEqual(
+		session.messages.filter((m) => m.role !== "system" && m.role !== "assistant").map((m) => m.customType ?? m.role),
+		["user", "pending-context", "extension-context"],
+	);
+	await session.prompt("again");
+	assert.equal(session.messages.filter((m) => m.customType === "pending-context").length, 1);
+});
+
 test("another queued run cannot enter during native execution", async (t) => {
 	const { session, requests } = await createFlowSession(t);
 	const entered = deferred(),

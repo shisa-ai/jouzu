@@ -1,5 +1,42 @@
 export const extensionPath = "extensions/pi-multiloop/index.ts";
 
+// Resolve saved budget targets without activating a lane. Charge observed usage
+// before removing a paused goal from the states settled by agent_end.
+export function recoverGoalBudget(source, reverse = false) {
+	const changes = [
+		['  pi.on("turn_end", (event) => {\n    const usage = collectAssistantUsage([event.message]);', '  // Charge a finalized response even if the deadline interrupts its tools.\n  pi.on("message_end", (event) => {\n    const usage = collectAssistantUsage([event.message]);'],
+		['      const command = parseGoalCommand(options.args);', `      const budgetTarget = !options.persistence && /^tokens(?:\\s+(\\S+))?\\s+([^\\s/]+\\/[^\\s/]+)$/i.exec(trimmed);
+      const command = parseGoalCommand(budgetTarget ? "tokens " + (budgetTarget[1] ?? "") : options.args);`],
+		['      const goal = attachedQuickGoal();\n\n      switch (command.kind)', `      let goal = attachedQuickGoal();
+      if ((command.kind === "showBudget" || command.kind === "setBudget") && (budgetTarget || !goal)) {
+        const target = budgetTarget?.[2];
+        const saved = goals.filter(loop => loop.status !== "archived" && (target ? formatLaneId(loop) === target : loop.status === "paused"));
+        if (saved.length === 1) {
+          const key = stateKey(saved[0]);
+          goal = activeStates.get(key) ?? (pausedQuickGoal && stateKey(pausedQuickGoal) === key ? pausedQuickGoal : loadState(ctx.cwd, saved[0]));
+        } else if (target || saved.length > 1) {
+          ctx.ui.notify("Select a saved goal with /goal tokens [N|off] <lane/run-tag>. Use /goal to list goals.", "error");
+          return;
+        }
+      }
+
+      switch (command.kind)`],
+		['              "  /goal tokens <N|off>         Change or remove the token cap.",','              "  /goal tokens [N|off] [lane/run-tag]   Inspect, change or remove a saved goal cap.",'],
+		['    await multiloopFlow(ctx.sessionManager.getSessionId())?.transition?.(id, "paused");\n    state.status = "paused";', `    await multiloopFlow(ctx.sessionManager.getSessionId())?.transition?.(id, "paused");
+    // If agent_end won the race it already accounted for this turn. Otherwise
+    // this state will be absent from accountTurn; other lanes still need observed.
+    if (agentRunning && isQuickGoal(state) && activeStates.get(key) === state) {
+      const accounting = readAccounting(state);
+      accounting.inputTokens += observed.input;
+      accounting.outputTokens += observed.output;
+      state.accounting = accounting;
+    }
+    state.status = "paused";`],
+	];
+	for (const [from, to] of reverse ? changes.reverse() : changes) source = reverse ? replace(source, to, from) : replace(source, from, to);
+	return source;
+}
+
 // All resume entry points share this check before activation, timer renewal or dispatch.
 export function guardGoalResume(source, reverse = false) {
 	const signature = "  async function resumeLoop(ctx: ExtensionContext | ExtensionCommandContext, id: LaneId): Promise<LoopState | null> {";

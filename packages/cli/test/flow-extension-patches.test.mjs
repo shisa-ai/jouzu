@@ -131,6 +131,7 @@ for (const stage of [
 	"labelsPreviousAfter",
 	"persistencePreviousAfter",
 	"resumePreviousAfter",
+	"budgetPreviousAfter",
 ]) {
 	test(`multiloop upgrades ${stage} without writing during check-only`, async (t) => {
 		const f = await extensionPatchFixture(t, "multiloop", process.env.JOUZU_MULTILOOP_SOURCE);
