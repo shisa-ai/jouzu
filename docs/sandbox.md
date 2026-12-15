@@ -111,6 +111,8 @@ For tools that honor `HTTPS_PROXY`, set `JOUZU_SANDBOX_NETWORK=public-443` with 
 
 Commands still run in a separate network namespace. A host proxy accepts HTTP CONNECT for TCP port 443 only. It resolves names on the host, rejects private, loopback, link-local, reserved and host interface addresses, and connects to a checked IPv4 address. Clients that ignore the proxy have no direct internet route. The proxy does not inspect encrypted traffic, require TLS inside the tunnel or prevent uploads. Publicly numbered internal services and public addresses forwarded back to local services can still be reachable. DNS queries and readable project data can leave the machine. Keep networking off for sensitive work.
 
+For an offline step in a connected session, ask the model to set `network: "off"` on `workspace_shell` or when starting a `workspace_job`. Jouzu omits the proxy for that command and records the effective network mode in its shell receipt. This does not change running jobs or later commands. To require offline execution for the entire session, set `JOUZU_SANDBOX_NETWORK=off` at launch.
+
 ### Limit the proxy to specific hosts
 
 Set `JOUZU_SANDBOX_HOSTS` alongside `JOUZU_SANDBOX_NETWORK=public-443` to restrict the host names or public IPv4 addresses the proxy accepts. Use a comma-separated list without spaces, ports or wildcards. For example:

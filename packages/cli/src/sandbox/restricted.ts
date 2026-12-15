@@ -362,7 +362,13 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 		await closeRoots();
 		throw new Error("SANDBOX_PATH_DENIED");
 	}
-	async function shell(command: string, signal?: AbortSignal, probe = false, pipe?: ServerPipe) {
+	async function shell(
+		command: string,
+		signal?: AbortSignal,
+		options: { probe?: boolean; pipe?: ServerPipe; network?: "off" } = {},
+	) {
+		const { probe, pipe } = options;
+		if (options.network !== undefined && options.network !== "off") throw new Error("SANDBOX_INVALID_NETWORK");
 		const staging = await mkdtemp("/tmp/jz-source-");
 		const source = join(staging, "project");
 		let proxy: Awaited<ReturnType<typeof openProxy>> | undefined;
@@ -382,7 +388,7 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 					throw error;
 				}
 			}
-			if (network === "public-443") proxy = await openProxy(staging, hosts);
+			if (network === "public-443" && options.network !== "off") proxy = await openProxy(staging, hosts);
 			return await execute({ source, shared: extra, command, proxy: proxy?.path, pipe }, limits, signal);
 		} finally {
 			proxy?.close();
@@ -404,7 +410,7 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 			'grep -Eq "^NoNewPrivs:[[:space:]]+1$" /proc/self/status',
 			`readlink ${namespaces.join(" ")}`,
 		].join("\n");
-		const actual = (await shell(check, undefined, true)).trimEnd().split("\n");
+		const actual = (await shell(check, undefined, { probe: true })).trimEnd().split("\n");
 		if (
 			actual.length !== host.length ||
 			actual.some((id, i) => !/^\w+:\[\d+\]$/.test(id) || id === host[i] || id.split(":")[0] !== host[i].split(":")[0])
@@ -455,7 +461,7 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 			? (input: McpAction, abort?: AbortSignal) =>
 					run(() => {
 						const signal = abort ? AbortSignal.any([abort, lifetime.signal]) : lifetime.signal;
-						return requestMcp(input, signal, (pipe) => shell(server, signal, false, pipe));
+						return requestMcp(input, signal, (pipe) => shell(server, signal, { pipe }));
 					})
 			: undefined,
 		commitIdentity,
@@ -507,8 +513,10 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 		write: (path: string, content: string) => run(() => workspace.write(path, content)),
 		edit: (...args: Parameters<typeof workspace.edit>) => run(() => workspace.edit(...args)),
 		close: () => (closing ??= shutdown()),
-		shell: (command: string, signal?: AbortSignal) =>
-			run(() => shell(command, signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal)),
+		shell: (command: string, signal?: AbortSignal, restriction?: "off") =>
+			run(() =>
+				shell(command, signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal, { network: restriction }),
+			),
 	};
 }
 export type Restricted = Awaited<ReturnType<typeof openRestricted>>;

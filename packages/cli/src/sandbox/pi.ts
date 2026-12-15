@@ -121,6 +121,11 @@ export async function sandboxSession(
 		);
 	}
 	const tools = inspectionTools(false);
+	const network = Type.Optional(
+		Type.Literal("off", {
+			description: "Disable network access for this command only. Omit to inherit the launch policy.",
+		}),
+	);
 	const jobs = "shell" in view ? turnJobs(view, access) : undefined;
 	if (jobs) {
 		const name = "workspace_job";
@@ -133,6 +138,7 @@ export async function sandboxSession(
 				parameters: Type.Object({
 					action: Type.Union([Type.Literal("start"), Type.Literal("wait"), Type.Literal("stop")]),
 					command: Type.Optional(Type.String()),
+					network,
 					id: Type.Optional(Type.String()),
 				}),
 				async execute(_id, input, signal) {
@@ -272,11 +278,14 @@ export async function sandboxSession(
 				name: shell,
 				label: shell,
 				description: `Run Bash in a fresh filtered copy of the project. Deadline: ${view.limits.timeoutSeconds}s. Network: ${view.network}${view.hosts ? ` (${view.hosts.join(", ")})` : ""}. Read-only input mounts: ${JSON.stringify(view.shared ? ["/shared"] : [])}. Additional directory exclusions: ${JSON.stringify(view.omittedDirectories)}. Changes are discarded. Use workspace_edit or workspace_write for persistent changes.`,
-				parameters: Type.Object({ command: Type.String() }),
-				async execute(_id, { command }, signal) {
+				parameters: Type.Object({ command: Type.String(), network }),
+				async execute(_id, input, signal) {
 					return {
 						content: [
-							{ type: "text", text: await access.record(shell, { command }, () => view.shell(command, signal)) },
+							{
+								type: "text",
+								text: await access.record(shell, input, () => view.shell(input.command, signal, input.network)),
+							},
 						],
 						details: undefined,
 					};

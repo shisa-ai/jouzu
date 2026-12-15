@@ -9,6 +9,7 @@ interface Job {
 interface Request {
 	action: string;
 	command?: string;
+	network?: "off";
 	id?: string;
 }
 
@@ -16,7 +17,7 @@ interface Request {
 export function turnJobs(view: Restricted, access: ReturnType<typeof permissions>) {
 	const jobs = new Map<string, Job>();
 	async function request(input: Request, signal?: AbortSignal) {
-		const { action, command, id } = input;
+		const { action, command, id, network } = input;
 		if (action === "start" && command?.trim() && id === undefined) {
 			if (signal?.aborted) throw new Error("SANDBOX_CANCELLED");
 			if (jobs.size >= 2) throw new Error("SANDBOX_JOB_LIMIT");
@@ -24,7 +25,7 @@ export function turnJobs(view: Restricted, access: ReturnType<typeof permissions
 			const controller = new AbortController();
 			const lifetime = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
 			const result = access
-				.record("workspace_shell", { command, jobId }, () => view.shell(command, lifetime))
+				.record("workspace_shell", { command, jobId, network }, () => view.shell(command, lifetime, network))
 				.then(
 					(output) => ({ id: jobId, state: "success", output }),
 					(error) => {
@@ -36,7 +37,7 @@ export function turnJobs(view: Restricted, access: ReturnType<typeof permissions
 			jobs.set(jobId, { controller, result });
 			return { id: jobId, state: "started" };
 		}
-		if (!id || command !== undefined || (action !== "wait" && action !== "stop"))
+		if (!id || command !== undefined || network !== undefined || (action !== "wait" && action !== "stop"))
 			throw new Error("SANDBOX_JOB_INVALID");
 		const job = jobs.get(id);
 		if (!job) throw new Error("SANDBOX_JOB_UNKNOWN");

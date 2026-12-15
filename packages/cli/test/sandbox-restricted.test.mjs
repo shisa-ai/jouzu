@@ -115,7 +115,26 @@ test("optional public proxy rejects loopback through the real sandbox bridge", {
 	const initial = process.env.JOUZU_SANDBOX_NETWORK;
 	try {
 		process.env.JOUZU_SANDBOX_NETWORK = "public-443";
-		const { view } = await setup(t);
+		const { view, paths } = await setup(t);
+		const session = await sandboxSession(view, paths);
+		t.after(() => session.dispose());
+		const call = async (name, input) =>
+			(await session.agent.state.tools.find((tool) => tool.name === name).execute("id", input)).content[0].text;
+		const offline = {
+			network: "off",
+			command: 'test ! -e /connect.sock && test -z "$HTTPS_PROXY$https_proxy" && echo offline',
+		};
+		assert.equal(await call("workspace_shell", offline), "offline\n");
+		const { id } = JSON.parse(await call("workspace_job", { action: "start", ...offline }));
+		assert.equal(JSON.parse(await call("workspace_job", { action: "wait", id })).output, "offline\n");
+		assert.equal(await call("workspace_shell", { command: "test -S /connect.sock && echo online" }), "online\n");
+		const audit = join(paths.stateDir, "sandbox", "audit");
+		const modes = readdirSync(audit)
+			.map((file) => JSON.parse(readFileSync(join(audit, file), "utf8")))
+			.filter((r) => r.tool === "workspace_shell")
+			.map((r) => r.network)
+			.sort();
+		assert.deepEqual(modes, ["off", "off", "public-443"]);
 		const result = await view.shell(
 			`exec 5<>/dev/tcp/127.0.0.1/8181; printf 'CONNECT 127.0.0.1:443 HTTP/1.1\\r\\nHost: fixture\\r\\n\\r\\n' >&5; head -1 <&5`,
 		);
@@ -131,6 +150,7 @@ test("restricted process limits match status, reject invalid timeouts and stop d
 }, async (t) => {
 	const { view, root, paths } = await setup(t);
 	assert.equal(view.limits.timeoutSeconds, 120);
+	await assert.rejects(view.shell("echo forbidden", undefined, "public-443"), /SANDBOX_INVALID_NETWORK/);
 	const prior = process.env.JOUZU_SANDBOX_TIMEOUT;
 	let short;
 	try {

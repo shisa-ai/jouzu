@@ -180,6 +180,12 @@ export function permissions(
 			policy: revoked ? digest([revoked.settings, project]) : policy,
 			tool,
 			input: digest(input),
+			network:
+				tool === "workspace_shell" && "network" in view
+					? input && typeof input === "object" && "network" in input && input.network === "off"
+						? "off"
+						: view.network
+					: undefined,
 			started,
 			backend: profile === "inspect" ? "linux-dirfd" : "linux-bubblewrap",
 		};
