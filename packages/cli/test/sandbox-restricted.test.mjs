@@ -329,6 +329,60 @@ test("closing a restricted session cancels running shells and drains staging bef
 	}
 });
 
+test("linked worktrees allow project edits but keep both Git indexes outside the sandbox", {
+	skip: !linux || probe.status !== 0,
+}, async (t) => {
+	const base = mkdtempSync("/tmp/jz-linked-");
+	t.after(() => rmSync(base, { recursive: true, force: true }));
+	const paths = resolveJouzuPaths({ homeOverride: join(base, "state") });
+	const main = join(base, "repos/main"),
+		linked = join(base, "repos/linked");
+	mkdirSync(main, { recursive: true });
+	const git = (cwd, ...args) =>
+		childProcess
+			.execFileSync("/usr/bin/git", args, {
+				cwd,
+				encoding: "utf8",
+				env: { PATH: "/usr/bin", HOME: base, GIT_CONFIG_NOSYSTEM: "1" },
+			})
+			.trim();
+	git(main, "init", "-q", "-b", "main");
+	writeFileSync(join(main, "tracked"), "base\n");
+	git(main, "add", "tracked");
+	git(main, "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid", "commit", "-qm", "base");
+	git(main, "worktree", "add", "-qb", "linked", linked);
+	const files = [
+		join(main, ".git/index"),
+		join(linked, ".git"),
+		join(git(linked, "rev-parse", "--absolute-git-dir"), "index"),
+	];
+	const snapshot = () => files.map((file) => readFileSync(file));
+	const original = snapshot();
+	const before = git(linked, "rev-parse", ":tracked");
+	const prior = process.env.JOUZU_SANDBOX_GIT;
+	try {
+		process.env.JOUZU_SANDBOX_GIT = "stage";
+		for (const profile of ["restricted", "workspace"]) {
+			const view = await openRestricted(linked, paths, profile);
+			try {
+				await view.write("tracked", `${profile}\n`);
+				assert.equal(await view.shell("test ! -e .git && cat tracked", undefined, "off"), `${profile}\n`);
+				const after = git(linked, "hash-object", "tracked");
+				await assert.rejects(view.read(".git"), /SANDBOX_PATH_DENIED/);
+				await assert.rejects(view.write(".git", "replacement"), /SANDBOX_PATH_DENIED/);
+				await assert.rejects(view.gitDiff("tracked"), /SANDBOX_PATH_DENIED/);
+				await assert.rejects(view.gitStage("tracked", before, after), /SANDBOX_PATH_DENIED/);
+				assert.deepEqual(snapshot(), original);
+			} finally {
+				await view.close();
+			}
+		}
+	} finally {
+		if (prior === undefined) delete process.env.JOUZU_SANDBOX_GIT;
+		else process.env.JOUZU_SANDBOX_GIT = prior;
+	}
+});
+
 test("Git review uses literal files and ignores repository configuration", {
 	skip: !linux || probe.status !== 0,
 }, async (t) => {

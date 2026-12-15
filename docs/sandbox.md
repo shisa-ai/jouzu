@@ -109,7 +109,9 @@ Leave the variable unset to disable this tool. `--sandbox-status` shows the comm
 
 ## Review unstaged changes
 
-Set `JOUZU_SANDBOX_GIT=diff` with `JOUZU_SANDBOX=restricted` to enable `workspace_diff`. Run at the root of a standard Git checkout with a `.git` directory, a self-contained index and local objects. The tool compares one existing tracked regular file against its index entry. The model can see removed text as well as additions, so use this only when the indexed content can be shared with the provider.
+Set `JOUZU_SANDBOX_GIT=diff` with `JOUZU_SANDBOX=restricted` to enable `workspace_diff`. Run at the root of a standard Git checkout with a `.git` directory, a self-contained index and local objects. In a linked worktree, you can edit project files and run tests, but the sandbox does not follow the `.git` file to another directory. Review and stage those changes yourself on the host.
+
+The tool compares one existing tracked regular file against its index entry. The model can see removed text as well as additions, so use this only when the indexed content can be shared with the provider.
 
 Jouzu runs `/usr/bin/git` offline with read-only access to the file, index and object directory. It uses a temporary Git directory without the repository's configuration or hooks. This does not give `workspace_shell` Git access. The default is `JOUZU_SANDBOX_GIT=off`. Changing this setting makes saved grants inactive.
 
