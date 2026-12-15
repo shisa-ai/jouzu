@@ -2,7 +2,7 @@ import { isUtf8 } from "node:buffer";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readlink, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { JouzuPaths } from "../paths.js";
 import { validBranch } from "./git-stage.js";
 import { generatedDirectories, type Inspection, openInspection, openWorkspace } from "./inspect.js";
@@ -304,13 +304,17 @@ async function guardCopy(directory: string) {
 		if (!(await exited)) throw new Error("SANDBOX_CLEANUP_FAILED_EFFECTS_UNKNOWN");
 	};
 }
-export async function openRestricted(directory: string, paths: JouzuPaths) {
+export async function openRestricted(
+	directory: string,
+	paths: JouzuPaths,
+	profile: "restricted" | "workspace" = "restricted",
+) {
 	const limits = processLimits();
 	const omit = new Set(generatedDirectories);
 	const include = process.env.JOUZU_SANDBOX_INCLUDE;
 	if (include)
 		for (const name of include.split(",")) if (!omit.delete(name)) throw new Error("SANDBOX_INVALID_INCLUDE");
-	const network = process.env.JOUZU_SANDBOX_NETWORK ?? "off";
+	const network = process.env.JOUZU_SANDBOX_NETWORK ?? (profile === "workspace" ? "public-443" : "off");
 	if (network !== "off" && network !== "public-443") throw new Error("SANDBOX_INVALID_NETWORK");
 	const hosts = networkHosts(network, process.env.JOUZU_SANDBOX_HOSTS);
 	const git = process.env.JOUZU_SANDBOX_GIT ?? "off";
@@ -343,8 +347,18 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 	try {
 		const configured = process.env.JOUZU_SANDBOX_READ_ROOTS;
 		const roots: unknown = configured === undefined ? [] : JSON.parse(configured);
-		if (!Array.isArray(roots) || roots.length > 16 || (configured !== undefined && !roots.length))
+		if (
+			!Array.isArray(roots) ||
+			roots.length > 16 ||
+			(profile === "restricted" && configured !== undefined && !roots.length)
+		)
 			throw new Error("SANDBOX_PATH_DENIED");
+		if (profile === "workspace" && configured === undefined) {
+			const parent = dirname(workspace.root);
+			const input = await openInspection(parent, paths, true);
+			readRoots.push(input);
+			if (input.root !== parent) throw new Error("SANDBOX_PATH_DENIED");
+		}
 		const pinned = [workspace.root];
 		for (const path of selected === undefined ? roots : [selected, ...roots]) {
 			if (
@@ -457,6 +471,7 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 	}
 	return {
 		root: workspace.root,
+		profile,
 		shared: shared ? readOnly(shared) : undefined,
 		readRoots: readRoots.map(readOnly),
 		identity: workspace.identity,

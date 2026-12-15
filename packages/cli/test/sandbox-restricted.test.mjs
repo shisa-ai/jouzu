@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import childProcess, { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+	chmodSync,
 	existsSync,
 	linkSync,
 	mkdirSync,
@@ -519,6 +520,80 @@ test("foreground shell saves only successful UTF-8 stdout to a checked destinati
 		syncBuiltinESMExports();
 	}
 	assert.equal(await view.read("generated"), "concurrent");
+});
+test("workspace defaults to parent reads and a public proxy, with independent offline and read overrides", {
+	skip: !linux || probe.status !== 0,
+}, async (t) => {
+	const { root, paths, base } = await setup(t);
+	const group = join(root, "repos"),
+		project = join(group, "app"),
+		lib = join(group, "library");
+	mkdirSync(project, { recursive: true });
+	mkdirSync(lib);
+	writeFileSync(join(lib, "note"), "reference");
+	writeFileSync(join(lib, ".env"), "secret");
+	const status = (cwd, extra = {}) =>
+		spawnSync(process.execPath, [fileURLToPath(new URL("../dist/cli.js", import.meta.url)), "--sandbox-status"], {
+			cwd,
+			env: { PATH: process.env.PATH, HOME: base, JOUZU_HOME: paths.configDir, JOUZU_SANDBOX: "workspace", ...extra },
+			encoding: "utf8",
+			timeout: 10000,
+		});
+	const offline = { JOUZU_SANDBOX_NETWORK: "off" };
+	const result = status(project, offline);
+	assert.equal(result.status, 0, result.stderr);
+	const info = JSON.parse(result.stdout);
+	assert.equal(info.profile, "workspace");
+	assert.equal(info.network, false);
+	assert.deepEqual(info.readRoots, [group]);
+	assert.equal(info.root, project);
+	assert.equal(status(root, offline).status, 1);
+	chmodSync(group, 0o777);
+	assert.match(status(project, offline).stderr, /SANDBOX_PATH_DENIED/);
+	chmodSync(group, 0o700);
+	assert.equal(status(root, { ...offline, JOUZU_SANDBOX_READ_ROOTS: "[]" }).status, 0);
+	const limited = JSON.parse(status(project, { ...offline, JOUZU_SANDBOX_READ_ROOTS: JSON.stringify([lib]) }).stdout);
+	assert.deepEqual(limited.readRoots, [lib]);
+	const narrow = JSON.parse(status(project, { ...offline, JOUZU_SANDBOX_READ_ROOTS: "[]" }).stdout);
+	assert.deepEqual(narrow.readRoots, []);
+	const strict = JSON.parse(status(project, { ...offline, JOUZU_SANDBOX: "restricted" }).stdout);
+	assert.notEqual(strict.policy, narrow.policy);
+	if (existsSync("/usr/bin/socat") && existsSync("/etc/ssl/certs/ca-certificates.crt")) {
+		const online = status(project);
+		assert.equal(online.status, 0, online.stderr);
+		assert.equal(JSON.parse(online.stdout).network, "public-443");
+	}
+	const prior = process.env.JOUZU_SANDBOX_NETWORK;
+	let view;
+	try {
+		process.env.JOUZU_SANDBOX_NETWORK = "off";
+		view = await openRestricted(project, paths, "workspace");
+	} finally {
+		if (prior === undefined) delete process.env.JOUZU_SANDBOX_NETWORK;
+		else process.env.JOUZU_SANDBOX_NETWORK = prior;
+	}
+	t.after(() => view.close());
+	const session = await sandboxSession(view, paths);
+	t.after(() => session.dispose());
+	const read = async (path) =>
+		(await session.agent.state.tools.find((tool) => tool.name === "inspect_read").execute("id", { path })).content[0]
+			.text;
+	assert.equal(await read(join(lib, "note")), "reference");
+	const { permissions } = await import("../dist/sandbox/permissions.js");
+	const access = permissions(view, paths);
+	assert.equal(access.policy, info.policy);
+	const grant = await access.grant("project", join(lib, "note"));
+	assert.equal(grant.profile, "workspace");
+	assert.throws(() => access.revoke(grant.id, "restricted"), /SANDBOX_PATH_DENIED/);
+	access.revoke(grant.id);
+	await assert.rejects(read(join(lib, ".env")), /SANDBOX/);
+	await assert.rejects(view.write(join(lib, "note"), "changed"), /SANDBOX/);
+	await view.write("note", "project");
+	assert.equal(await view.shell("test ! -e ../library && cat note"), "project");
+	renameSync(project, join(group, "moved"));
+	mkdirSync(project);
+	writeFileSync(join(project, "note"), "replacement");
+	assert.equal(await read(join(project, "note")), "project");
 });
 test("extra read roots are pinned, policy-bound and limited to parent file tools", {
 	skip: !linux || probe.status !== 0,

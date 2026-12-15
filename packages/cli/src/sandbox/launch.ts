@@ -11,8 +11,8 @@ function inputRoots(view: Inspection | Restricted) {
 }
 
 export async function runSandbox(profile: string, args: string[], paths: JouzuPaths, catalog: CatalogBundle) {
-	if (profile !== "inspect" && profile !== "restricted")
-		throw new Error("SANDBOX_UNKNOWN_PROFILE: JOUZU_SANDBOX=inspect | restricted | off");
+	if (profile !== "inspect" && profile !== "restricted" && profile !== "workspace")
+		throw new Error("SANDBOX_UNKNOWN_PROFILE: JOUZU_SANDBOX=inspect | restricted | workspace | off");
 	const status = args.length === 1 && args[0] === "--sandbox-status";
 	const save = args.length === 3 && args[0] === "--sandbox-grant-read" && ["project", "global"].includes(args[1]);
 	const revoke = args.length === 2 && args[0] === "--sandbox-revoke";
@@ -49,8 +49,10 @@ export async function runSandbox(profile: string, args: string[], paths: JouzuPa
 		}
 		return;
 	}
-	const open = profile === "inspect" ? openInspection : (await import("./restricted.js")).openRestricted;
-	const view: Inspection | Restricted = await open(process.cwd(), paths);
+	const view: Inspection | Restricted =
+		profile === "inspect"
+			? await openInspection(process.cwd(), paths)
+			: await (await import("./restricted.js")).openRestricted(process.cwd(), paths, profile);
 	try {
 		const access = permissions(view, paths);
 		const expected = process.env.JOUZU_SANDBOX_EXPECTED_POLICY;
@@ -85,11 +87,11 @@ export async function runSandbox(profile: string, args: string[], paths: JouzuPa
 					root: view.root,
 					...inputRoots(view),
 					backend: profile === "inspect" ? "linux-dirfd" : "linux-bubblewrap",
-					shell: profile === "restricted",
+					shell: profile !== "inspect",
 					limits: "limits" in view ? view.limits : undefined,
 					...("omittedDirectories" in view ? { omittedDirectories: view.omittedDirectories } : {}),
-					writes: profile === "restricted" ? "workspace_write" : "none",
-					targetedEdits: profile === "restricted",
+					writes: profile !== "inspect" ? "workspace_write" : "none",
+					targetedEdits: profile !== "inspect",
 					network: "network" in view && view.network !== "off" ? view.network : false,
 					hosts: "hosts" in view ? view.hosts : undefined,
 					git: "git" in view ? view.git : "off",

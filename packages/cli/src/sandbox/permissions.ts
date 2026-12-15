@@ -11,6 +11,7 @@ const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(va
 const textDigest = (text: string) => digest(text.includes("\uFFFD") ? ["utf8", text] : text);
 const scopes = ["once", "session", "project", "global"] as const;
 type Scope = (typeof scopes)[number];
+type Profile = "inspect" | "restricted" | "workspace";
 interface Grant {
 	id: string;
 	scope: Scope;
@@ -27,6 +28,7 @@ const idPattern = /^[0-9a-f-]{36}$/;
 // Additional authority is a read of one exact text revision, never a new shell mount.
 export function permissions(
 	view: Inspection & {
+		profile?: "restricted" | "workspace";
 		shared?: Pick<Inspection, "root" | "identity">;
 		readRoots?: readonly Pick<Inspection, "root" | "identity">[];
 	},
@@ -36,12 +38,12 @@ export function permissions(
 ) {
 	if (reviewer !== "off" && reviewer !== "read") throw new Error("SANDBOX_INVALID_REVIEWER");
 	const session = randomUUID();
-	const profile = "shell" in view ? "restricted" : "inspect";
+	const profile: Profile = "shell" in view ? (view.profile ?? "restricted") : "inspect";
 	// Derive authority from settings, independently of the operations the adapter implements.
 	const reads = ["inspect_list", "inspect_read"];
 	const reviewerTools = Object.freeze(reviewer === "read" ? [...reads] : []);
 	const allowed = [...reads];
-	if (profile === "restricted") {
+	if (profile !== "inspect") {
 		allowed.push("workspace_edit", "workspace_job", "workspace_shell", "workspace_write");
 		const git = "git" in view ? view.git : "off";
 		if (git === "diff" || git === "stage" || git === "commit") allowed.push("workspace_diff");
@@ -72,7 +74,7 @@ export function permissions(
 	const temporary = new Map<string, Grant>();
 	const grants = join(paths.stateDir, "sandbox", "grants"),
 		audit = join(paths.stateDir, "sandbox", "audit");
-	function saved(onlyId?: string, targetProfile: "restricted" | "inspect" = profile) {
+	function saved(onlyId?: string, targetProfile: Profile = profile) {
 		ensurePrivateDirectory(paths.stateDir, grants);
 		const records: Grant[] = [];
 		for (const name of onlyId ? [`${onlyId}.json`] : readdirSync(grants)) {
@@ -148,7 +150,7 @@ export function permissions(
 	function remove(entry: Grant) {
 		if (!temporary.delete(entry.id)) unlinkSync(join(grants, `${entry.id}.json`));
 	}
-	function revoke(id: string, targetProfile: "inspect" | "restricted" = profile) {
+	function revoke(id: string, targetProfile: Profile = profile) {
 		if (!idPattern.test(id)) throw denied();
 		const entry = (targetProfile === profile ? temporary.get(id) : undefined) ?? saved(id, targetProfile)[0];
 		if (!entry) throw denied();

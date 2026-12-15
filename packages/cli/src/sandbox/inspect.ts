@@ -88,11 +88,11 @@ async function gitControl(directory: string) {
 }
 
 /** Pin every component. Never reopen a validated pathname through the host working directory. */
-export async function openInspection(directory: string, paths: JouzuPaths) {
-	const { root, identity, close, read, list } = await openWorkspace(directory, paths);
+export async function openInspection(directory: string, paths: JouzuPaths, implicitParent = false) {
+	const { root, identity, close, read, list } = await openWorkspace(directory, paths, implicitParent);
 	return { root, identity, close, read, list };
 }
-export async function openWorkspace(directory: string, paths: JouzuPaths) {
+export async function openWorkspace(directory: string, paths: JouzuPaths, implicitParent = false) {
 	if (process.platform !== "linux") throw new Error("SANDBOX_BACKEND_UNAVAILABLE");
 	const root = await realpath(directory);
 	const home = await realpath(homedir());
@@ -119,9 +119,13 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 	}
 	const flags = constants.O_NOFOLLOW | constants.O_NONBLOCK | constants.O_RDONLY;
 	const anchor = await open(root, flags | constants.O_DIRECTORY);
-	const { dev: device, ino, birthtimeNs } = await anchor.stat({ bigint: true });
+	const { dev: device, ino, birthtimeNs, uid, mode } = await anchor.stat({ bigint: true });
 	const identity = `${device}:${ino}:${birthtimeNs}`;
 	if (
+		(implicitParent &&
+			((!within(home, root) && !within("/tmp", root)) ||
+				Number(uid) !== process.getuid?.() ||
+				(mode & 0o022n) !== 0n)) ||
 		(await realpath(fdPath(anchor)).catch(() => undefined)) !== root ||
 		(await gitControl(fdPath(anchor)).catch(() => true))
 	) {

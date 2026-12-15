@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
 	createAgentSession,
 	createEditTool,
@@ -108,7 +108,12 @@ export async function sandboxSession(
 									if (extra && !shared) throw new Error("SANDBOX_PATH_DENIED");
 									if (extra && shared)
 										return name === "inspect_read" ? shared.read(path) : JSON.stringify(await shared.list(path));
-									const root = roots.find((input) => path === input.root || path.startsWith(`${input.root}/`));
+									// The pinned project always wins over a broader parent, even after a rename.
+									const target = resolve(view.root, path);
+									if (target === view.root || target.startsWith(`${view.root}/`)) return run(path, attribute);
+									const root = roots.find(
+										(input) => path === target && (path === input.root || path.startsWith(`${input.root}/`)),
+									);
 									if (root) return name === "inspect_read" ? root.read(path) : JSON.stringify(await root.list(path));
 									return run(path, attribute);
 								}),

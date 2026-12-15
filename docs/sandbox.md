@@ -1,4 +1,27 @@
-# Inspect a project on Linux
+# Choose a sandbox profile on Linux
+
+Sandbox profiles are opt-in. Leave `JOUZU_SANDBOX` unset or set it to `off` for an ordinary launch. Choose a profile before starting a session:
+
+| `JOUZU_SANDBOX` | Main agent file access by default | Shell network by default |
+| --- | --- | --- |
+| `inspect` | Read the project | No shell |
+| `restricted` | Read and edit the project | Off |
+| `workspace` | Read the project and its parent directory tree; edit only the project | Public IPv4 via a port 443 proxy |
+
+## Work across related projects
+
+**Use `workspace` only when you can share the parent directory’s contents with the model provider.** For example, launching in `~/code/app` lets the main agent read ordinary files anywhere under `~/code`, including other repositories. Protected names are filtered, but private documents and unknown secrets can leave the machine. Commands can upload data and make remote changes. See [network limits](#allow-public-connections-on-port-443).
+
+```sh
+JOUZU_SANDBOX=workspace jz --sandbox-status
+JOUZU_SANDBOX=workspace jz --model provider/id -p 'Compare the sibling libraries and update the app.'
+```
+
+Check `root`, `readRoots` and `network` before sending a prompt. The default parent must be below your home directory or `/tmp`, owned by you, not writable by group or others, and separate from Jouzu storage. If the parent is unsuitable, launch stops. Set `JOUZU_SANDBOX_READ_ROOTS='[]'` to disable parent reads, or supply [specific directories](#read-related-projects-without-copying-them-into-builds) instead. Set `JOUZU_SANDBOX_NETWORK=off` to run offline. Read and network settings are independent.
+
+`workspace` uses the same Linux backend, command copies, persistent file tools and optional Git operations as `restricted`. Parent reads do not mount the parent for commands or give reviewers direct access. Shell edits are temporary unless you explicitly save generated text. Grants are separate for each profile.
+
+## Inspect a project on Linux
 
 Run from the project directory. `JOUZU_SANDBOX=inspect` starts a single print request with read-only tools. Check the root before sending a prompt:
 
@@ -17,7 +40,7 @@ The agent can list up to 500 entries per directory and read UTF-8 text files up 
 
 ## Ask a second agent to review project files
 
-Set `JOUZU_SANDBOX_REVIEWER=read` with `inspect` or `restricted` to enable `workspace_review`. The default is `off`. Check `reviewer` in `--sandbox-status`. Changing this setting changes which saved grants apply.
+Set `JOUZU_SANDBOX_REVIEWER=read` with any sandbox profile to enable `workspace_review`. The default is `off`. Check `reviewer` in `--sandbox-status`. Changing this setting changes which saved grants apply.
 
 Each review starts a fresh conversation with the same provider and model. The parent supplies the task and receives the final answer. The reviewer can only list and read project files. It gets no parent history or additional file grants, but the parent can include information from either in the task. Reviews incur additional model usage. Only one review can run at a time per session. Cancelling the parent request stops the review.
 
@@ -50,7 +73,7 @@ To keep large checkouts within the copy limits, the shell skips directories name
 
 ## Read related projects without copying them into builds
 
-With `restricted`, set `JOUZU_SANDBOX_READ_ROOTS` to a JSON array of up to 16 canonical absolute directory paths. Check `readRoots` before starting the session:
+With `restricted` or `workspace`, set `JOUZU_SANDBOX_READ_ROOTS` to a JSON array of up to 16 canonical absolute directory paths. Check `readRoots` before starting the session:
 
 ```sh
 JOUZU_SANDBOX=restricted JOUZU_SANDBOX_READ_ROOTS='["/work/library","/work/reference"]' jz --sandbox-status
@@ -58,7 +81,7 @@ JOUZU_SANDBOX=restricted JOUZU_SANDBOX_READ_ROOTS='["/work/library","/work/refer
 
 The main agent can use absolute paths with `inspect_read` and `inspect_list` without per-file approval. Choose directories whose names and contents you can share with the provider. The same protected-name and link checks apply. The directories must not overlap each other, the project or the shared build input. Changing the selection or replacing a directory changes which saved grants apply on the next launch.
 
-This setting does not mount those directories for commands or MCP servers, or give reviewers direct access. The main agent can still pass what it reads to other tools. Leave the variable unset to grant access file by file instead.
+This setting does not mount those directories for commands or MCP servers, or give reviewers direct access. The main agent can still pass what it reads to other tools. For file-by-file approval instead, leave the variable unset in `restricted` or set it to `[]` in `workspace`.
 
 ## Share a read-only directory with a build
 
@@ -111,7 +134,7 @@ Use a standard SHA-1 checkout with an existing loose branch ref (a file under `.
 
 ## Allow public connections on port 443
 
-For tools that honor `HTTPS_PROXY`, set `JOUZU_SANDBOX_NETWORK=public-443` with `JOUZU_SANDBOX=restricted`. The default is `off`. This option requires `socat` and `/etc/ssl/certs/ca-certificates.crt`. Check the selected mode with `--sandbox-status`.
+For tools that honor `HTTPS_PROXY`, set `JOUZU_SANDBOX_NETWORK=public-443` with `JOUZU_SANDBOX=restricted`. The default is `off` in `restricted` and `public-443` in `workspace`. This option requires `socat` and `/etc/ssl/certs/ca-certificates.crt`. Check the selected mode with `--sandbox-status`.
 
 Commands still run in a separate network namespace. A host proxy accepts HTTP CONNECT for TCP port 443 only. It resolves names on the host and checks every returned IPv4 address before connecting. It rejects private, loopback, link-local and reserved addresses, plus the IPv4 subnets reported by the host’s network interfaces. These checks also apply to explicitly allowed hosts. Clients that ignore the proxy have no direct internet route. The proxy does not inspect encrypted traffic, require TLS inside the tunnel or prevent uploads. Internal services on other publicly numbered networks and public addresses forwarded back to local services can still be reachable. DNS queries and readable project data can leave the machine. Keep networking off for sensitive work.
 
@@ -130,7 +153,7 @@ Check `hosts` in the result. Names match exactly, ignoring case. Subdomains and 
 
 ## Work in a terminal
 
-Run `JOUZU_SANDBOX=inspect jz --model provider/id --interactive` for a line-oriented conversation, or choose `restricted` for edits and commands. Use a terminal for both input and output. The session shows the profile and shell network setting. Enter one prompt per line. Model replies start with `|`.
+Run `JOUZU_SANDBOX=inspect jz --model provider/id --interactive` for a line-oriented conversation, or choose `restricted` or `workspace` for edits and commands. Use a terminal for both input and output. The session shows the profile and shell network setting. Enter one prompt per line. Model replies start with `|`.
 
 - `/read once /work/shared/notes.md` requests a read grant. Choose `once`, `session`, `project` or `global` as described below. Check the path and scope, then type the displayed code to confirm. Leave the line blank to cancel. The command does not send the path to the model or retry an earlier request. Name the file in your next prompt.
 - `/grants` lists grants. `/revoke ID` removes a grant. Revocation cannot remove information already in the conversation.
@@ -138,7 +161,7 @@ Run `JOUZU_SANDBOX=inspect jz --model provider/id --interactive` for a line-orie
 
 ## Send text prompts over RPC
 
-Start `JOUZU_SANDBOX=inspect jz --model provider/id --mode rpc` or use `restricted` with the same arguments. Send one JSON object per line on standard input. For example:
+Start `JOUZU_SANDBOX=inspect jz --model provider/id --mode rpc` or use `restricted` or `workspace` with the same arguments. Send one JSON object per line on standard input. For example:
 
 ```json
 {"type":"prompt","id":"one","message":"Explain the README."}
@@ -150,7 +173,7 @@ Standard output contains JSON responses, agent start, end and settled events, co
 
 ## Connect an ACP editor
 
-Launch `JOUZU_SANDBOX=inspect jz --model provider/id acp` from the project root. Use `restricted` to allow workspace edits and sandboxed commands. Set the editor's `session/new` working directory to that same absolute, canonical path. Each session starts a fresh in-memory RPC process that checks the project identity and sandbox settings against the launch policy.
+Launch `JOUZU_SANDBOX=inspect jz --model provider/id acp` from the project root. Use `restricted` or `workspace` to allow project edits and sandboxed commands. Set the editor's `session/new` working directory to that same absolute, canonical path. Each session starts a fresh in-memory RPC process that checks the project identity and sandbox settings against the launch policy.
 
 The editor can send text prompts, cancel a turn and close a session. The model is fixed at launch. Sessions cannot list or load saved history, add working directories or MCP servers, or approve additional permissions. Use saved file grants for extra reads. Only connect a trusted editor: it receives messages and tool results and can request any operation allowed by the selected profile.
 
