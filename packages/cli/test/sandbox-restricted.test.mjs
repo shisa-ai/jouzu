@@ -445,6 +445,11 @@ test("shared inputs stay pinned, filtered, read-only and separate from the proje
 	mkdirSync(shared);
 	writeFileSync(join(shared, "data"), "original");
 	writeFileSync(join(shared, ".env"), "secret");
+	mkdirSync(join(shared, ".mozilla"));
+	writeFileSync(join(shared, ".mozilla", "profile"), "fixture");
+	writeFileSync(join(shared, ".BASH_HISTORY"), "fixture");
+	writeFileSync(join(root, "credentials.toml"), "fixture");
+	writeFileSync(join(root, "history.ts"), "ordinary");
 	symlinkSync(join(base, "outside"), join(shared, "link"));
 	linkSync(join(base, "outside"), join(shared, "alias"));
 	symlinkSync(shared, join(base, "redirect"));
@@ -470,7 +475,14 @@ test("shared inputs stay pinned, filtered, read-only and separate from the proje
 	assert.equal(await plain.shell("test ! -e /shared"), "");
 	assert.equal(await call("inspect_read", "data"), "original");
 	assert.deepEqual(JSON.parse(await call("inspect_list", ".")), ["data"]);
-	for (const path of [".env", "link", "alias", "../outside", join(root, "file")])
+	await assert.rejects(view.write("credentials.toml", "changed"), /SANDBOX_PATH_DENIED/);
+	assert.equal(
+		await view.shell(
+			"test ! -e credentials.toml && test ! -e /shared/.mozilla && test ! -e /shared/.BASH_HISTORY && cat history.ts",
+		),
+		"ordinary",
+	);
+	for (const path of [".env", ".BASH_HISTORY", ".mozilla/profile", "link", "alias", "../outside", join(root, "file")])
 		await assert.rejects(call("inspect_read", path), /SANDBOX/);
 	await assert.rejects(view.write(join(shared, "data"), "changed"), /SANDBOX/);
 	renameSync(shared, `${shared}-old`);

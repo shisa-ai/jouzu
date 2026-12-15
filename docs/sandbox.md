@@ -7,7 +7,7 @@ JOUZU_SANDBOX=inspect jz --sandbox-status
 JOUZU_SANDBOX=inspect jz --model provider/id -p 'List the top-level files and explain the README.'
 ```
 
-Replace `provider/id` with a configured provider and model. The host sends the prompt and tool results to that provider. `network: false` applies to the tools, not the provider. Use a project whose contents you can share. Names such as `.env` and `.ssh` are filtered, but ordinary files can contain secrets.
+Replace `provider/id` with a configured provider and model. The host sends the prompt and tool results to that provider. `network: false` applies to the tools, not the provider. Use a project whose contents you can share. Jouzu filters known names such as `.env`, `.ssh`, `.mozilla`, `.bash_history` and `credentials.toml` from project files, shared inputs and read grants. This is a name check, not a scan for secrets. Renamed files and ordinary source files can still contain credentials.
 
 The agent can list up to 500 entries per directory and read UTF-8 text files up to 4 MiB. Text reads and read grants reject malformed UTF-8. It cannot follow links, cross filesystem devices, access Git metadata, write files or start commands. The session uses memory, no project startup resources and no extensions. This limits the tools available to the model; it does not isolate the host process. Jouzu still uses host model configuration and credentials.
 

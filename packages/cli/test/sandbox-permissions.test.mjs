@@ -51,6 +51,30 @@ test("one read binds content and expires; concurrent replay fails", linux, async
 	writeFileSync(file, "changed");
 	await assert.rejects(p.read(file), /SANDBOX/);
 });
+test("sensitive history, browser profiles and tool credentials cannot receive read grants", linux, async (t) => {
+	const { view, paths, file } = await setup(t);
+	const access = permissions(view, paths);
+	for (const name of [
+		".bash_history",
+		".zsh_history",
+		".pgpass",
+		".env.test\nbackup",
+		"multi\nline.pem",
+		".gitconfig",
+		".credentials.json",
+		"credentials.toml",
+		"id_ecdsa",
+		"id_ed25519_sk",
+		".mozilla/firefox/default/cookies.sqlite",
+		".codex/sessions/session.jsonl",
+	]) {
+		const target = join(file, "..", name);
+		mkdirSync(join(target, ".."), { recursive: true });
+		writeFileSync(target, "fixture");
+		await assert.rejects(access.grant("project", target), /SANDBOX_PATH_DENIED/, name);
+	}
+	assert.deepEqual(access.rules(), []);
+});
 test("read grants distinguish valid replacement characters from invalid UTF-8 bytes", linux, async (t) => {
 	const { view, paths, file } = await setup(t);
 	const p = permissions(view, paths);

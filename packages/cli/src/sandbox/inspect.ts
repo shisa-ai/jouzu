@@ -18,8 +18,46 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { type JouzuPaths, resolveJouzuPaths } from "../paths.js";
 import { type StageRequest, stageTracked } from "./git-stage.js";
 
-const privateName =
-	/^(?:\.git|\.pi|\.jouzu|\.multiloop|\.local|\.cache|\.agents|\.ssh|\.gnupg|\.aws|\.azure|\.kube|\.docker|\.config|\.env(?:\..*)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|auth\.json|credentials(?:\.json)?|id_(?:rsa|ed25519)|.*\.(?:pem|key|p12|pfx))$/i;
+const privateNames = new Set([
+	".git",
+	".pi",
+	".jouzu",
+	".multiloop",
+	".local",
+	".cache",
+	".agents",
+	".codex",
+	".mozilla",
+	".thunderbird",
+	".ssh",
+	".gnupg",
+	".aws",
+	".azure",
+	".kube",
+	".docker",
+	".config",
+	".bash_history",
+	".zsh_history",
+	".python_history",
+	".node_repl_history",
+	".psql_history",
+	".mysql_history",
+	".npmrc",
+	".netrc",
+	".pypirc",
+	".pgpass",
+	".git-credentials",
+	".gitconfig",
+	"auth.json",
+	"credentials",
+	"credentials.json",
+	".credentials.json",
+	"credentials.toml",
+]);
+const privatePattern = /^(?:\.env(?:\.[\s\S]*)?|id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?|[\s\S]*\.(?:pem|key|p12|pfx))$/i;
+function privateName(name: string) {
+	return privateNames.has(name.toLowerCase()) || privatePattern.test(name);
+}
 const readOnlyName =
 	/^(?:\.bash.*|\.zsh.*|\.profile|\.git.*|\.vscode|\.idea|\.claude|\.cursor|AGENTS\.md|CLAUDE\.md|SKILL\.md|\.envrc)$/i;
 const denied = () => new Error("SANDBOX_PATH_DENIED");
@@ -58,7 +96,7 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 	if (process.platform !== "linux") throw new Error("SANDBOX_BACKEND_UNAVAILABLE");
 	const root = await realpath(directory);
 	const home = await realpath(homedir());
-	if (root === "/tmp" || within(root, home) || root.split("/").some((part) => privateName.test(part))) throw denied();
+	if (root === "/tmp" || within(root, home) || root.split("/").some(privateName)) throw denied();
 	const protectedRoots = new Set([
 		"/proc",
 		"/sys",
@@ -102,7 +140,7 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 			if (!within(root, target)) throw denied();
 			const parts = relative(root, target).split("/").filter(Boolean);
 			for (const [i, name] of parts.entries()) {
-				if (privateName.test(name)) throw denied();
+				if (privateName(name)) throw denied();
 				const directory = dir || i < parts.length - 1;
 				const child = `${fdPath(cursor)}/${name}`;
 				const childFlags = flags | (directory ? constants.O_DIRECTORY : 0);
@@ -188,7 +226,7 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 					signal?.throwIfAborted();
 					if (--budget.entries < 0) throw new SnapshotLimit("SANDBOX_COPY_ENTRY_LIMIT");
 					if (entry.isDirectory() && omit.has(entry.name)) continue;
-					if (privateName.test(entry.name)) continue;
+					if (privateName(entry.name)) continue;
 					if (
 						entry.isSymbolicLink() &&
 						!omit.has("node_modules") &&
@@ -242,7 +280,7 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 			target === root ||
 			parts.length > 65 ||
 			target.split("/").some((part) => readOnlyName.test(part)) ||
-			parts.some((part) => privateName.test(part) || part.includes("\0") || Buffer.byteLength(part) > 255)
+			parts.some((part) => privateName(part) || part.includes("\0") || Buffer.byteLength(part) > 255)
 		)
 			throw denied();
 		requireLocation(anchor, root);
@@ -322,7 +360,7 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 			access(path, true, async (file) => {
 				const entries: string[] = [];
 				for await (const item of await opendir(fdPath(file))) {
-					if (privateName.test(item.name) || (!item.isFile() && !item.isDirectory())) continue;
+					if (privateName(item.name) || (!item.isFile() && !item.isDirectory())) continue;
 					const child = resolve(root, path, item.name);
 					if (await access(child, item.isDirectory(), async () => true).catch(() => false))
 						entries.push(item.name + (item.isDirectory() ? "/" : ""));
