@@ -250,6 +250,32 @@ async function execute(operation: Operation, signal?: AbortSignal): Promise<stri
 		});
 	});
 }
+// The pipe closes even on SIGKILL. Work relative to the pinned cwd, never sweep /tmp by name.
+async function guardCopy(directory: string) {
+	const script = [
+		"[[ -x /usr/bin/rm && -x /usr/bin/rmdir ]] || exit 1",
+		"printf ready",
+		"IFS= read -r _ || :",
+		"/usr/bin/rm -rf -- project shared connect.sock || exit 1",
+		'[[ . -ef "$1" ]] && /usr/bin/rmdir -- "$1"',
+	].join("\n");
+	const guard = spawn("/usr/bin/bash", ["--noprofile", "--norc", "-c", script, "jouzu", directory], {
+		cwd: directory,
+		env: {},
+		detached: true,
+		stdio: ["pipe", "pipe", "ignore"],
+	});
+	const exited = new Promise<boolean>((done) => guard.once("close", (code) => done(code === 0)));
+	await new Promise<void>((ready, reject) => {
+		guard.once("error", reject);
+		guard.stdout.once("data", () => ready());
+		guard.once("close", () => reject(new Error("SANDBOX_BACKEND_UNAVAILABLE")));
+	});
+	return async () => {
+		guard.stdin.end();
+		if (!(await exited)) throw new Error("SANDBOX_CLEANUP_FAILED_EFFECTS_UNKNOWN");
+	};
+}
 export async function openRestricted(directory: string, paths: JouzuPaths) {
 	const omit = new Set(generatedDirectories);
 	const include = process.env.JOUZU_SANDBOX_INCLUDE;
@@ -303,7 +329,9 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 		const staging = await mkdtemp("/tmp/jz-source-");
 		const source = join(staging, "project");
 		let proxy: Awaited<ReturnType<typeof openProxy>> | undefined;
+		let cleanup: Awaited<ReturnType<typeof guardCopy>> | undefined;
 		try {
+			cleanup = await guardCopy(staging);
 			await mkdir(source);
 			const extra = shared ? join(staging, "shared") : undefined;
 			if (extra) await mkdir(extra);
@@ -321,7 +349,8 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 			return await execute({ source, shared: extra, command, proxy: proxy?.path, pipe }, signal);
 		} finally {
 			proxy?.close();
-			await rm(staging, { recursive: true, force: true });
+			if (!cleanup) await rm(staging, { recursive: true, force: true });
+			else await cleanup();
 		}
 	}
 	try {

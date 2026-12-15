@@ -10,6 +10,7 @@ import {
 	renameSync,
 	rmSync,
 	symlinkSync,
+	watch,
 	writeFileSync,
 } from "node:fs";
 import { open } from "node:fs/promises";
@@ -55,7 +56,9 @@ const probe = spawnSync("/usr/bin/bwrap", [
 ]);
 test("restricted workspace refuses an unavailable backend", { skip: !linux }, async (t) => {
 	const calls = [];
-	const blocked = t.mock.method(childProcess, "spawn", (executable) => {
+	const spawn = childProcess.spawn;
+	const blocked = t.mock.method(childProcess, "spawn", (executable, ...args) => {
+		if (executable === "/usr/bin/bash") return spawn(executable, ...args);
 		calls.push(executable);
 		throw new Error("unavailable");
 	});
@@ -85,6 +88,65 @@ test("optional public proxy rejects loopback through the real sandbox bridge", {
 		else process.env.JOUZU_SANDBOX_NETWORK = initial;
 	}
 });
+test("a missing cleanup guard stops launch before staging project data", {
+	skip: !linux || probe.status !== 0,
+}, async (t) => {
+	let directory;
+	const stub = t.mock.method(childProcess, "spawn", (exe, _args, options) => {
+		assert.equal(exe, "/usr/bin/bash");
+		directory = options.cwd;
+		throw new Error("unavailable");
+	});
+	syncBuiltinESMExports();
+	try {
+		await assert.rejects(setup(t), /SANDBOX_BACKEND_UNAVAILABLE/);
+		assert.match(directory, /^\/tmp\/jz-source-/);
+		assert.equal(existsSync(directory), false);
+	} finally {
+		stub.mock.restore();
+		syncBuiltinESMExports();
+	}
+});
+test("abrupt host exit removes only its own filtered copy", {
+	skip: !linux || probe.status !== 0,
+	timeout: 15000,
+}, async (t) => {
+	const { root, base } = await setup(t);
+	writeFileSync(join(root, "note"), "private");
+	const script = `import cp from 'node:child_process';import {syncBuiltinESMExports} from 'node:module';
+ const spawn=cp.spawn;cp.spawn=(exe,args,options)=>{const child=spawn(exe,args,options);if(exe==='/usr/bin/bwrap'&&args.at(-1).includes('echo ready'))child.stdout.once('data',()=>process.send(args[args.indexOf('/src')-1]));return child;};syncBuiltinESMExports();
+ const {openRestricted}=await import(${JSON.stringify(new URL("../dist/sandbox/restricted.js", import.meta.url).href)});
+ const {resolveJouzuPaths}=await import(${JSON.stringify(new URL("../dist/paths.js", import.meta.url).href)});
+ const view=await openRestricted(process.cwd(),resolveJouzuPaths({homeOverride:process.env.JOUZU_HOME}));await view.shell('test -f note && echo ready && sleep 30');`;
+	const child = childProcess.spawn(process.execPath, ["--input-type=module", "-e", script], {
+		cwd: root,
+		env: { PATH: process.env.PATH, JOUZU_HOME: join(base, "state") },
+		stdio: ["ignore", "ignore", "inherit", "ipc"],
+	});
+	t.after(() => child.kill("SIGKILL"));
+	const source = await new Promise((resolve, reject) => {
+		child.once("message", resolve);
+		child.once("error", reject);
+		child.once("exit", () => reject(new Error("premature exit")));
+	});
+	assert.match(source, /^\/tmp\/jz-source-[a-zA-Z0-9]+\/project$/);
+	assert.equal(readFileSync(join(source, "note"), "utf8"), "private");
+	const dir = join(source, "..");
+	const sibling = mkdtempSync("/tmp/jz-source-");
+	t.after(() => rmSync(sibling, { recursive: true, force: true }));
+	writeFileSync(join(sibling, "other"), "keep");
+	const removed = new Promise((resolve) => {
+		const watcher = watch(dir, () => {
+			if (!existsSync(dir)) resolve();
+		});
+		t.after(() => watcher.close());
+	});
+	child.kill("SIGKILL");
+	await removed;
+	assert.equal(readFileSync(join(sibling, "other"), "utf8"), "keep");
+	assert.equal(readFileSync(join(root, "note"), "utf8"), "private");
+});
+
 test("cancellation stops startup helpers holding launcher pipes before namespace setup", {
 	skip: !linux || probe.status !== 0,
 	timeout: 10000,
@@ -93,6 +155,7 @@ test("cancellation stops startup helpers holding launcher pipes before namespace
 	const spawn = childProcess.spawn;
 	const controller = new AbortController();
 	const stub = t.mock.method(childProcess, "spawn", (_exe, _args, options) => {
+		if (_exe !== "/usr/bin/bwrap") return spawn(_exe, _args, options);
 		assert.equal(options.detached, true);
 		const child = spawn("/bin/bash", ["-c", "sleep 20 & echo ready; wait"], options);
 		child.stdout.once("data", () => controller.abort());
@@ -119,6 +182,7 @@ test("closing a restricted session cancels running shells and drains staging bef
 	const directories = [];
 	const stub = t.mock.method(childProcess, "spawn", (exe, args, options) => {
 		const child = spawn(exe, args, options);
+		if (exe !== "/usr/bin/bwrap") return child;
 		directories.push(join(args[args.indexOf("/src") - 1], ".."));
 		child.stdout.once("data", () => ready());
 		return child;
@@ -518,6 +582,7 @@ for line in sys.stdin:
 	});
 	const stub = t.mock.method(childProcess, "spawn", (...args) => {
 		const child = spawn(...args);
+		if (args[0] !== "/usr/bin/bwrap") return child;
 		child.stderr.on("data", (chunk) => {
 			if (chunk.toString().includes("waiting")) ready();
 		});
