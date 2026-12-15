@@ -273,6 +273,41 @@ test("staging requires reviewed file and index revisions and respects Git locks"
 	await stageView.gitStage(name, after, before);
 	assert.equal(git("show", `:${name}`), "old\n");
 });
+test("an offline project can install, build and test without sharing the host cache or retaining generated files", {
+	skip: !linux || probe.status !== 0 || !existsSync("/usr/bin/node") || !existsSync("/usr/bin/npm"),
+}, async (t) => {
+	const { view, root } = await setup(t);
+	await view.write(
+		"package.json",
+		JSON.stringify({
+			name: "sandbox-fixture",
+			version: "1.0.0",
+			dependencies: { helper: "file:./helper" },
+			scripts: { build: "node build.js", test: "node check.js" },
+		}),
+	);
+	await view.write("helper/package.json", JSON.stringify({ name: "helper", version: "1.0.0" }));
+	await view.write("helper/index.js", "module.exports = 41;");
+	await view.write("build.js", `require('node:fs').writeFileSync('result',String(require('helper')));`);
+	await view.write(
+		"check.js",
+		`require('node:assert/strict').equal(require('node:fs').readFileSync('result','utf8'),'42');console.log('fixture passed');`,
+	);
+	const build =
+		'set -eu; test ! -e node_modules; test ! -e package-lock.json; test ! -e result; test ! -e "$HOME/.npm"; npm install --offline --no-audit --no-fund; test "$(npm config get cache)" = /tmp/home/.npm; test -d "$HOME/.npm"; npm run build; npm test';
+	await assert.rejects(view.shell(build), /AssertionError/);
+	assert.equal(await view.read("helper/index.js"), "module.exports = 41;");
+	await view.write("helper/index.js", "module.exports = 42;");
+	assert.match(await view.shell(build), /fixture passed/);
+	assert.equal(
+		await view.shell(
+			'test ! -e node_modules && test ! -e package-lock.json && test ! -e result && test ! -e "$HOME/.npm"',
+		),
+		"",
+	);
+	for (const name of ["node_modules", "package-lock.json", "result"]) assert.equal(existsSync(join(root, name)), false);
+});
+
 test("commit mode publishes only the reviewed staged change on the selected branch", {
 	skip: !linux || probe.status !== 0,
 }, async (t) => {
