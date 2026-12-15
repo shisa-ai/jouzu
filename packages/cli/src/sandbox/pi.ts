@@ -314,8 +314,11 @@ export async function sandboxSession(
 	const model =
 		selection && split > 0 ? modelRuntime.getModel(selection.slice(0, split), selection.slice(split + 1)) : undefined;
 	if (selection && !model) throw new Error("SANDBOX_UNKNOWN_MODEL");
-	async function open(definitions: Tools) {
+	async function open(definitions: Tools, allowed: readonly string[]) {
 		const names = definitions.map((tool) => tool.name);
+		const matches = (actual: string[]) =>
+			actual.length === allowed.length && allowed.every((name) => actual.includes(name));
+		if (!matches(names)) throw new Error("SANDBOX_TOOL_MISMATCH");
 		const { session } = await createAgentSession({
 			cwd: view.root,
 			agentDir: paths.agentDir,
@@ -327,8 +330,6 @@ export async function sandboxSession(
 			tools: names,
 			customTools: definitions,
 		});
-		const matches = (actual: string[]) =>
-			actual.length === names.length && names.every((name) => actual.includes(name));
 		if (!matches(session.getActiveToolNames()) || !matches(session.getCallableToolNames())) {
 			await session.dispose();
 			throw new Error("SANDBOX_TOOL_MISMATCH");
@@ -351,7 +352,7 @@ export async function sandboxSession(
 						if (signal?.aborted) throw new Error("SANDBOX_CANCELLED");
 						busy = true;
 						try {
-							const child = await open(inspectionTools(true));
+							const child = await open(inspectionTools(true), access.reviewerTools);
 							const limit = AbortSignal.timeout(120000);
 							const stop = signal ? AbortSignal.any([signal, limit]) : limit;
 							const cancel = () => child.agent.abort();
@@ -381,7 +382,7 @@ export async function sandboxSession(
 			}),
 		);
 	}
-	const session = await open(tools);
+	const session = await open(tools, access.tools);
 	if (jobs)
 		session.agent.subscribe(async (event) => {
 			if (event.type === "agent_end") await jobs.finish();

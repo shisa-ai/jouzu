@@ -37,6 +37,20 @@ export function permissions(
 	if (reviewer !== "off" && reviewer !== "read") throw new Error("SANDBOX_INVALID_REVIEWER");
 	const session = randomUUID();
 	const profile = "shell" in view ? "restricted" : "inspect";
+	// Derive authority from settings, independently of the operations the adapter implements.
+	const reads = ["inspect_list", "inspect_read"];
+	const reviewerTools = Object.freeze(reviewer === "read" ? [...reads] : []);
+	const allowed = [...reads];
+	if (profile === "restricted") {
+		allowed.push("workspace_edit", "workspace_job", "workspace_shell", "workspace_write");
+		const git = "git" in view ? view.git : "off";
+		if (git === "diff" || git === "stage" || git === "commit") allowed.push("workspace_diff");
+		if (git === "stage" || git === "commit") allowed.push("workspace_stage");
+		if (git === "commit") allowed.push("workspace_commit");
+		if ("mcpDigest" in view && view.mcpDigest) allowed.push("workspace_mcp");
+	}
+	if (reviewer === "read") allowed.push("workspace_review");
+	const tools = Object.freeze(allowed.sort());
 	const project = digest([view.root, view.identity]);
 	// Global grants travel between projects, never between execution policies.
 	const settings = digest([
@@ -240,5 +254,5 @@ export function permissions(
 		finish("success", grant, digest(value));
 		return value;
 	}
-	return { rules, grant, revoke, read, record, policy, reviewer };
+	return { rules, grant, revoke, read, record, policy, reviewer, tools, reviewerTools };
 }

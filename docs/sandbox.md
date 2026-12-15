@@ -11,6 +11,8 @@ Replace `provider/id` with a configured provider and model. The host sends the p
 
 The agent can list up to 500 entries per directory and read UTF-8 text files up to 4 MiB. Text reads and read grants reject malformed UTF-8. It cannot follow links, cross filesystem devices, access Git metadata, write files or start commands. The session uses memory, no project startup resources and no extensions. This limits the tools available to the model; it does not isolate the host process. Jouzu still uses host model configuration and credentials.
 
+`--sandbox-status` lists the tools allowed for the main agent in `tools` and for a reviewer in `reviewerTools`. Jouzu checks the registered, active and callable tools against these lists when it starts each session. `SANDBOX_TOOL_MISMATCH` stops the session before the model receives a prompt. Check that you are running a complete Jouzu installation and that its dependencies match the installed version.
+
 `SANDBOX_PATH_DENIED` means the path is protected, unavailable or outside these limits. Choose a narrower project directory separate from Jouzu storage. `SANDBOX_BACKEND_UNAVAILABLE` means this system cannot run the profile. Unsupported launch options fail rather than starting an ordinary session.
 
 ## Ask a second agent to review project files

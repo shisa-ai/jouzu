@@ -187,6 +187,10 @@ test("restricted process limits match status, reject invalid timeouts and stop d
 	);
 	assert.equal(status.status, 0, status.stderr);
 	assert.deepEqual(JSON.parse(status.stdout).limits, short.limits);
+	const session = await sandboxSession(short, paths);
+	t.after(() => session.dispose());
+	assert.deepEqual(JSON.parse(status.stdout).tools, session.getCallableToolNames().sort());
+	assert.deepEqual(JSON.parse(status.stdout).reviewerTools, []);
 	const result = await view.shell(
 		'ulimit -H -u; ulimit -H -v; ulimit -H -n; ulimit -H -c; stat -f -c "%b %S" /tmp /work',
 	);
@@ -456,6 +460,22 @@ test("staging requires reviewed file and index revisions and respects Git locks"
 	await stageView.write(name, "old\n");
 	await stageView.gitStage(name, after, before);
 	assert.equal(git("show", `:${name}`), "old\n");
+});
+test("restricted sessions refuse tools that disagree with launch permissions", {
+	skip: !linux || probe.status !== 0,
+}, async (t) => {
+	const { view, paths } = await setup(t);
+	const unexpected = async () => assert.fail("unexpected tool executed");
+	for (const change of [
+		{ gitStage: unexpected },
+		{ gitCommit: unexpected },
+		{ gitDiff: unexpected },
+		{ mcp: unexpected },
+		{ git: "diff" },
+		{ mcpDigest: "configured" },
+	]) {
+		await assert.rejects(sandboxSession({ ...view, ...change }, paths), /SANDBOX_TOOL_MISMATCH/);
+	}
 });
 test("foreground shell saves only successful UTF-8 stdout to a checked destination", {
 	skip: !linux || probe.status !== 0,

@@ -79,6 +79,8 @@ export async function runSandbox(profile: string, args: string[], paths: JouzuPa
 					profile,
 					policy: access.policy,
 					reviewer: access.reviewer,
+					tools: access.tools,
+					reviewerTools: access.reviewerTools,
 					grants: access.rules(),
 					root: view.root,
 					...inputRoots(view),
