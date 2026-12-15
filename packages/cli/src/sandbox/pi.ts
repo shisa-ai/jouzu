@@ -222,7 +222,7 @@ export async function sandboxSession(
 			defineTool({
 				name: shell,
 				label: shell,
-				description: `Run Bash in a fresh filtered copy of the project. Network: ${view.network}${view.hosts ? ` (${view.hosts.join(", ")})` : ""}. Read-only input mounts: ${JSON.stringify(view.shared ? ["/shared"] : [])}. Additional directory exclusions: ${JSON.stringify(view.omittedDirectories)}. Changes are discarded. Use workspace_write for persistent edits.`,
+				description: `Run Bash in a fresh filtered copy of the project. Deadline: ${view.limits.timeoutSeconds}s. Network: ${view.network}${view.hosts ? ` (${view.hosts.join(", ")})` : ""}. Read-only input mounts: ${JSON.stringify(view.shared ? ["/shared"] : [])}. Additional directory exclusions: ${JSON.stringify(view.omittedDirectories)}. Changes are discarded. Use workspace_write for persistent edits.`,
 				parameters: Type.Object({ command: Type.String() }),
 				async execute(_id, { command }, signal) {
 					return {

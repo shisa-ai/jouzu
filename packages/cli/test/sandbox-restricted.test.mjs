@@ -17,6 +17,7 @@ import { open } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { resolveJouzuPaths } from "../dist/paths.js";
 import { stageTracked } from "../dist/sandbox/git-stage.js";
 import { sandboxSession } from "../dist/sandbox/pi.js";
@@ -87,6 +88,69 @@ test("optional public proxy rejects loopback through the real sandbox bridge", {
 		if (initial === undefined) delete process.env.JOUZU_SANDBOX_NETWORK;
 		else process.env.JOUZU_SANDBOX_NETWORK = initial;
 	}
+});
+test("restricted process limits match status, reject invalid timeouts and stop descendants on deadline", {
+	skip: !linux || probe.status !== 0,
+	timeout: 15000,
+}, async (t) => {
+	const { view, root, paths } = await setup(t);
+	assert.equal(view.limits.timeoutSeconds, 120);
+	const prior = process.env.JOUZU_SANDBOX_TIMEOUT;
+	let short;
+	try {
+		for (const value of ["", "0", "-1", "1.5", "100ms", "3601", "Infinity"]) {
+			process.env.JOUZU_SANDBOX_TIMEOUT = value;
+			await assert.rejects(openRestricted(root, paths), /SANDBOX_INVALID_TIMEOUT/);
+		}
+		process.env.JOUZU_SANDBOX_TIMEOUT = "1";
+		short = await openRestricted(root, paths);
+	} finally {
+		if (prior === undefined) delete process.env.JOUZU_SANDBOX_TIMEOUT;
+		else process.env.JOUZU_SANDBOX_TIMEOUT = prior;
+	}
+	t.after(() => short.close());
+	const { permissions } = await import("../dist/sandbox/permissions.js");
+	assert.notEqual(permissions(short, paths).policy, permissions(view, paths).policy);
+	assert.equal(short.limits.timeoutSeconds, 1);
+	await assert.rejects(short.shell("sleep 30 & wait"), /SANDBOX_TIMEOUT/);
+	assert.equal(await short.shell("echo ready"), "ready\n");
+	const status = spawnSync(
+		process.execPath,
+		[fileURLToPath(new URL("../dist/cli.js", import.meta.url)), "--sandbox-status"],
+		{
+			cwd: root,
+			env: {
+				JOUZU_SANDBOX: "restricted",
+				JOUZU_SANDBOX_TIMEOUT: "1",
+				JOUZU_HOME: paths.configDir,
+				PATH: process.env.PATH,
+			},
+			encoding: "utf8",
+			timeout: 5000,
+		},
+	);
+	assert.equal(status.status, 0, status.stderr);
+	assert.deepEqual(JSON.parse(status.stdout).limits, short.limits);
+	const result = await view.shell(
+		'ulimit -H -u; ulimit -H -v; ulimit -H -n; ulimit -H -c; stat -f -c "%b %S" /tmp /work',
+	);
+	const [tasks, virtualKiB, files, core, tmp, work] = result.trim().split("\n");
+	assert.equal(Number(tasks), view.limits.tasksPerUser);
+	assert.equal(Number(virtualKiB) * 1024, view.limits.addressSpaceBytes);
+	assert.equal(Number(files), view.limits.openFiles);
+	assert.equal(Number(core), 0);
+	const size = (pair) =>
+		pair
+			.split(" ")
+			.map(Number)
+			.reduce((a, b) => a * b);
+	assert.equal(size(tmp), view.limits.tmpBytes);
+	assert.equal(size(work), view.limits.workBytes);
+	assert.equal(
+		await view.shell(`truncate -s ${view.limits.fileBytes} at-limit && stat -c %s at-limit`),
+		`${view.limits.fileBytes}\n`,
+	);
+	await assert.rejects(view.shell(`truncate -s ${view.limits.fileBytes + 1} too-large`), /SANDBOX_EXIT_/);
 });
 test("a missing cleanup guard stops launch before staging project data", {
 	skip: !linux || probe.status !== 0,

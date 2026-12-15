@@ -78,6 +78,7 @@ export async function runSandbox(profile: string, args: string[], paths: JouzuPa
 					shared: sharedRoot(view),
 					backend: profile === "inspect" ? "linux-dirfd" : "linux-bubblewrap",
 					shell: profile === "restricted",
+					limits: "limits" in view ? view.limits : undefined,
 					...("omittedDirectories" in view ? { omittedDirectories: view.omittedDirectories } : {}),
 					writes: profile === "restricted" ? "workspace_write" : "none",
 					network: "network" in view && view.network !== "off" ? view.network : false,

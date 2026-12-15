@@ -57,7 +57,29 @@ const reviewScript = [
 type Operation =
 	| { source: string; shared?: string; command: string; proxy?: string; pipe?: ServerPipe }
 	| { name: string; file: number; index: number; objects: number; stage?: [string, string] | [string, string, string] };
-async function execute(operation: Operation, signal?: AbortSignal): Promise<string> {
+const MiB = 1024 * 1024;
+function processLimits() {
+	const timeout = process.env.JOUZU_SANDBOX_TIMEOUT ?? "120";
+	if (!/^[1-9]\d{0,3}$/.test(timeout) || Number(timeout) > 3600) throw new Error("SANDBOX_INVALID_TIMEOUT");
+	return Object.freeze({
+		timeoutSeconds: Number(timeout),
+		outputBytes: MiB,
+		tmpBytes: 256 * MiB,
+		workBytes: 512 * MiB,
+		tasksPerUser: 256,
+		addressSpaceBytes: 4096 * MiB,
+		fileBytes: 128 * MiB,
+		openFiles: 1024,
+		coreBytes: 0,
+		copyBytes: 128 * MiB,
+		copyEntries: 20000,
+	});
+}
+async function execute(
+	operation: Operation,
+	limits: ReturnType<typeof processLimits>,
+	signal?: AbortSignal,
+): Promise<string> {
 	const proxy = "proxy" in operation ? operation.proxy : undefined;
 	const pipe = "pipe" in operation ? operation.pipe : undefined;
 	if (signal?.aborted) throw new Error("SANDBOX_CANCELLED");
@@ -98,7 +120,7 @@ async function execute(operation: Operation, signal?: AbortSignal): Promise<stri
 		"--dev",
 		"/dev",
 		"--size",
-		"268435456",
+		String(limits.tmpBytes),
 		"--tmpfs",
 		"/tmp",
 		"--dir",
@@ -106,7 +128,7 @@ async function execute(operation: Operation, signal?: AbortSignal): Promise<stri
 		...("source" in operation ? ["--ro-bind", operation.source, "/src"] : []),
 		...("shared" in operation && operation.shared ? ["--ro-bind", operation.shared, "/shared"] : []),
 		"--size",
-		"536870912",
+		String(limits.workBytes),
 		"--tmpfs",
 		"/work",
 		...("file" in operation
@@ -157,11 +179,11 @@ async function execute(operation: Operation, signal?: AbortSignal): Promise<stri
 			: []),
 		"--",
 		"/usr/bin/prlimit",
-		"--nproc=256",
-		"--as=4294967296",
-		"--fsize=134217728",
-		"--core=0",
-		"--nofile=1024",
+		`--nproc=${limits.tasksPerUser}`,
+		`--as=${limits.addressSpaceBytes}`,
+		`--fsize=${limits.fileBytes}`,
+		`--core=${limits.coreBytes}`,
+		`--nofile=${limits.openFiles}`,
 		"--",
 		"/bin/bash",
 		"--noprofile",
@@ -211,12 +233,12 @@ async function execute(operation: Operation, signal?: AbortSignal): Promise<stri
 			}
 		};
 		const abort = () => stop("SANDBOX_CANCELLED");
-		const timer = setTimeout(() => stop("SANDBOX_TIMEOUT"), 120000);
+		const timer = setTimeout(() => stop("SANDBOX_TIMEOUT"), limits.timeoutSeconds * 1000);
 		signal?.addEventListener("abort", abort, { once: true });
 		const collect = (data: Buffer, stderr = false) => {
 			if (stderr && "file" in operation) return;
 			length += data.length;
-			if (length > 1024 * 1024) stop("SANDBOX_OUTPUT_LIMIT");
+			if (length > limits.outputBytes) stop("SANDBOX_OUTPUT_LIMIT");
 			else if (pipe) {
 				if (stderr) pipe.onStderr(data);
 				else pipe.onStdout(data);
@@ -277,6 +299,7 @@ async function guardCopy(directory: string) {
 	};
 }
 export async function openRestricted(directory: string, paths: JouzuPaths) {
+	const limits = processLimits();
 	const omit = new Set(generatedDirectories);
 	const include = process.env.JOUZU_SANDBOX_INCLUDE;
 	if (include)
@@ -337,7 +360,7 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 			const extra = shared ? join(staging, "shared") : undefined;
 			if (extra) await mkdir(extra);
 			if (!probe) {
-				const budget = { bytes: 128 * 1024 * 1024, entries: 20000 };
+				const budget = { bytes: limits.copyBytes, entries: limits.copyEntries };
 				try {
 					await workspace.snapshot(source, omit, budget, signal);
 					if (shared && extra) await shared.snapshot(extra, omit, budget, signal);
@@ -347,7 +370,7 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 				}
 			}
 			if (network === "public-443") proxy = await openProxy(staging, hosts);
-			return await execute({ source, shared: extra, command, proxy: proxy?.path, pipe }, signal);
+			return await execute({ source, shared: extra, command, proxy: proxy?.path, pipe }, limits, signal);
 		} finally {
 			proxy?.close();
 			if (!cleanup) await rm(staging, { recursive: true, force: true });
@@ -390,6 +413,7 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 				}
 			: undefined,
 		identity: workspace.identity,
+		limits,
 		omittedDirectories: [...omit],
 		network,
 		hosts,
@@ -414,7 +438,7 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 							path,
 							(name, file, index, objects, parent) => {
 								if (!parent) throw new Error("SANDBOX_PATH_DENIED");
-								return execute({ name, file, index, objects, stage: [before, after, parent] }, signal);
+								return execute({ name, file, index, objects, stage: [before, after, parent] }, limits, signal);
 							},
 							{ before, after, signal, commit: { ...commitIdentity, message } },
 						);
@@ -427,7 +451,8 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 							const signal = abort ? AbortSignal.any([abort, lifetime.signal]) : lifetime.signal;
 							return workspace.review(
 								path,
-								(name, file, index, objects) => execute({ name, file, index, objects, stage: [before, after] }, signal),
+								(name, file, index, objects) =>
+									execute({ name, file, index, objects, stage: [before, after] }, limits, signal),
 								{ before, after, signal },
 							);
 						})
@@ -439,6 +464,7 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 							workspace.review(path, (name, file, index, objects) =>
 								execute(
 									{ name, file, index, objects },
+									limits,
 									signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal,
 								),
 							),
