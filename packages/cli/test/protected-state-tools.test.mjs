@@ -196,7 +196,7 @@ test("sandbox reviewer gets only project reads, no parent history or extra grant
 	const { permissions } = await import("../dist/sandbox/permissions.js");
 	const shared = await openInspection(dirname(outside), f.paths);
 	t.after(() => shared.close());
-	const view = { ...(await openInspection(f.workspace, f.paths)), shared };
+	const view = { ...(await openInspection(f.workspace, f.paths)), shared, readRoots: [shared] };
 	t.after(() => view.close());
 	const ordinary = permissions(view, f.paths);
 	const access = permissions(view, f.paths, Date.now, "read");
@@ -207,6 +207,7 @@ test("sandbox reviewer gets only project reads, no parent history or extra grant
 	await session.prompt("parent-only context", { expandPromptTemplates: false });
 	assert.equal(requests.length, 2);
 	assert.deepEqual(requests[0].names, ["inspect_list", "inspect_read"]);
+	assert.equal(JSON.stringify(requests[0].tools).includes(shared.root), false);
 	for (const tool of requests[0].tools) assert.equal(tool.function.parameters.properties.source, undefined);
 	assert.match(results.get("call_2"), /SANDBOX_PATH_DENIED/);
 	const audit = join(f.paths.stateDir, "sandbox", "audit");

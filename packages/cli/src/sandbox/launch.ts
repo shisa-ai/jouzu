@@ -6,8 +6,8 @@ import { type Inspection, openInspection } from "./inspect.js";
 import { permissions } from "./permissions.js";
 import type { Restricted } from "./restricted.js";
 
-function sharedRoot(view: Inspection | Restricted) {
-	return "shared" in view ? view.shared?.root : undefined;
+function inputRoots(view: Inspection | Restricted) {
+	return "readRoots" in view ? { shared: view.shared?.root, readRoots: view.readRoots.map((input) => input.root) } : {};
 }
 
 export async function runSandbox(profile: string, args: string[], paths: JouzuPaths, catalog: CatalogBundle) {
@@ -81,7 +81,7 @@ export async function runSandbox(profile: string, args: string[], paths: JouzuPa
 					reviewer: access.reviewer,
 					grants: access.rules(),
 					root: view.root,
-					shared: sharedRoot(view),
+					...inputRoots(view),
 					backend: profile === "inspect" ? "linux-dirfd" : "linux-bubblewrap",
 					shell: profile === "restricted",
 					limits: "limits" in view ? view.limits : undefined,

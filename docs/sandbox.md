@@ -44,6 +44,18 @@ Check `limits` in `--sandbox-status`. The sandbox provides 256 MiB for `/tmp` an
 
 To keep large checkouts within the copy limits, the shell skips directories named `node_modules`, `dist`, `target`, `coverage`, `.venv` and `__pycache__`. This applies at any depth, including tracked directories with those names. Set `JOUZU_SANDBOX_INCLUDE=node_modules,dist` to include those two directories, for example. Check `omittedDirectories` with `--sandbox-status`. When you include `node_modules`, Jouzu recreates relative command links in `node_modules/.bin` only if they point directly to an executable file copied under the same `node_modules` directory. This lets npm scripts run installed tools. Other links and protected files stay excluded. If `SANDBOX_COPY_BYTE_LIMIT`, `SANDBOX_COPY_ENTRY_LIMIT` or `SANDBOX_COPY_DEPTH_LIMIT` appears, start in a smaller project directory or remove includes.
 
+## Read related projects without copying them into builds
+
+With `restricted`, set `JOUZU_SANDBOX_READ_ROOTS` to a JSON array of up to 16 canonical absolute directory paths. Check `readRoots` before starting the session:
+
+```sh
+JOUZU_SANDBOX=restricted JOUZU_SANDBOX_READ_ROOTS='["/work/library","/work/reference"]' jz --sandbox-status
+```
+
+The main agent can use absolute paths with `inspect_read` and `inspect_list` without per-file approval. Choose directories whose names and contents you can share with the provider. The same protected-name and link checks apply. The directories must not overlap each other, the project or the shared build input. Changing the selection or replacing a directory changes which saved grants apply on the next launch.
+
+This setting does not mount those directories for commands or MCP servers, or give reviewers direct access. The main agent can still pass what it reads to other tools. Leave the variable unset to grant access file by file instead.
+
 ## Share a read-only directory with a build
 
 Set `JOUZU_SANDBOX_SHARED` to the canonical absolute path of a separate directory with `JOUZU_SANDBOX=restricted`. For example:

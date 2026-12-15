@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readlink, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { JouzuPaths } from "../paths.js";
 import { validBranch } from "./git-stage.js";
-import { generatedDirectories, openWorkspace } from "./inspect.js";
+import { generatedDirectories, type Inspection, openInspection, openWorkspace } from "./inspect.js";
 import { type McpAction, requestMcp, type ServerPipe } from "./mcp.js";
 import { networkHosts, openProxy } from "./network.js";
 
@@ -331,24 +331,36 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 	const workspace = await openWorkspace(directory, paths);
 	const selected = process.env.JOUZU_SANDBOX_SHARED;
 	let shared: typeof workspace | undefined;
-	if (selected !== undefined) {
-		try {
-			if (!selected.startsWith("/")) throw new Error("SANDBOX_PATH_DENIED");
-			shared = await openWorkspace(selected, paths);
+	const readRoots: Inspection[] = [];
+	async function closeRoots() {
+		await Promise.all([workspace.close(), shared?.close(), ...readRoots.map((input) => input.close())]);
+	}
+	try {
+		const configured = process.env.JOUZU_SANDBOX_READ_ROOTS;
+		const roots: unknown = configured === undefined ? [] : JSON.parse(configured);
+		if (!Array.isArray(roots) || roots.length > 16 || (configured !== undefined && !roots.length))
+			throw new Error("SANDBOX_PATH_DENIED");
+		const pinned = [workspace.root];
+		for (const path of selected === undefined ? roots : [selected, ...roots]) {
 			if (
-				shared.root !== selected ||
-				selected === workspace.root ||
-				selected.startsWith(`${workspace.root}/`) ||
-				workspace.root.startsWith(`${selected}/`)
+				typeof path !== "string" ||
+				!path.startsWith("/") ||
+				pinned.some((root) => root === path || root.startsWith(`${path}/`) || path.startsWith(`${root}/`))
 			)
 				throw new Error("SANDBOX_PATH_DENIED");
-		} catch {
-			await Promise.all([workspace.close(), shared?.close()]);
-			throw new Error("SANDBOX_PATH_DENIED");
+			if (path === selected) {
+				shared = await openWorkspace(path, paths);
+				if (shared.root !== path) throw new Error("SANDBOX_PATH_DENIED");
+			} else {
+				const input = await openInspection(path, paths);
+				readRoots.push(input);
+				if (input.root !== path) throw new Error("SANDBOX_PATH_DENIED");
+			}
+			pinned.push(path);
 		}
-	}
-	async function closeRoots() {
-		await Promise.all([workspace.close(), shared?.close()]);
+	} catch {
+		await closeRoots();
+		throw new Error("SANDBOX_PATH_DENIED");
 	}
 	async function shell(command: string, signal?: AbortSignal, probe = false, pipe?: ServerPipe) {
 		const staging = await mkdtemp("/tmp/jz-source-");
@@ -420,17 +432,18 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 		await Promise.allSettled(pending);
 		await closeRoots();
 	}
-	const inputs = shared;
+	function readOnly(input: Inspection) {
+		return {
+			root: input.root,
+			identity: input.identity,
+			read: (path: string) => run(() => input.read(path)),
+			list: (path: string) => run(() => input.list(path)),
+		};
+	}
 	return {
 		root: workspace.root,
-		shared: inputs
-			? {
-					root: inputs.root,
-					identity: inputs.identity,
-					read: (path: string) => run(() => inputs.read(path)),
-					list: (path: string) => run(() => inputs.list(path)),
-				}
-			: undefined,
+		shared: shared ? readOnly(shared) : undefined,
+		readRoots: readRoots.map(readOnly),
 		identity: workspace.identity,
 		limits,
 		omittedDirectories: [...omit],

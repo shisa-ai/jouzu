@@ -1,5 +1,12 @@
 [
 	{
+		"file": "packages/cli/src/sandbox/pi.ts",
+		"kind": "conditional-branch",
+		"text": " Additional read-only directories (use absolute paths): {…}.",
+		"category": "model-facing",
+		"reason": "Lists user-selected absolute paths in the main model's file tool descriptions, not an interface label."
+	},
+	{
 		"file": "packages/cli/src/sandbox/git-stage.ts",
 		"kind": "variable-literal",
 		"text": "ref: refs/heads/{…}\n",

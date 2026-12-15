@@ -437,6 +437,81 @@ test("staging requires reviewed file and index revisions and respects Git locks"
 	await stageView.gitStage(name, after, before);
 	assert.equal(git("show", `:${name}`), "old\n");
 });
+test("extra read roots are pinned, policy-bound and limited to parent file tools", {
+	skip: !linux || probe.status !== 0,
+}, async (t) => {
+	const { root, paths, base, view: plain } = await setup(t);
+	const roots = ["library", "資料"].map((name) => join(base, name));
+	for (const dir of roots) {
+		mkdirSync(dir);
+		writeFileSync(join(dir, "note"), "original");
+		writeFileSync(join(dir, ".env"), "secret");
+		symlinkSync(join(base, "outside"), join(dir, "link"));
+	}
+	const previous = process.env.JOUZU_SANDBOX_READ_ROOTS;
+	async function open(inputs) {
+		try {
+			process.env.JOUZU_SANDBOX_READ_ROOTS = JSON.stringify(inputs);
+			return await openRestricted(root, paths);
+		} finally {
+			if (previous === undefined) delete process.env.JOUZU_SANDBOX_READ_ROOTS;
+			else process.env.JOUZU_SANDBOX_READ_ROOTS = previous;
+		}
+	}
+	for (const invalid of [
+		null,
+		[],
+		["."],
+		[root],
+		[base],
+		[paths.stateDir],
+		[roots[0], roots[0]],
+		[roots[0], join(roots[0], "link")],
+	])
+		await assert.rejects(open(invalid), /SANDBOX/);
+	const status = spawnSync(
+		process.execPath,
+		[fileURLToPath(new URL("../dist/cli.js", import.meta.url)), "--sandbox-status"],
+		{
+			cwd: root,
+			env: {
+				PATH: process.env.PATH,
+				JOUZU_HOME: paths.configDir,
+				JOUZU_SANDBOX: "restricted",
+				JOUZU_SANDBOX_READ_ROOTS: JSON.stringify(roots),
+			},
+			encoding: "utf8",
+			timeout: 10000,
+		},
+	);
+	assert.equal(status.status, 0, status.stderr);
+	assert.deepEqual(JSON.parse(status.stdout).readRoots, roots);
+	const view = await open(roots);
+	t.after(() => view.close());
+	const session = await sandboxSession(view, paths);
+	t.after(() => session.dispose());
+	const call = async (name, path) =>
+		(await session.agent.state.tools.find((tool) => tool.name === name).execute("test", { path })).content[0].text;
+	for (const dir of roots) {
+		assert.deepEqual(JSON.parse(await call("inspect_list", dir)), ["note"]);
+		assert.equal(await call("inspect_read", join(dir, "note")), "original");
+		for (const file of [".env", "link", "../outside"])
+			await assert.rejects(call("inspect_read", join(dir, file)), /SANDBOX/);
+		await assert.rejects(view.write(join(dir, "note"), "changed"), /SANDBOX/);
+		await assert.rejects(view.read(join(dir, "note")), /SANDBOX/);
+	}
+	assert.equal(await view.shell(`test ! -e /shared && test ! -e ${roots[0]} && test ! -e library`), "");
+	renameSync(roots[0], `${roots[0]}-old`);
+	mkdirSync(roots[0]);
+	writeFileSync(join(roots[0], "note"), "replacement");
+	assert.equal(await call("inspect_read", join(roots[0], "note")), "original");
+	const { permissions } = await import("../dist/sandbox/permissions.js");
+	const policy = permissions(view, paths).policy;
+	assert.notEqual(policy, permissions(plain, paths).policy);
+	const replacement = await open(roots);
+	t.after(() => replacement.close());
+	assert.notEqual(policy, permissions(replacement, paths).policy);
+});
 test("shared inputs stay pinned, filtered, read-only and separate from the project", {
 	skip: !linux || probe.status !== 0,
 }, async (t) => {

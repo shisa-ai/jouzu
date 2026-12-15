@@ -63,15 +63,19 @@ export async function sandboxSession(
 	type Tools = import("@earendil-works/pi-coding-agent").ToolDefinition[];
 	function inspectionTools(child: boolean): Tools {
 		const shared = !child && "shared" in view ? view.shared : undefined;
+		const roots = !child && "readRoots" in view ? view.readRoots : [];
+		const hint = roots.length
+			? ` Additional read-only directories (use absolute paths): ${JSON.stringify(roots.map((input) => input.root))}.`
+			: "";
 		return [
 			{
 				name: "inspect_read",
-				description: "Read a text file up to 4 MiB within this session's permissions.",
+				description: `Read a text file up to 4 MiB within this session's permissions.${hint}`,
 				run: child ? view.read : access.read,
 			},
 			{
 				name: "inspect_list",
-				description: "List up to 500 workspace entries. Use . for the root.",
+				description: `List up to 500 workspace entries. Use . for the root.${hint}`,
 				run: async (path: string) => JSON.stringify(await view.list(path)),
 			},
 		].map(({ name, description, run }) =>
@@ -104,6 +108,8 @@ export async function sandboxSession(
 									if (extra && !shared) throw new Error("SANDBOX_PATH_DENIED");
 									if (extra && shared)
 										return name === "inspect_read" ? shared.read(path) : JSON.stringify(await shared.list(path));
+									const root = roots.find((input) => path === input.root || path.startsWith(`${input.root}/`));
+									if (root) return name === "inspect_read" ? root.read(path) : JSON.stringify(await root.list(path));
 									return run(path, attribute);
 								}),
 							},
