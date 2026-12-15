@@ -1,12 +1,15 @@
 import { join } from "node:path";
 import {
 	createAgentSession,
+	createEditTool,
 	createExtensionRuntime,
 	defineTool,
+	type EditToolInput,
 	ModelRuntime,
 	type ResourceLoader,
 	SessionManager,
 	SettingsManager,
+	withFileMutationQueue,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import type { JouzuPaths } from "../paths.js";
@@ -14,6 +17,23 @@ import type { Inspection } from "./inspect.js";
 import { turnJobs } from "./jobs.js";
 import { permissions } from "./permissions.js";
 import type { Restricted } from "./restricted.js";
+
+// Keep the SDK's path resolution and mutation queue independent of the host project.
+async function applyEdits(id: string, original: Buffer, edits: EditToolInput["edits"], signal?: AbortSignal) {
+	let replacement: string | undefined;
+	const engine = createEditTool("/dev/null", {
+		operations: {
+			access: async () => {},
+			readFile: async () => original,
+			writeFile: async (_, content) => {
+				replacement = content;
+			},
+		},
+	});
+	await engine.execute(id, { path: "document", edits }, signal);
+	if (replacement === undefined) throw new Error("SANDBOX_PATH_DENIED");
+	return replacement;
+}
 
 // No discovery: a project extension can run host code before a tool-call hook exists.
 function isolatedResources(): ResourceLoader {
@@ -202,18 +222,41 @@ export async function sandboxSession(
 					},
 				}),
 			);
+		// Pi resolves queue keys on the host. Never give its queue a model-supplied path.
+		const queue = "/dev/null/jouzu-workspace";
+		const edit = "workspace_edit";
 		const write = "workspace_write";
 		const shell = "workspace_shell";
 		tools.push(
+			defineTool({
+				name: edit,
+				label: edit,
+				description:
+					"Make targeted persistent edits to one existing project text file. Match unique, non-overlapping text in the original file.",
+				parameters: createEditTool("/").parameters,
+				async execute(id, input, signal) {
+					const { path, edits } = input;
+					await access.record(edit, input, () =>
+						withFileMutationQueue(queue, async () => {
+							await view.edit(path, (original) => applyEdits(id, original, edits, signal), signal);
+							return true;
+						}),
+					);
+					return { content: [{ type: "text", text: JSON.stringify({ edited: path }) }], details: undefined };
+				},
+			}),
 			defineTool({
 				name: write,
 				label: write,
 				description:
 					"Create or replace a project text file, creating missing parent directories. Changes persist on the host.",
 				parameters: Type.Object({ path: Type.String(), content: Type.String() }),
-				async execute(_id, { path, content }) {
+				async execute(_id, { path, content }, signal) {
 					await access.record(write, { path, content }, async () => {
-						await view.write(path, content);
+						await withFileMutationQueue(queue, () => {
+							if (signal?.aborted) throw new Error("SANDBOX_CANCELLED");
+							return view.write(path, content);
+						});
 						return true;
 					});
 					return { content: [{ type: "text", text: JSON.stringify({ written: path }) }], details: undefined };
@@ -222,7 +265,7 @@ export async function sandboxSession(
 			defineTool({
 				name: shell,
 				label: shell,
-				description: `Run Bash in a fresh filtered copy of the project. Deadline: ${view.limits.timeoutSeconds}s. Network: ${view.network}${view.hosts ? ` (${view.hosts.join(", ")})` : ""}. Read-only input mounts: ${JSON.stringify(view.shared ? ["/shared"] : [])}. Additional directory exclusions: ${JSON.stringify(view.omittedDirectories)}. Changes are discarded. Use workspace_write for persistent edits.`,
+				description: `Run Bash in a fresh filtered copy of the project. Deadline: ${view.limits.timeoutSeconds}s. Network: ${view.network}${view.hosts ? ` (${view.hosts.join(", ")})` : ""}. Read-only input mounts: ${JSON.stringify(view.shared ? ["/shared"] : [])}. Additional directory exclusions: ${JSON.stringify(view.omittedDirectories)}. Changes are discarded. Use workspace_edit or workspace_write for persistent changes.`,
 				parameters: Type.Object({ command: Type.String() }),
 				async execute(_id, { command }, signal) {
 					return {

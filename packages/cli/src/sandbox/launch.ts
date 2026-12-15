@@ -87,6 +87,7 @@ export async function runSandbox(profile: string, args: string[], paths: JouzuPa
 					limits: "limits" in view ? view.limits : undefined,
 					...("omittedDirectories" in view ? { omittedDirectories: view.omittedDirectories } : {}),
 					writes: profile === "restricted" ? "workspace_write" : "none",
+					targetedEdits: profile === "restricted",
 					network: "network" in view && view.network !== "off" ? view.network : false,
 					hosts: "hosts" in view ? view.hosts : undefined,
 					git: "git" in view ? view.git : "off",

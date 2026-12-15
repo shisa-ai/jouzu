@@ -724,6 +724,7 @@ test("restricted tools isolate commands, descendants, secrets, and host edits", 
 	assert.deepEqual(session.getActiveToolNames().sort(), [
 		"inspect_list",
 		"inspect_read",
+		"workspace_edit",
 		"workspace_job",
 		"workspace_shell",
 		"workspace_write",
@@ -754,6 +755,29 @@ test("restricted tools isolate commands, descendants, secrets, and host edits", 
 	await Promise.all([write("src/日本語/one", "one"), write("src/日本語/two", "two")]);
 	assert.equal(await view.read("src/日本語/one"), "one");
 	assert.equal(await view.shell("cat src/日本語/two"), "two");
+	const edit = (path, ...edits) => tool("workspace_edit").execute("id", { path, edits });
+	const one = { oldText: "first", newText: "1" };
+	const two = { oldText: "second", newText: "2" };
+	await write("note", "\uFEFFfirst\r\nsecond\r\nthird\n");
+	await edit("note", one, two);
+	assert.equal(await view.read("note"), "\uFEFF1\r\n2\r\nthird\n");
+	await write("note", "first first second");
+	await assert.rejects(edit("note", two, one));
+	assert.equal(await view.read("note"), "first first second");
+	await write("note", "first second");
+	await Promise.all([edit("note", one), edit("note", two)]);
+	assert.equal(await view.read("note"), "1 2");
+	writeFileSync(join(root, "AGENTS.md"), "sentinel");
+	for (const path of ["../outside", "link/outside", "alias", "AGENTS.md", ".env"])
+		await assert.rejects(
+			edit(path, { oldText: path === ".env" ? "private" : "sentinel", newText: "no" }),
+			/SANDBOX_PATH_DENIED/,
+		);
+	assert.equal(readFileSync(join(base, "outside"), "utf8"), "sentinel");
+	const binary = Buffer.from([49, 255]);
+	writeFileSync(join(root, "note"), binary);
+	await assert.rejects(edit("note", { oldText: "1", newText: "no" }), /SANDBOX_PATH_DENIED/);
+	assert.deepEqual(readFileSync(join(root, "note")), binary);
 	await write("note", "first");
 	await write("note", "second");
 	const shell = tool("workspace_shell");

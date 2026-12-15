@@ -80,6 +80,34 @@ test("launching inside editor or agent settings cannot widen write access", linu
 		assert.equal(readFileSync(join(selected, "note"), "utf8"), "before");
 	}
 });
+test("targeted edits refuse replaced files and cancellation before publication", linux, async (t) => {
+	const { root, paths } = fixture(t);
+	const view = await openWorkspace(root, paths);
+	t.after(() => view.close());
+	const path = join(root, "note");
+	writeFileSync(path, "before");
+	await assert.rejects(
+		view.edit("note", async () => {
+			writeFileSync(join(root, "other"), "theirs");
+			renameSync(join(root, "other"), path);
+			return "ours";
+		}),
+		/SANDBOX_PATH_DENIED/,
+	);
+	const controller = new AbortController();
+	await assert.rejects(
+		view.edit(
+			"note",
+			async () => {
+				controller.abort();
+				return "ours";
+			},
+			controller.signal,
+		),
+		/SANDBOX_CANCELLED/,
+	);
+	assert.equal(readFileSync(path, "utf8"), "theirs");
+});
 test("writes refuse a moved project and a parent relocated during an edit", linux, async (t) => {
 	const { root, paths, base } = fixture(t);
 	const view = await openWorkspace(root, paths);

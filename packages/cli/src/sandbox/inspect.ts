@@ -1,5 +1,6 @@
+import { isUtf8 } from "node:buffer";
 import { randomUUID } from "node:crypto";
-import { constants, mkdirSync, readlinkSync, renameSync } from "node:fs";
+import { constants, lstatSync, mkdirSync, readlinkSync, renameSync } from "node:fs";
 import { type FileHandle, lstat, mkdir, open, opendir, realpath, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -215,12 +216,17 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 			throw denied();
 		requireLocation(anchor, root);
 	}
-	async function write(path: string, content: string) {
+	async function write(
+		path: string,
+		content: string,
+		expected?: { ino: bigint; ctimeNs: bigint; size: bigint },
+		signal?: AbortSignal,
+	) {
 		const target = resolve(root, path),
 			name = basename(target);
 		checkWrite(target);
 		if (Buffer.byteLength(content) > 4 * 1024 * 1024) throw denied();
-		await access(dirname(target), "create", async (parent) => {
+		await access(dirname(target), expected === undefined ? "create" : true, async (parent) => {
 			const dest = join(fdPath(parent), name);
 			const stat = await lstat(dest).catch((error) => {
 				if (error.code !== "ENOENT") throw error;
@@ -238,6 +244,12 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 					await file.close();
 				}
 				requireLocation(parent, dirname(target));
+				if (expected) {
+					const current = lstatSync(dest, { bigint: true });
+					if (current.ino !== expected.ino || current.ctimeNs !== expected.ctimeNs || current.size !== expected.size)
+						throw denied();
+				}
+				signal?.throwIfAborted();
 				renameSync(temporary, dest);
 			} catch (error) {
 				await unlink(temporary).catch(() => {});
@@ -249,6 +261,20 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 		root,
 		identity,
 		write,
+		async edit(path: string, transform: (original: Buffer) => Promise<string>, signal?: AbortSignal) {
+			checkWrite(resolve(root, path));
+			const { original, version } = await access(path, false, async (file) => {
+				const stat = await file.stat({ bigint: true });
+				if (stat.size > 4n * 1024n * 1024n) throw denied();
+				const original = Buffer.alloc(Number(stat.size));
+				const { bytesRead } = await file.read(original, 0, original.length, 0);
+				if (bytesRead !== original.length || original.includes(0) || !isUtf8(original)) throw denied();
+				return { original, version: stat };
+			});
+			const content = await transform(original);
+			if (signal?.aborted) throw new Error("SANDBOX_CANCELLED");
+			await write(path, content, version, signal);
+		},
 		review,
 		snapshot,
 		close: () => anchor.close(),

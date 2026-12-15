@@ -473,6 +473,7 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 		read: (path: string) => run(() => workspace.read(path)),
 		list: (path: string) => run(() => workspace.list(path)),
 		write: (path: string, content: string) => run(() => workspace.write(path, content)),
+		edit: (...args: Parameters<typeof workspace.edit>) => run(() => workspace.edit(...args)),
 		close: () => (closing ??= shutdown()),
 		shell: (command: string, signal?: AbortSignal) =>
 			run(() => shell(command, signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal)),

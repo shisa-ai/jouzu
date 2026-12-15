@@ -25,11 +25,12 @@ Each review starts a fresh conversation with the same provider and model. The pa
 
 ```sh
 JOUZU_SANDBOX=restricted jz --sandbox-status
-JOUZU_SANDBOX=restricted jz --model provider/id -p 'Fix the failing test with workspace_write, then run the test.'
+JOUZU_SANDBOX=restricted jz --model provider/id -p 'Fix the failing test with workspace_edit, then run the test.'
 ```
 
 This requires `/usr/bin/bwrap` with user namespaces and `--disable-userns`, Bash, `rm`, `rmdir`, `prlimit` and a merged `/usr` layout. Status runs a harmless command through the same backend. Failure stops the launch.
 
+- `workspace_edit` applies targeted replacements to an existing UTF-8 project file up to 4 MiB. Each replacement must match a unique, non-overlapping part of the original text. Changes persist on the host. If the file changes during an edit, read it again before retrying.
 - `workspace_write` replaces or creates a text file up to 4 MiB and creates missing project directories up to 64 levels deep. Changes persist even if the request fails. A failed write can leave empty directories. Starting inside a protected directory such as `.vscode` does not grant write access. If you move the project, restart the session from its new location. Review edits before running them on the host. A build script or dependency can execute code later.
 - `workspace_shell` starts each command in a fresh copy. Shell edits and build outputs disappear when the command ends. Run dependent build and test steps in one command. The copy omits links, special files and protected names. It is limited to 128 MiB, 20,000 entries and 64 directory levels. Jouzu stages it in a private `/tmp/jz-source-*` directory. A separate cleanup process removes the copy when the command finishes or Jouzu exits unexpectedly. If the cleanup process also stops, the directory can remain. Check for leftover copies after a system failure.
 - `workspace_job` runs up to two background commands in separate copies under the same shell restrictions. The model can start a job, wait for its result or stop it by ID. Finished jobs count toward the limit until collected. Jouzu stops outstanding jobs and discards uncollected results when the model turn ends. Stopping a command cannot undo network requests it already made.
