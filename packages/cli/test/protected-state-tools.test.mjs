@@ -69,8 +69,8 @@ function fixture(t) {
 	return { root, workspace, paths, approvals, journal, other, refused, working, elsewhere };
 }
 
-/** A provider that asks for every call in one message, then ends the turn and keeps the results. */
-async function provider(t, calls) {
+/** Request a batch or let a scripted provider choose the next batch from prior results. */
+async function provider(t, calls, { sequential = false } = {}) {
 	const results = new Map();
 	const server = createServer((request, response) => {
 		let body = "";
@@ -82,13 +82,14 @@ async function provider(t, calls) {
 			const requested = typeof calls === "function" ? calls(data) : calls;
 			const messages = data.messages.filter((message) => message.role === "tool");
 			for (const message of messages) results.set(message.tool_call_id, JSON.stringify(message.content));
-			const delta = messages.length
+			const done = sequential ? !requested.length : messages.length > 0;
+			const delta = done
 				? { role: "assistant", content: "done" }
 				: {
 						role: "assistant",
 						tool_calls: requested.map((call, index) => ({
 							index,
-							id: `call_${index}`,
+							id: `call_${messages.length + index}`,
 							type: "function",
 							function: { name: call.name, arguments: JSON.stringify(call.args) },
 						})),
@@ -96,7 +97,7 @@ async function provider(t, calls) {
 			const chunk = (value, finish = null) =>
 				`data: ${JSON.stringify({ id: "fixture", object: "chat.completion.chunk", choices: [{ index: 0, delta: value, finish_reason: finish }] })}\n\n`;
 			response.writeHead(200, { "content-type": "text/event-stream" });
-			response.end(`${chunk(delta)}${chunk({}, messages.length ? "stop" : "tool_calls")}data: [DONE]\n\n`);
+			response.end(`${chunk(delta)}${chunk({}, done ? "stop" : "tool_calls")}data: [DONE]\n\n`);
 		});
 	});
 	await new Promise((done) => server.listen(0, "127.0.0.1", done));
@@ -226,11 +227,8 @@ test("sandbox reviewer gets only project reads, no parent history or extra grant
 	assert.equal(readFileSync(join(f.workspace, "edited.txt"), "utf8"), "before");
 });
 
-test("a restricted model turn drains uncollected background commands before returning", {
-	skip: process.platform !== "linux",
-	timeout: 15000,
-}, async (t) => {
-	if (
+function canRunRestricted() {
+	return (
 		spawnSync("/usr/bin/bwrap", [
 			"--unshare-all",
 			"--unshare-user",
@@ -246,9 +244,122 @@ test("a restricted model turn drains uncollected background commands before retu
 			"/lib64",
 			"--",
 			"/usr/bin/true",
-		]).status !== 0
-	)
-		return t.skip("user namespaces unavailable");
+		]).status === 0
+	);
+}
+
+test("restricted CLI completes a repository change in one noninteractive model turn", {
+	skip: process.platform !== "linux",
+	timeout: 30000,
+}, async (t) => {
+	if (!canRunRestricted()) return t.skip("user namespaces unavailable");
+	const f = fixture(t);
+	const env = {
+		PATH: "/usr/bin",
+		HOME: f.root,
+		GIT_CONFIG_NOSYSTEM: "1",
+		GIT_AUTHOR_NAME: "Fixture",
+		GIT_AUTHOR_EMAIL: "fixture@example.org",
+	};
+	const git = (...args) => {
+		const result = spawnSync("/usr/bin/git", args, { cwd: f.workspace, env, encoding: "utf8" });
+		assert.equal(result.status, 0, result.stderr);
+		return result.stdout.trim();
+	};
+	const path = "answer.js";
+	writeFileSync(join(f.workspace, path), "module.exports = 41;\n");
+	writeFileSync(
+		join(f.workspace, "build.js"),
+		`require('node:fs').writeFileSync('answer',String(require('./answer.js')))`,
+	);
+	writeFileSync(
+		join(f.workspace, "test.js"),
+		`require('node:assert/strict').equal(require('node:fs').readFileSync('answer','utf8'),'42');console.log('checks passed')`,
+	);
+	git("init", "-b", "feature/answer");
+	git("add", "--", path, "build.js", "test.js");
+	git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.org", "commit", "-m", "Initial");
+	const parent = git("rev-parse", "HEAD");
+	const { results, baseUrl } = await provider(
+		t,
+		(data) => {
+			const prior = data.messages.filter((m) => m.role === "tool");
+			const ids = JSON.stringify(prior[3]?.content ?? "").match(/index ([a-f0-9]{40})\.\.([a-f0-9]{40})/);
+			const change = { path, before: ids?.[1], after: ids?.[2] };
+			const steps = [
+				{ name: "inspect_read", args: { path } },
+				{ name: "workspace_edit", args: { path, edits: [{ oldText: "41", newText: "42" }] } },
+				{
+					name: "workspace_shell",
+					args: { command: "test ! -e .git && test ! -e link && node build.js && node test.js" },
+				},
+				{ name: "workspace_diff", args: { path } },
+				{ name: "workspace_stage", args: change },
+				{ name: "workspace_commit", args: { ...change, message: "Fix answer" } },
+			];
+			return steps.slice(prior.length, prior.length + 1);
+		},
+		{ sequential: true },
+	);
+	const { provider: _provider, api, baseUrl: url, ...entry } = model(baseUrl);
+	writeFileSync(
+		join(f.paths.agentDir, "models.json"),
+		JSON.stringify({ providers: { fixture: { baseUrl: url, api, apiKey: "fixture", models: [entry] } } }),
+	);
+	const child = spawn(process.execPath, [cli, "--model", "fixture/fixture", "-p", "Fix answer and commit"], {
+		cwd: f.workspace,
+		env: {
+			...env,
+			JOUZU_HOME: f.paths.configDir,
+			JOUZU_SANDBOX: "restricted",
+			JOUZU_SANDBOX_GIT: "commit",
+			JOUZU_SANDBOX_BRANCH: "feature/answer",
+			PI_OFFLINE: "1",
+		},
+		stdio: ["ignore", "pipe", "pipe"],
+		timeout: 20000,
+	});
+	t.after(() => child.kill("SIGKILL"));
+	let output = "",
+		errors = "";
+	child.stdout.on("data", (chunk) => {
+		output += chunk;
+	});
+	child.stderr.on("data", (chunk) => {
+		errors += chunk;
+	});
+	assert.equal(await new Promise((done) => child.once("close", done)), 0, errors);
+	assert.equal(output.trim(), "done");
+	assert.match(results.get("call_0"), /41/);
+	assert.match(results.get("call_2"), /checks passed/);
+	assert.match(results.get("call_5"), new RegExp(git("rev-parse", "HEAD")));
+	assert.equal(git("rev-parse", "HEAD^"), parent);
+	assert.equal(git("show", `HEAD:${path}`), "module.exports = 42;");
+	assert.equal(git("status", "--porcelain", "--untracked-files=no"), "");
+	git("fsck", "--full");
+	assert.equal(existsSync(join(f.workspace, "answer")), false);
+	const dir = join(f.paths.stateDir, "sandbox", "audit");
+	const receipts = readdirSync(dir).map((name) => JSON.parse(readFileSync(join(dir, name), "utf8")));
+	assert.deepEqual(receipts.map((r) => r.tool).sort(), [
+		"inspect_read",
+		"workspace_commit",
+		"workspace_diff",
+		"workspace_edit",
+		"workspace_shell",
+		"workspace_stage",
+	]);
+	assert.ok(
+		receipts.every(
+			(r) => r.outcome === "success" && r.policy === receipts[0].policy && r.session === receipts[0].session,
+		),
+	);
+});
+
+test("a restricted model turn drains uncollected background commands before returning", {
+	skip: process.platform !== "linux",
+	timeout: 15000,
+}, async (t) => {
+	if (!canRunRestricted()) return t.skip("user namespaces unavailable");
 	const f = fixture(t);
 	const { results, baseUrl } = await provider(t, [
 		{ name: "workspace_job", args: { action: "start", command: "sleep 30 & wait" } },
