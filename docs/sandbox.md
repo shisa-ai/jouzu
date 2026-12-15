@@ -64,9 +64,15 @@ Start `JOUZU_SANDBOX=inspect jz --model provider/id --mode rpc` or use `restrict
 {"type":"prompt","id":"one","message":"Explain the README."}
 ```
 
-The sandbox accepts `prompt` with a text `message`, `get_messages` and `abort`. Each accepts an optional string `id`. Other commands and extra fields are rejected. Choose permissions at launch. The process keeps one in-memory conversation and the same tools and permissions across prompts. Wait for `agent_settled` before the next prompt. Closing input finishes the current request and exits.
+The sandbox accepts `prompt` with a text `message`, `get_state`, `get_messages` and `abort`. Each accepts an optional string `id`. Other commands and extra fields are rejected. Choose permissions at launch. The process keeps one in-memory conversation and the same tools and permissions across prompts. Wait for `agent_settled` before the next prompt. Closing input finishes the current request and exits.
 
 Standard output contains JSON responses, agent start, end and settled events, completed messages and tool start and end events. A successful prompt response reports acceptance, not completion. Treat output as sensitive: messages and tool results can include file contents.
+
+## Connect an ACP editor
+
+Launch `JOUZU_SANDBOX=inspect jz --model provider/id acp` from the project root. Use `restricted` to allow workspace edits and sandboxed commands. Set the editor's `session/new` working directory to that same absolute, canonical path. Each session starts a fresh in-memory RPC process that checks the project identity and sandbox settings against the launch policy.
+
+The editor can send text prompts, cancel a turn and close a session. The model is fixed at launch. Sessions cannot list or load saved history, add working directories or MCP servers, or approve additional permissions. Use saved file grants for extra reads. Only connect a trusted editor: it receives messages and tool results and can request any operation allowed by the selected profile.
 
 ## Grant one additional file
 

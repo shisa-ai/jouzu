@@ -6,6 +6,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	realpathSync,
+	renameSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
@@ -13,8 +14,10 @@ import {
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { Readable, Writable } from "node:stream";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { client, ndJsonStream, PROTOCOL_VERSION } from "@agentclientprotocol/sdk";
 import { resolveJouzuPaths } from "../dist/paths.js";
 import { SubagentManager } from "../dist/subagents/manager.js";
 import { defaultAgentConfig } from "../dist/subagents/roles.js";
@@ -226,6 +229,76 @@ test("sandbox RPC keeps the profile across prompts and rejects host operations",
 	assert.match(results.get("call_0"), /before/);
 	assert.match(results.get("call_1"), /SANDBOX_PATH_DENIED/);
 	assert.equal(readFileSync(join(f.workspace, "edited.txt"), "utf8"), "before");
+});
+
+test("sandbox ACP pins the launch root and rejects history, extra roots and host tools", {
+	skip: process.platform !== "linux",
+}, async (t) => {
+	const f = fixture(t);
+	const { results, baseUrl } = await provider(t, [
+		{ name: "inspect_read", args: { path: "edited.txt" } },
+		{ name: "inspect_read", args: { path: f.approvals } },
+		{ name: "bash", args: { command: "echo changed > edited.txt" } },
+	]);
+	const { provider: _provider, api, baseUrl: url, ...entry } = model(baseUrl);
+	writeFileSync(
+		join(f.paths.agentDir, "models.json"),
+		JSON.stringify({ providers: { fixture: { baseUrl: url, api, apiKey: "fixture", models: [entry] } } }),
+	);
+	const child = spawn(process.execPath, [cli, "--model", "fixture/fixture", "acp"], {
+		cwd: f.workspace,
+		env: {
+			PATH: process.env.PATH,
+			HOME: f.root,
+			JOUZU_HOME: f.paths.configDir,
+			JOUZU_SANDBOX: "inspect",
+			PI_OFFLINE: "1",
+		},
+		stdio: ["pipe", "pipe", "pipe"],
+	});
+	t.after(() => child.kill("SIGKILL"));
+	let errors = "";
+	child.stderr.on("data", (chunk) => {
+		errors += chunk;
+	});
+	const app = client(),
+		updates = [];
+	app.onNotification("session/update", ({ params }) => {
+		updates.push(params.update);
+	});
+	const connection = app.connect(ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout)));
+	t.after(() => connection.close());
+	const request = (method, params) =>
+		connection.agent.request(method, params, { cancellationSignal: AbortSignal.timeout(10000) });
+	const init = await request("initialize", { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} });
+	assert.equal(init.agentCapabilities.loadSession, false);
+	assert.equal(init.agentCapabilities.sessionCapabilities.list, undefined);
+	const params = { cwd: f.workspace, mcpServers: [] };
+	await assert.rejects(request("session/new", { ...params, cwd: dirname(f.workspace) }));
+	await assert.rejects(
+		request("session/new", { ...params, mcpServers: [{ name: "unsafe", command: "false", args: [], env: [] }] }),
+	);
+	await assert.rejects(request("session/list", {}));
+	await assert.rejects(request("session/load", { ...params, sessionId: "other" }));
+	const { sessionId, configOptions } = await request("session/new", params);
+	assert.deepEqual(configOptions, []);
+	const result = await request("session/prompt", { sessionId, prompt: [{ type: "text", text: "go" }] });
+	assert.equal(result.stopReason, "end_turn");
+	assert.ok(updates.some((u) => u.sessionUpdate === "agent_message_chunk" && u.content.text === "done"));
+	assert.match(results.get("call_0"), /before/);
+	assert.match(results.get("call_1"), /SANDBOX_PATH_DENIED/);
+	assert.equal(readFileSync(join(f.workspace, "edited.txt"), "utf8"), "before");
+	await assert.rejects(request("session/set_config_option", { sessionId, configId: "model", value: "other" }));
+	await assert.rejects(
+		request("session/prompt", { sessionId, prompt: [{ type: "image", mimeType: "image/png", data: "AA==" }] }),
+	);
+	await request("session/close", { sessionId });
+	renameSync(f.workspace, `${f.workspace}-old`);
+	mkdirSync(f.workspace);
+	await assert.rejects(request("session/new", params));
+	const exited = new Promise((done) => child.once("close", done));
+	child.stdin.end();
+	assert.equal(await exited, 0, errors);
 });
 
 function assertOutcome(f, results) {

@@ -1,4 +1,5 @@
 import type { CatalogBundle } from "../locale-catalog.js";
+import { loadMetadata } from "../metadata.js";
 import type { JouzuPaths } from "../paths.js";
 import { configurePiProcess } from "../runtime.js";
 import { openInspection } from "./inspect.js";
@@ -14,6 +15,7 @@ export async function runSandbox(profile: string, args: string[], paths: JouzuPa
 	const invocation = temporary ? args.slice(3) : args;
 	const selection = invocation[0] === "--model" ? invocation[1] : undefined;
 	const request = selection ? invocation.slice(2) : invocation;
+	const acp = !temporary && request.length === 1 && request[0] === "acp";
 	const interactive = request.length === 1 && request[0] === "--interactive";
 	if (interactive && (!process.stdin.isTTY || !process.stdout.isTTY || process.env.TERM === "dumb"))
 		throw new Error("SANDBOX_TERMINAL_REQUIRED");
@@ -23,15 +25,33 @@ export async function runSandbox(profile: string, args: string[], paths: JouzuPa
 		!save &&
 		!revoke &&
 		(!selection ||
-			(!interactive && !rpc && (request.length !== 2 || !["-p", "--print"].includes(request[0]) || !request[1].trim())))
+			(!acp &&
+				!interactive &&
+				!rpc &&
+				(request.length !== 2 || !["-p", "--print"].includes(request[0]) || !request[1].trim())))
 	)
 		throw new Error(
-			'SANDBOX_USAGE: jz --sandbox-status | jz --model provider/id -p "prompt" | jz --model provider/id --mode rpc | jz --model provider/id --interactive',
+			'SANDBOX_USAGE: jz --sandbox-status | jz --model provider/id -p "prompt" | jz --model provider/id --mode rpc | jz --model provider/id --interactive | jz --model provider/id acp',
 		);
 	const open = profile === "inspect" ? openInspection : (await import("./restricted.js")).openRestricted;
 	const view = await open(process.cwd(), paths);
 	try {
 		const access = permissions(view, paths);
+		const expected = process.env.JOUZU_SANDBOX_EXPECTED_POLICY;
+		if (expected !== undefined && expected !== access.policy) throw new Error("SANDBOX_POLICY_CHANGED");
+		if (acp && selection) {
+			const { runAcpServer } = await import("../acp.js");
+			await runAcpServer({
+				executable: process.execPath,
+				args: [process.argv[1], "--model", selection],
+				sessionDir: paths.sessionDir,
+				sandboxRoot: view.root,
+				env: { ...process.env, JOUZU_SANDBOX: profile, JOUZU_SANDBOX_EXPECTED_POLICY: access.policy },
+				catalog,
+				version: loadMetadata().jouzuVersion,
+			});
+			return;
+		}
 		if (save) {
 			console.log(JSON.stringify(await access.grant(args[1], args[2])));
 			return;

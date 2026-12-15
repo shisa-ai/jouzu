@@ -105,6 +105,25 @@ export async function sandboxRpc(
 					await running;
 					respond({ id, type: "response", command, success: true });
 					break;
+				case "get_state":
+					respond({
+						id,
+						type: "response",
+						command,
+						success: true,
+						data: {
+							sessionId: session.sessionId,
+							thinkingLevel: session.thinkingLevel,
+							isStreaming: session.isStreaming,
+							isCompacting: session.isCompacting,
+							steeringMode: session.steeringMode,
+							followUpMode: session.followUpMode,
+							autoCompactionEnabled: session.autoCompactionEnabled,
+							messageCount: session.messages.length,
+							pendingMessageCount: 0,
+						},
+					});
+					break;
 				case "get_messages":
 					respond({ id, type: "response", command, success: true, data: { messages: session.messages } });
 					break;

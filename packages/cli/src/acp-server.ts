@@ -39,6 +39,7 @@ export interface RunAcpServerOptions {
 	executable: string;
 	args: readonly string[];
 	sessionDir: string;
+	sandboxRoot?: string;
 	version: string;
 	catalog?: CatalogBundle;
 	env?: NodeJS.ProcessEnv;
@@ -111,13 +112,19 @@ class AcpServer {
 		this.clientCapabilities = params.clientCapabilities ?? {};
 		return {
 			protocolVersion: PROTOCOL_VERSION,
-			agentCapabilities: {
-				loadSession: true,
-				promptCapabilities: { image: true, embeddedContext: true },
-				sessionCapabilities: { list: {}, close: {} },
-				// Read-only Jouzu status as `_jouzu/status` notifications, for hosts that ask for it.
-				_meta: { jouzu: { status: true } },
-			},
+			agentCapabilities: this.options.sandboxRoot
+				? {
+						loadSession: false,
+						promptCapabilities: { image: false, embeddedContext: false },
+						sessionCapabilities: { close: {} },
+					}
+				: {
+						loadSession: true,
+						promptCapabilities: { image: true, embeddedContext: true },
+						sessionCapabilities: { list: {}, close: {} },
+						// Read-only Jouzu status as `_jouzu/status` notifications, for hosts that ask for it.
+						_meta: { jouzu: { status: true } },
+					},
 			agentInfo: { name: "jouzu", version: this.options.version },
 		};
 	}
@@ -135,7 +142,11 @@ class AcpServer {
 	): Promise<NewSessionResponse> {
 		this.requireInitialized();
 		this.rejectUnsupportedSessionOptions(params.mcpServers, params.additionalDirectories);
+		if (this.options.sandboxRoot && params.cwd !== this.options.sandboxRoot)
+			throw RequestError.invalidParams(undefined, "SANDBOX_PATH_DENIED");
 		const cwd = this.requireCwd(params.cwd);
+		if (this.options.sandboxRoot && cwd !== this.options.sandboxRoot)
+			throw RequestError.invalidParams(undefined, "SANDBOX_PATH_DENIED");
 		const session = await this.openSession({
 			client,
 			signal,
@@ -157,6 +168,7 @@ class AcpServer {
 		signal: AbortSignal,
 	): Promise<LoadSessionResponse> {
 		this.requireInitialized();
+		if (this.options.sandboxRoot) throw RequestError.invalidRequest(undefined, "SANDBOX_HISTORY_DISABLED");
 		this.rejectUnsupportedSessionOptions(params.mcpServers, params.additionalDirectories);
 		const cwd = this.requireCwd(params.cwd);
 		if (this.sessions.has(params.sessionId) || this.loadingSessions.has(params.sessionId)) {
@@ -219,6 +231,7 @@ class AcpServer {
 			executable: this.options.executable,
 			baseArgs: this.options.args,
 			sessionDir: this.options.sessionDir,
+			inMemory: Boolean(this.options.sandboxRoot),
 			cwd: options.cwd,
 			...(options.loadPath ? { loadPath: options.loadPath } : {}),
 			...(options.expectedId ? { expectedId: options.expectedId } : {}),
@@ -242,6 +255,7 @@ class AcpServer {
 
 	private async listSessions(params: ListSessionsRequest): Promise<ListSessionsResponse> {
 		this.requireInitialized();
+		if (this.options.sandboxRoot) throw RequestError.invalidRequest(undefined, "SANDBOX_HISTORY_DISABLED");
 		if (params.cursor) {
 			throw RequestError.invalidParams(undefined, "Session list pagination is not supported");
 		}
@@ -267,6 +281,8 @@ class AcpServer {
 	private async prompt(params: PromptRequest, signal: AbortSignal): Promise<PromptResponse> {
 		this.requireInitialized();
 		const session = this.requireSession(params.sessionId);
+		if (this.options.sandboxRoot && params.prompt.some((part) => part.type !== "text"))
+			throw RequestError.invalidParams(undefined, "SANDBOX_TEXT_ONLY");
 		return session.prompt({ prompt: params.prompt }, signal);
 	}
 
@@ -277,6 +293,7 @@ class AcpServer {
 	private async setConfigOption(params: SetSessionConfigOptionRequest): Promise<SetSessionConfigOptionResponse> {
 		this.requireInitialized();
 		const session = this.requireSession(params.sessionId);
+		if (this.options.sandboxRoot) throw RequestError.invalidRequest(undefined, "SANDBOX_FIXED_MODEL");
 		return session.setConfigOption(params);
 	}
 
