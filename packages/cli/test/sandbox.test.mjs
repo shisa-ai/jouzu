@@ -50,6 +50,18 @@ test("inspect pins the root and denies links, traversal, protected state and ove
 	assert.equal(await view.read("note"), "ordinary text");
 	await assert.rejects(view.read("outside"));
 });
+test("inspection excludes separate Git directories, including their descendants as roots", linux, async (t) => {
+	const { root, paths } = fixture(t);
+	const metadata = join(root, "admin");
+	const init = spawnSync("git", ["init", "--bare", metadata]);
+	assert.equal(init.status, 0, init.stderr?.toString());
+	const view = await openInspection(root, paths);
+	t.after(() => view.close());
+	await assert.rejects(view.read("admin/config"), /SANDBOX_PATH_DENIED/);
+	assert.deepEqual(await view.list("."), ["note"]);
+	for (const path of [metadata, join(metadata, "objects")])
+		await assert.rejects(openInspection(path, paths), /SANDBOX_PATH_DENIED/);
+});
 test("Pi SDK exposes only the inspection definitions, even with project resources", linux, async (t) => {
 	const { root, paths } = fixture(t);
 	mkdirSync(join(root, ".pi/extensions"), { recursive: true });

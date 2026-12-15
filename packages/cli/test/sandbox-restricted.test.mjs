@@ -85,6 +85,12 @@ test("restricted tools isolate commands, descendants, secrets, and host edits", 
 	skip: !linux || probe.status !== 0,
 }, async (t) => {
 	const { view, paths, root, base } = await setup(t);
+	const admin = join(root, "admin");
+	mkdirSync(admin);
+	writeFileSync(join(admin, "HEAD"), "ref: refs/heads/main");
+	writeFileSync(join(admin, "commondir"), "../common");
+	await assert.rejects(view.write("admin/HEAD", "replaced"), /SANDBOX_PATH_DENIED/);
+	assert.equal(await view.shell("test ! -e admin && echo filtered"), "filtered\n");
 	mkdirSync(join(root, "dist"));
 	writeFileSync(join(root, "dist", "fixture"), "test");
 	const included = process.env.JOUZU_SANDBOX_INCLUDE;

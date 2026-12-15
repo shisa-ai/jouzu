@@ -9,12 +9,30 @@ const privateName =
 	/^(?:\.git|\.pi|\.jouzu|\.multiloop|\.local|\.cache|\.agents|\.ssh|\.gnupg|\.aws|\.azure|\.kube|\.docker|\.config|\.env(?:\..*)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|auth\.json|credentials(?:\.json)?|id_(?:rsa|ed25519)|.*\.(?:pem|key|p12|pfx))$/i;
 const denied = () => new Error("SANDBOX_PATH_DENIED");
 class SnapshotLimit extends Error {}
+class GitControl extends Error {
+	constructor() {
+		super("SANDBOX_PATH_DENIED");
+	}
+}
 export const generatedDirectories = ["node_modules", "dist", "target", "coverage", ".venv", "__pycache__"];
 const fdPath = (file: FileHandle) => `/proc/self/fd/${file.fd}`;
 const within = (root: string, path: string) => {
 	const rel = relative(root, path);
 	return rel !== ".." && !rel.startsWith("../") && !isAbsolute(rel);
 };
+
+// Bare repositories, separate Git directories and linked worktree records need not be named .git.
+async function gitControl(directory: string) {
+	const present = (name: string) =>
+		lstat(join(directory, name)).then(
+			() => true,
+			(error) => {
+				if (error.code === "ENOENT") return false;
+				throw denied();
+			},
+		);
+	return (await present("HEAD")) && ((await present("objects")) || (await present("commondir")));
+}
 
 /** Pin every component. Never reopen a validated pathname through the host working directory. */
 export async function openInspection(directory: string, paths: JouzuPaths) {
@@ -43,17 +61,24 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 		});
 		if (within(canonical, root) || within(root, canonical)) throw denied();
 	}
+	for (let ancestor = dirname(root); ancestor !== "/"; ancestor = dirname(ancestor)) {
+		if (await gitControl(ancestor)) throw denied();
+	}
 	const flags = constants.O_NOFOLLOW | constants.O_NONBLOCK | constants.O_RDONLY;
 	const anchor = await open(root, flags | constants.O_DIRECTORY);
 	const { dev: device, ino, birthtimeNs } = await anchor.stat({ bigint: true });
 	const identity = `${device}:${ino}:${birthtimeNs}`;
-	if ((await realpath(fdPath(anchor)).catch(() => undefined)) !== root) {
+	if (
+		(await realpath(fdPath(anchor)).catch(() => undefined)) !== root ||
+		(await gitControl(fdPath(anchor)).catch(() => true))
+	) {
 		await anchor.close();
 		throw denied();
 	}
 	async function access<T>(path: string, dir: boolean, fn: (file: FileHandle) => Promise<T>): Promise<T> {
 		let cursor = anchor;
 		try {
+			if (await gitControl(fdPath(anchor))) throw denied();
 			const target = resolve(root, path);
 			if (!within(root, target)) throw denied();
 			const parts = relative(root, target).split("/").filter(Boolean);
@@ -63,13 +88,19 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 				const next = await open(`${fdPath(cursor)}/${name}`, flags | (directory ? constants.O_DIRECTORY : 0));
 				if (cursor !== anchor) await cursor.close();
 				cursor = next;
+				if (directory && (await gitControl(fdPath(cursor)))) throw new GitControl();
 				const stat = await cursor.stat();
 				if (BigInt(stat.dev) !== device || (!directory && (!stat.isFile() || stat.nlink !== 1))) throw denied();
 			}
 			if (!dir && cursor === anchor) throw denied();
 			return await fn(cursor);
 		} catch (error) {
-			if (error instanceof SnapshotLimit || (error instanceof Error && error.name === "AbortError")) throw error;
+			if (
+				error instanceof GitControl ||
+				error instanceof SnapshotLimit ||
+				(error instanceof Error && error.name === "AbortError")
+			)
+				throw error;
 			throw denied();
 		} finally {
 			if (cursor !== anchor) await cursor.close();
@@ -81,6 +112,7 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 		async function visit(path: string, out: string, depth: number) {
 			if (depth > 64) throw new SnapshotLimit("SANDBOX_COPY_DEPTH_LIMIT");
 			await access(path, true, async (dir) => {
+				if (depth) await mkdir(out);
 				for await (const entry of await opendir(fdPath(dir))) {
 					signal?.throwIfAborted();
 					if (--count < 0) throw new SnapshotLimit("SANDBOX_COPY_ENTRY_LIMIT");
@@ -89,8 +121,9 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 					const src = join(path, entry.name),
 						target = join(out, entry.name);
 					if (entry.isDirectory()) {
-						await mkdir(target);
-						await visit(src, target, depth + 1);
+						await visit(src, target, depth + 1).catch((error) => {
+							if (!(error instanceof GitControl)) throw error;
+						});
 						continue;
 					}
 					const stat = await lstat(join(fdPath(dir), entry.name));
