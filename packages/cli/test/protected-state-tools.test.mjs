@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	realpathSync,
 	renameSync,
@@ -159,6 +160,52 @@ test("inspect dispatch refuses undeclared Pi tools from a provider", {
 	assert.match(results.get("call_0"), /before/);
 	assert.match(results.get("call_1"), /SANDBOX_PATH_DENIED/);
 	assert.equal(readFileSync(join(f.workspace, "edited.txt"), "utf8"), "before");
+});
+
+test("a restricted model turn drains uncollected background commands before returning", {
+	skip: process.platform !== "linux",
+	timeout: 15000,
+}, async (t) => {
+	if (
+		spawnSync("/usr/bin/bwrap", [
+			"--unshare-all",
+			"--unshare-user",
+			"--disable-userns",
+			"--ro-bind",
+			"/usr",
+			"/usr",
+			"--symlink",
+			"usr/lib",
+			"/lib",
+			"--symlink",
+			"usr/lib64",
+			"/lib64",
+			"--",
+			"/usr/bin/true",
+		]).status !== 0
+	)
+		return t.skip("user namespaces unavailable");
+	const f = fixture(t);
+	const { results, baseUrl } = await provider(t, [
+		{ name: "workspace_job", args: { action: "start", command: "sleep 30 & wait" } },
+	]);
+	const { provider: _provider, api, baseUrl: url, ...entry } = model(baseUrl);
+	writeFileSync(
+		join(f.paths.agentDir, "models.json"),
+		JSON.stringify({ providers: { fixture: { baseUrl: url, api, apiKey: "fixture", models: [entry] } } }),
+	);
+	const { openRestricted } = await import("../dist/sandbox/restricted.js");
+	const { sandboxSession } = await import("../dist/sandbox/pi.js");
+	const view = await openRestricted(f.workspace, f.paths);
+	t.after(() => view.close());
+	const session = await sandboxSession(view, f.paths, "fixture/fixture");
+	t.after(() => session.dispose());
+	await session.prompt("go", { expandPromptTemplates: false });
+	assert.match(results.get("call_0"), /started/);
+	const dir = join(f.paths.stateDir, "sandbox", "audit");
+	const receipts = readdirSync(dir).map((name) => JSON.parse(readFileSync(join(dir, name), "utf8")));
+	assert.equal(receipts.find((r) => r.tool === "workspace_shell")?.outcome, "cancelled");
+	assert.doesNotMatch(JSON.stringify(receipts), /sleep 30/);
 });
 
 test("sandbox RPC keeps the profile across prompts and rejects host operations", {

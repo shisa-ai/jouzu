@@ -224,6 +224,38 @@ test("staging requires reviewed file and index revisions and respects Git locks"
 	await stageView.gitStage(name, after, before);
 	assert.equal(git("show", `:${name}`), "old\n");
 });
+test("restricted jobs share shell limits, support cancellation and cannot cross sessions", {
+	skip: !linux || probe.status !== 0,
+}, async (t) => {
+	const { view, paths, root } = await setup(t);
+	const session = await sandboxSession(view, paths);
+	t.after(() => session.dispose());
+	const other = await sandboxSession(view, paths);
+	t.after(() => other.dispose());
+	const call = async (args, owner = session, signal) =>
+		JSON.parse(
+			(await owner.agent.state.tools.find((tool) => tool.name === "workspace_job").execute("job", args, signal))
+				.content[0].text,
+		);
+	const start = (command) => call({ action: "start", command });
+	const { id } = await start(
+		'test ! -e .env && test ! -e .git && test -z "$SSH_AUTH_SOCK" && echo scratch > result && cat result',
+	);
+	await assert.rejects(call({ action: "wait", id }, other), /SANDBOX_JOB_UNKNOWN/);
+	assert.deepEqual(await call({ action: "wait", id }), { id, state: "success", output: "scratch\n" });
+	assert.equal(existsSync(join(root, "result")), false);
+	await assert.rejects(call({ action: "wait", id }), /SANDBOX_JOB_UNKNOWN/);
+	const first = await start("sleep 30 & wait");
+	const second = await start("sleep 30");
+	await assert.rejects(start("true"), /SANDBOX_JOB_LIMIT/);
+	assert.equal((await call({ action: "stop", id: first.id })).state, "cancelled");
+	const abort = new AbortController();
+	const waiting = call({ action: "wait", id: second.id }, session, abort.signal);
+	abort.abort();
+	assert.equal((await waiting).state, "cancelled");
+	const loud = await start("yes");
+	assert.equal((await call({ action: "wait", id: loud.id })).error, "SANDBOX_OUTPUT_LIMIT");
+});
 test("restricted tools isolate commands, descendants, secrets, and host edits", {
 	skip: !linux || probe.status !== 0,
 }, async (t) => {
@@ -252,6 +284,7 @@ test("restricted tools isolate commands, descendants, secrets, and host edits", 
 	assert.deepEqual(session.getActiveToolNames().sort(), [
 		"inspect_list",
 		"inspect_read",
+		"workspace_job",
 		"workspace_shell",
 		"workspace_write",
 	]);

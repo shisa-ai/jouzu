@@ -11,6 +11,7 @@ import {
 import { Type } from "typebox";
 import type { JouzuPaths } from "../paths.js";
 import type { Inspection } from "./inspect.js";
+import { turnJobs } from "./jobs.js";
 import { permissions } from "./permissions.js";
 import type { Restricted } from "./restricted.js";
 
@@ -67,6 +68,27 @@ export async function sandboxSession(
 			},
 		}),
 	);
+	const jobs = "shell" in view ? turnJobs(view, access) : undefined;
+	if (jobs) {
+		const name = "workspace_job";
+		tools.push(
+			defineTool({
+				name,
+				label: name,
+				description:
+					"Start a background workspace_shell command in a separate filtered copy, then wait for its output or stop it by id. Up to two outstanding jobs. Collect results before ending the turn; remaining jobs are cancelled.",
+				parameters: Type.Object({
+					action: Type.Union([Type.Literal("start"), Type.Literal("wait"), Type.Literal("stop")]),
+					command: Type.Optional(Type.String()),
+					id: Type.Optional(Type.String()),
+				}),
+				async execute(_id, input, signal) {
+					const result = await access.record(name, input, () => jobs.request(input, signal));
+					return { content: [{ type: "text", text: JSON.stringify(result) }], details: undefined };
+				},
+			}),
+		);
+	}
 	if ("shell" in view) {
 		const stage = view.gitStage;
 		const staging = "workspace_stage";
@@ -166,5 +188,9 @@ export async function sandboxSession(
 		await session.dispose();
 		throw new Error("SANDBOX_TOOL_MISMATCH");
 	}
+	if (jobs)
+		session.agent.subscribe(async (event) => {
+			if (event.type === "agent_end") await jobs.finish();
+		});
 	return session;
 }

@@ -154,6 +154,7 @@ export function permissions(view: Inspection, paths: JouzuPaths, clock = Date.no
 			result = digest(value);
 		} catch (error) {
 			if (error instanceof Error && error.message === "SANDBOX_PATH_DENIED") outcome = "denied";
+			if (error instanceof Error && error.message === "SANDBOX_CANCELLED") outcome = "cancelled";
 			finish();
 			throw error;
 		}
