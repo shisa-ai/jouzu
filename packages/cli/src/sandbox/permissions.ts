@@ -52,13 +52,14 @@ export function permissions(
 	const temporary = new Map<string, Grant>();
 	const grants = join(paths.stateDir, "sandbox", "grants"),
 		audit = join(paths.stateDir, "sandbox", "audit");
-	function saved() {
+	function saved(onlyId?: string, targetProfile: "restricted" | "inspect" = profile) {
 		ensurePrivateDirectory(paths.stateDir, grants);
 		const records: Grant[] = [];
-		for (const name of readdirSync(grants)) {
+		for (const name of onlyId ? [`${onlyId}.json`] : readdirSync(grants)) {
 			if (!name.endsWith(".json")) continue;
 			const path = join(grants, name);
-			const info = lstatSync(path);
+			const info = lstatSync(path, { throwIfNoEntry: false });
+			if (!info) continue;
 			if (
 				!info.isFile() ||
 				info.nlink !== 1 ||
@@ -77,7 +78,8 @@ export function permissions(
 				!Number.isSafeInteger(entry.expires)
 			)
 				throw denied();
-			if (entry.profile === profile && (entry.scope === "global" || entry.project === project)) records.push(entry);
+			if (entry.profile === targetProfile && (entry.scope === "global" || entry.project === project))
+				records.push(entry);
 		}
 		return records;
 	}
@@ -126,13 +128,14 @@ export function permissions(
 	function remove(entry: Grant) {
 		if (!temporary.delete(entry.id)) unlinkSync(join(grants, `${entry.id}.json`));
 	}
-	function revoke(id: string) {
-		const entry = temporary.get(id) ?? (idPattern.test(id) ? saved().find((rule) => rule.id === id) : undefined);
+	function revoke(id: string, targetProfile: "inspect" | "restricted" = profile) {
+		if (!idPattern.test(id)) throw denied();
+		const entry = (targetProfile === profile ? temporary.get(id) : undefined) ?? saved(id, targetProfile)[0];
 		if (!entry) throw denied();
 		remove(entry);
 		// Revocation must remain available even when the audit directory is full or inaccessible.
 		try {
-			begin("revoke_read", { id })("success", entry);
+			begin("revoke_read", { id }, entry)("success", entry);
 		} catch {
 			/* Access has already been removed. */
 		}
@@ -150,7 +153,7 @@ export function permissions(
 		attribution?.(grant);
 		return value;
 	}
-	function begin(tool: string, input: unknown) {
+	function begin(tool: string, input: unknown, revoked?: Grant) {
 		ensurePrivateDirectory(paths.stateDir, audit);
 		const previous = readdirSync(audit)
 			.filter((name) => /^\d+-[a-f0-9-]{36}\.json$/.test(name))
@@ -167,8 +170,8 @@ export function permissions(
 		const base = {
 			version: 1,
 			session,
-			profile,
-			policy,
+			profile: revoked?.profile ?? profile,
+			policy: revoked ? digest([revoked.settings, project]) : policy,
 			tool,
 			input: digest(input),
 			started,

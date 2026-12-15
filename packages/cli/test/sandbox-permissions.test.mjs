@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import {
 	mkdirSync,
 	mkdtempSync,
@@ -12,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { resolveJouzuPaths } from "../dist/paths.js";
 import { openInspection } from "../dist/sandbox/inspect.js";
 import { permissions } from "../dist/sandbox/permissions.js";
@@ -90,6 +92,43 @@ test("saved grants require matching execution settings but remain revocable", li
 		permissions({ ...offline, network: "public-443" }, paths).revoke(grant.id);
 		await assert.rejects(p.read(file), /SANDBOX_PATH_DENIED/);
 	}
+});
+test("CLI revocation needs neither the restricted runner nor unrelated grant records", linux, async (t) => {
+	const { view, paths, file, root } = await setup(t);
+	const running = permissions({ ...view, shell: true }, paths);
+	const grant = await running.grant("project", file);
+	assert.equal(await running.read(file), "private sentinel");
+	const run = (profile, cwd, ...args) =>
+		spawnSync(process.execPath, [fileURLToPath(new URL("../dist/cli.js", import.meta.url)), ...args], {
+			cwd,
+			env: {
+				PATH: process.env.PATH,
+				JOUZU_HOME: paths.configDir,
+				JOUZU_SANDBOX: profile,
+				JOUZU_SANDBOX_SHARED: join(root, "missing"),
+			},
+			encoding: "utf8",
+			timeout: 10000,
+		});
+	const sibling = join(root, "other");
+	mkdirSync(sibling);
+	assert.equal(run("restricted", root, "--sandbox-status").status, 1);
+	assert.equal(run("inspect", root, "--sandbox-revoke", grant.id).status, 1);
+	assert.equal(run("restricted", sibling, "--sandbox-revoke", grant.id).status, 1);
+	const broken = join(paths.stateDir, "sandbox", "grants", "broken.json");
+	writeFileSync(broken, "invalid", { mode: 0o600 });
+	const result = run("restricted", root, "--sandbox-revoke", grant.id);
+	assert.equal(result.status, 0, result.stderr);
+	assert.deepEqual(JSON.parse(result.stdout), { revoked: grant.id });
+	assert.equal(readFileSync(broken, "utf8"), "invalid");
+	rmSync(broken);
+	await assert.rejects(running.read(file), /SANDBOX_PATH_DENIED/);
+	const audit = join(paths.stateDir, "sandbox", "audit");
+	const receipts = readdirSync(audit).map((name) => JSON.parse(readFileSync(join(audit, name), "utf8")));
+	const receipt = receipts.find((r) => r.tool === "revoke_read");
+	assert.equal(receipt.profile, "restricted");
+	assert.equal(receipt.grantId, grant.id);
+	assert.equal(receipt.backend, "linux-dirfd");
 });
 test("grant, read and revocation receipts share attribution without recording file data", linux, async (t) => {
 	const { view, paths, file } = await setup(t);

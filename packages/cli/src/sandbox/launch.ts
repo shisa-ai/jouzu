@@ -38,6 +38,17 @@ export async function runSandbox(profile: string, args: string[], paths: JouzuPa
 		throw new Error(
 			'SANDBOX_USAGE: jz --sandbox-status | jz --model provider/id -p "prompt" | jz --model provider/id --mode rpc | jz --model provider/id --interactive | jz --model provider/id acp',
 		);
+	// Removing authority only needs the pinned project identity, not a functioning command backend.
+	if (revoke) {
+		const project = await openInspection(process.cwd(), paths);
+		try {
+			permissions(project, paths, Date.now, "off").revoke(args[1], profile);
+			console.log(JSON.stringify({ revoked: args[1] }));
+		} finally {
+			await project.close();
+		}
+		return;
+	}
 	const open = profile === "inspect" ? openInspection : (await import("./restricted.js")).openRestricted;
 	const view: Inspection | Restricted = await open(process.cwd(), paths);
 	try {
@@ -59,11 +70,6 @@ export async function runSandbox(profile: string, args: string[], paths: JouzuPa
 		}
 		if (save) {
 			console.log(JSON.stringify(await access.grant(args[1], args[2])));
-			return;
-		}
-		if (revoke) {
-			access.revoke(args[1]);
-			console.log(JSON.stringify({ revoked: args[1] }));
 			return;
 		}
 		if (temporary) await access.grant(args[1], args[2]);
