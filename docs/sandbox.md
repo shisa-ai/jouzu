@@ -1,6 +1,8 @@
 # Choose a sandbox profile on Linux
 
-Sandbox profiles are opt-in. Leave `JOUZU_SANDBOX` unset or set it to `off` for an ordinary launch. Choose a profile before starting a session:
+Sandboxing is an **opt-in preview for Linux only**. Leave `JOUZU_SANDBOX` unset or set it to `off` for an ordinary launch. If you request a profile on a system that cannot enforce it, Jouzu stops rather than starting an ordinary session.
+
+Choose a profile before starting a session:
 
 | `JOUZU_SANDBOX` | Main agent file access by default | Shell network by default |
 | --- | --- | --- |
