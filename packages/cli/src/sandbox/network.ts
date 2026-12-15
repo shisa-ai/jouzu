@@ -27,8 +27,7 @@ for (const range of [
 blocked.addAddress("168.63.129.16");
 const denied = () => new Error("SANDBOX_NETWORK_DENIED");
 
-// Resolve once and connect to the checked numeric address, never to the input hostname.
-export async function publicTarget(authority: string, lookup: (name: string) => Promise<string[]> = resolve4) {
+function publicHost(authority: string) {
 	const match = /^([a-z0-9.-]{1,253}):443$/i.exec(authority);
 	if (!match) throw denied();
 	const host = match[1].toLowerCase();
@@ -39,6 +38,28 @@ export async function publicTarget(authority: string, lookup: (name: string) => 
 	)
 		throw denied();
 	if (!isIPv4(host) && !/[a-z]/.test(host.split(".").at(-1) ?? "")) throw denied();
+	if (isIPv4(host) && blocked.check(host)) throw denied();
+	return host;
+}
+
+export function networkHosts(network: string, value: string | undefined) {
+	if (value === undefined) return undefined;
+	if (network !== "public-443" || value.length > 8192) throw new Error("SANDBOX_INVALID_HOSTS");
+	try {
+		return Object.freeze([...new Set(value.split(",").map((name) => publicHost(`${name}:443`)))].sort());
+	} catch {
+		throw new Error("SANDBOX_INVALID_HOSTS");
+	}
+}
+
+// Refuse unlisted names before DNS. Connect only to the address checked here.
+export async function publicTarget(
+	authority: string,
+	lookup: (name: string) => Promise<string[]> = resolve4,
+	hosts?: readonly string[],
+) {
+	const host = publicHost(authority);
+	if (hosts && !hosts.includes(host)) throw denied();
 	const addresses = isIPv4(host) ? [host] : await lookup(host);
 	const local = new Set(
 		Object.values(networkInterfaces())
@@ -49,7 +70,7 @@ export async function publicTarget(authority: string, lookup: (name: string) => 
 	return addresses[0];
 }
 
-export async function openProxy(directory: string) {
+export async function openProxy(directory: string, hosts?: readonly string[]) {
 	const path = join(directory, "connect.sock");
 	const sockets = new Set<Socket>();
 	let attempts = 0;
@@ -69,7 +90,7 @@ export async function openProxy(directory: string) {
 		try {
 			if (++attempts > 512 || resolving >= 32) throw denied();
 			resolving++;
-			const ip = await publicTarget(request.url ?? "").finally(() => {
+			const ip = await publicTarget(request.url ?? "", resolve4, hosts).finally(() => {
 				resolving--;
 			});
 			if (client.destroyed || !server.listening) return;

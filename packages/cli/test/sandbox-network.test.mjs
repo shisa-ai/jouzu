@@ -5,7 +5,7 @@ import net, { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { openProxy, publicTarget } from "../dist/sandbox/network.js";
+import { networkHosts, openProxy, publicTarget } from "../dist/sandbox/network.js";
 
 test("public routing denies local, metadata, private and noncanonical addresses and pins resolution", async () => {
 	for (const address of [
@@ -47,6 +47,42 @@ test("public routing denies local, metadata, private and noncanonical addresses 
 	assert.equal(lookups, 1);
 	await assert.rejects(publicTarget("fixture.example:443", async () => ["8.8.8.8", "127.0.0.1"]));
 });
+test("exact public hosts narrow routing before DNS and cannot override address checks", async () => {
+	assert.equal(networkHosts("off", undefined), undefined);
+	assert.equal(networkHosts("public-443", undefined), undefined);
+	assert.throws(() => networkHosts("off", "example.org"), /SANDBOX_INVALID_HOSTS/);
+	for (const value of [
+		"",
+		",",
+		"*.example.org",
+		"example.org,",
+		"example.org:443",
+		"https://example.org",
+		"example.org.",
+		"example.local",
+		"127.0.0.1",
+		"169.254.169.254",
+		"[::1]",
+		"example.org, other.org",
+	])
+		assert.throws(() => networkHosts("public-443", value), /SANDBOX_INVALID_HOSTS/);
+	const hosts = networkHosts("public-443", "Registry.Example,8.8.8.8,registry.example");
+	assert.deepEqual(hosts, ["8.8.8.8", "registry.example"]);
+	const lookups = [];
+	const lookup = async (name) => {
+		lookups.push(name);
+		return ["8.8.4.4"];
+	};
+	for (const target of ["other.example:443", "child.registry.example:443", "registry.example.other:443", "8.8.4.4:443"])
+		await assert.rejects(publicTarget(target, lookup, hosts), /SANDBOX_NETWORK_DENIED/);
+	assert.deepEqual(lookups, []);
+	assert.equal(await publicTarget("REGISTRY.example:443", lookup, hosts), "8.8.4.4");
+	assert.deepEqual(lookups, ["registry.example"]);
+	await assert.rejects(
+		publicTarget("registry.example:443", async () => ["8.8.4.4", "10.0.0.1"], hosts),
+		/SANDBOX_NETWORK_DENIED/,
+	);
+});
 test("proxy tunnels to the approved numeric address using a local transport fixture", {
 	skip: process.platform !== "linux",
 }, async (t) => {
@@ -56,7 +92,7 @@ test("proxy tunnels to the approved numeric address using a local transport fixt
 	const fixture = net.createServer((socket) => socket.once("data", (data) => socket.end(data)));
 	await new Promise((done) => fixture.listen(endpoint, done));
 	t.after(() => fixture.close());
-	const proxy = await openProxy(dir);
+	const proxy = await openProxy(dir, ["8.8.8.8"]);
 	t.after(() => proxy.close());
 	const dial = net.connect;
 	const targets = [];
@@ -66,6 +102,12 @@ test("proxy tunnels to the approved numeric address using a local transport fixt
 	});
 	syncBuiltinESMExports();
 	try {
+		const denied = dial(proxy.path);
+		denied.write("CONNECT 8.8.4.4:443 HTTP/1.1\r\nHost: 8.8.8.8\r\n\r\n");
+		let rejection = "";
+		for await (const chunk of denied) rejection += chunk;
+		assert.match(rejection, /403 Forbidden/);
+		assert.deepEqual(targets, []);
 		const socket = dial(proxy.path);
 		socket.write("CONNECT 8.8.8.8:443 HTTP/1.1\r\nHost: fixture\r\n\r\nhello");
 		let response = "";

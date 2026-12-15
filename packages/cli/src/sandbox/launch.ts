@@ -81,6 +81,7 @@ export async function runSandbox(profile: string, args: string[], paths: JouzuPa
 					...("omittedDirectories" in view ? { omittedDirectories: view.omittedDirectories } : {}),
 					writes: profile === "restricted" ? "workspace_write" : "none",
 					network: "network" in view && view.network !== "off" ? view.network : false,
+					hosts: "hosts" in view ? view.hosts : undefined,
 					git: "git" in view ? view.git : "off",
 					...("commitIdentity" in view && view.commitIdentity ? { commitIdentity: view.commitIdentity } : {}),
 					mcp: "mcpDigest" in view && view.mcpDigest ? { commandDigest: view.mcpDigest } : false,

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { JouzuPaths } from "../paths.js";
 import { generatedDirectories, openWorkspace } from "./inspect.js";
 import { type McpAction, requestMcp, type ServerPipe } from "./mcp.js";
-import { openProxy } from "./network.js";
+import { networkHosts, openProxy } from "./network.js";
 
 // A literal Git pathspec can still match a directory. Require one exact regular index entry.
 const reviewScript = [
@@ -283,6 +283,7 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 		for (const name of include.split(",")) if (!omit.delete(name)) throw new Error("SANDBOX_INVALID_INCLUDE");
 	const network = process.env.JOUZU_SANDBOX_NETWORK ?? "off";
 	if (network !== "off" && network !== "public-443") throw new Error("SANDBOX_INVALID_NETWORK");
+	const hosts = networkHosts(network, process.env.JOUZU_SANDBOX_HOSTS);
 	const git = process.env.JOUZU_SANDBOX_GIT ?? "off";
 	if (git !== "off" && git !== "diff" && git !== "stage" && git !== "commit") throw new Error("SANDBOX_INVALID_GIT");
 	function identity() {
@@ -345,7 +346,7 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 					throw error;
 				}
 			}
-			if (network === "public-443") proxy = await openProxy(staging);
+			if (network === "public-443") proxy = await openProxy(staging, hosts);
 			return await execute({ source, shared: extra, command, proxy: proxy?.path, pipe }, signal);
 		} finally {
 			proxy?.close();
@@ -391,6 +392,7 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 		identity: workspace.identity,
 		omittedDirectories: [...omit],
 		network,
+		hosts,
 		git,
 		mcpDigest: server ? createHash("sha256").update(server).digest("hex") : undefined,
 		mcp: server

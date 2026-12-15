@@ -71,6 +71,12 @@ test("project approvals follow workspace identity; revocation affects open sessi
 test("saved grants require matching execution settings but remain revocable", linux, async (t) => {
 	const { view, paths, file } = await setup(t);
 	const offline = { ...view, shell: true, network: "off", omittedDirectories: ["dist"] };
+	const online = { ...offline, network: "public-443", hosts: ["registry.example"] };
+	const scoped = permissions(online, paths);
+	const entry = await scoped.grant("project", file);
+	for (const hosts of [undefined, ["other.example"], ["registry.example", "other.example"]])
+		await assert.rejects(permissions({ ...online, hosts }, paths).read(file), /SANDBOX_PATH_DENIED/);
+	scoped.revoke(entry.id);
 	const p = permissions(offline, paths);
 	for (const scope of ["project", "global"]) {
 		const grant = await p.grant(scope, file);

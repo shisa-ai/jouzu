@@ -40,6 +40,7 @@ export function permissions(
 		"omittedDirectories" in view ? view.omittedDirectories : [],
 		"network" in view ? view.network : "off",
 		"git" in view ? view.git : "off",
+		...("hosts" in view && view.hosts ? [{ hosts: view.hosts }] : []),
 		...("commitIdentity" in view && view.commitIdentity ? [view.commitIdentity] : []),
 		...("mcpDigest" in view && view.mcpDigest ? [view.mcpDigest] : []),
 		...(view.shared ? [[view.shared.root, view.shared.identity]] : []),
