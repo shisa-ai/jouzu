@@ -76,6 +76,7 @@ export async function runSandbox(profile: string, args: string[], paths: JouzuPa
 					writes: profile === "restricted" ? "workspace_write" : "none",
 					network: "network" in view && view.network !== "off" ? view.network : false,
 					git: "git" in view ? view.git : "off",
+					...("commitIdentity" in view && view.commitIdentity ? { commitIdentity: view.commitIdentity } : {}),
 					provider: "host",
 					extensions: false,
 				}),

@@ -1,5 +1,12 @@
 [
 	{
+		"file": "packages/cli/src/sandbox/git-stage.ts",
+		"kind": "variable-literal",
+		"text": "ref: refs/heads/{…}\n",
+		"category": "protected-values",
+		"reason": "Exact Git HEAD symbolic reference checked before updating the selected branch."
+	},
+	{
 		"file": "packages/cli/src/side-conversation.ts",
 		"kind": "apply-argument",
 		"text": "→ {…}",

@@ -122,6 +122,28 @@ export async function sandboxSession(
 					},
 				}),
 			);
+		const commit = view.gitCommit;
+		const committing = "workspace_commit";
+		if (commit)
+			tools.push(
+				defineTool({
+					name: committing,
+					label: committing,
+					description: `Commit the sole staged modification on ${view.commitIdentity?.branch} without hooks or signing. Use the same literal path and full blob IDs as workspace_stage.`,
+					parameters: Type.Object({
+						path: Type.String(),
+						before: Type.String(),
+						after: Type.String(),
+						message: Type.String(),
+					}),
+					async execute(_id, input, signal) {
+						return {
+							content: [{ type: "text", text: await access.record(committing, input, () => commit(input, signal)) }],
+							details: undefined,
+						};
+					},
+				}),
+			);
 		const diff = view.gitDiff;
 		const review = "workspace_diff";
 		if (diff)

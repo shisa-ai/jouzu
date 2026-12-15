@@ -40,6 +40,7 @@ export function permissions(
 		"omittedDirectories" in view ? view.omittedDirectories : [],
 		"network" in view ? view.network : "off",
 		"git" in view ? view.git : "off",
+		...("commitIdentity" in view && view.commitIdentity ? [view.commitIdentity] : []),
 		...(reviewer === "read" ? ["reviewer:read"] : []),
 	]);
 	const policy = digest([settings, project]);

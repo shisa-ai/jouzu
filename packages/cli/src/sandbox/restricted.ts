@@ -16,6 +16,30 @@ const reviewScript = [
 	`  [[ "\${entry#*$'\\t'}" == "$1" ]]`,
 	"  ! IFS= read -r -d '' extra",
 	")",
+	`if [[ $# == 4 ]]; then`,
+	`  mkdir /tmp/objects`,
+	`  export GIT_INDEX_FILE=/tmp/index GIT_OBJECT_DIRECTORY=/tmp/objects GIT_ALTERNATE_OBJECT_DIRECTORIES=/repo/objects`,
+	`  cp /repo/index /tmp/index`,
+	`  tree=$("\${git[@]}" write-tree)`,
+	`  "\${git[@]}" diff-tree -r --no-renames --no-commit-id --raw -z "$4" "$tree" | (`,
+	`    IFS= read -r -d '' change`,
+	`    IFS= read -r -d '' path`,
+	`    [[ "$path" == "$1" && ( "$change" == ":100644 100644 $2 $3 M" || "$change" == ":100755 100755 $2 $3 M" ) ]]`,
+	`    if IFS= read -r -d '' extra; then exit 1; fi`,
+	`  )`,
+	`  echo "$tree"`,
+	`  rest=$1 dir=`,
+	`  while true; do`,
+	`    id=$("\${git[@]}" rev-parse --verify "$tree:$dir")`,
+	`    printf '%s ' "$id"`,
+	`    "\${git[@]}" cat-file tree "$id" | base64 -w0`,
+	`    echo`,
+	`    [[ "$rest" == */* ]] || break`,
+	`    dir=\${dir:+$dir/}\${rest%%/*}`,
+	`    rest=\${rest#*/}`,
+	`  done`,
+	`  exit 0`,
+	`fi`,
 	`if [[ $# == 3 ]]; then`,
 	`  entry=$("\${git[@]}" ls-files --stage -- "$1")`,
 	`  [[ "$entry" == "100644 $2 0"$'\\t'* || "$entry" == "100755 $2 0"$'\\t'* ]]`,
@@ -30,7 +54,7 @@ const reviewScript = [
 // Shell commands see only a filtered export. Review runs a fixed offline command with read-only descriptors.
 type Operation =
 	| { source: string; command: string; proxy?: string }
-	| { name: string; file: number; index: number; objects: number; stage?: [string, string] };
+	| { name: string; file: number; index: number; objects: number; stage?: [string, string] | [string, string, string] };
 async function execute(operation: Operation, signal?: AbortSignal): Promise<string> {
 	const proxy = "proxy" in operation ? operation.proxy : undefined;
 	if (signal?.aborted) throw new Error("SANDBOX_CANCELLED");
@@ -213,7 +237,22 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 	const network = process.env.JOUZU_SANDBOX_NETWORK ?? "off";
 	if (network !== "off" && network !== "public-443") throw new Error("SANDBOX_INVALID_NETWORK");
 	const git = process.env.JOUZU_SANDBOX_GIT ?? "off";
-	if (git !== "off" && git !== "diff" && git !== "stage") throw new Error("SANDBOX_INVALID_GIT");
+	if (git !== "off" && git !== "diff" && git !== "stage" && git !== "commit") throw new Error("SANDBOX_INVALID_GIT");
+	function identity() {
+		const { JOUZU_SANDBOX_BRANCH: branch, GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email } = process.env;
+		if (
+			!branch ||
+			!name?.trim() ||
+			!email ||
+			!/^[A-Za-z0-9_][A-Za-z0-9_-]{0,127}$/.test(branch) ||
+			/[\p{Cc}<>]/u.test(name + email) ||
+			!/^\S+@\S+$/.test(email) ||
+			name.length + email.length > 256
+		)
+			throw new Error("SANDBOX_INVALID_GIT_IDENTITY");
+		return { branch, author: `${name.trim()} <${email}>` };
+	}
+	const commitIdentity = git === "commit" ? identity() : undefined;
 	const workspace = await openWorkspace(directory, paths);
 	async function shell(command: string, signal?: AbortSignal, probe = false) {
 		const staging = await mkdtemp("/tmp/jz-source-");
@@ -263,8 +302,26 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 		omittedDirectories: [...omit],
 		network,
 		git,
+		commitIdentity,
+		gitCommit: commitIdentity
+			? (
+					{ path, before, after, message }: { path: string; before: string; after: string; message: string },
+					abort?: AbortSignal,
+				) =>
+					run(() => {
+						const signal = abort ? AbortSignal.any([abort, lifetime.signal]) : lifetime.signal;
+						return workspace.review(
+							path,
+							(name, file, index, objects, parent) => {
+								if (!parent) throw new Error("SANDBOX_PATH_DENIED");
+								return execute({ name, file, index, objects, stage: [before, after, parent] }, signal);
+							},
+							{ before, after, signal, commit: { ...commitIdentity, message } },
+						);
+					})
+			: undefined,
 		gitStage:
-			git === "stage"
+			git === "stage" || git === "commit"
 				? (path: string, before: string, after: string, abort?: AbortSignal) =>
 						run(() => {
 							const signal = abort ? AbortSignal.any([abort, lifetime.signal]) : lifetime.signal;

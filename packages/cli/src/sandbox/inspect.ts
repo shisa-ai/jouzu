@@ -119,7 +119,7 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 	// The review runner gets descriptors, never a path it must resolve again on the host.
 	async function review(
 		path: string,
-		run: (name: string, file: number, index: number, objects: number) => Promise<string>,
+		run: (name: string, file: number, index: number, objects: number, parent?: string) => Promise<string>,
 		stage?: StageRequest,
 	) {
 		const name = relative(root, resolve(root, path));
@@ -137,7 +137,7 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 				const git = await pin(anchor, ".git", true);
 				const index = await pin(git, "index", false);
 				const objects = await pin(git, "objects", true);
-				const build = () => run(name, file.fd, index.fd, objects.fd);
+				const build = (parent?: string) => run(name, file.fd, index.fd, objects.fd, parent);
 				return await (stage ? stageTracked(git, index, objects, file, stage, build) : build());
 			} finally {
 				await Promise.all(handles.map((handle) => handle.close()));

@@ -49,6 +49,19 @@ Jouzu runs `/usr/bin/git` offline with read-only access to the file, index and o
 
 Staging replaces the entire indexed file, including any partial staging for that path. It preserves the indexed file mode and uses raw file bytes without clean filters or line-ending conversion. Use it only for ordinary SHA-1 repositories where that matches your workflow. Files are limited to 4 MiB and both the input and output index to 768 KiB. An interruption can leave an unreferenced object or an index lock. Check `git status` and `git diff --cached` on the host before continuing.
 
+### Commit one tracked modification
+
+`JOUZU_SANDBOX_GIT=commit` also lets the model advance a specific local branch without another prompt. **Use it only if unsigned commits without Git hooks are appropriate for this project.** Set the branch and the author and committer identity at launch. Check `commitIdentity` in `--sandbox-status` before using the same settings with `--model`.
+
+```sh
+JOUZU_SANDBOX=restricted JOUZU_SANDBOX_GIT=commit JOUZU_SANDBOX_BRANCH=main \
+  GIT_AUTHOR_NAME='Your Name' GIT_AUTHOR_EMAIL='you@example.org' jz --sandbox-status
+```
+
+`workspace_commit` takes the same path and blob IDs as `workspace_stage`, plus a commit message. The staged change must be the only difference from the current branch tip, with no file mode change. The working file must still match the staged content. Other unstaged files are left alone. Jouzu uses the supplied identity for both author and committer and returns the new commit ID.
+
+Use a standard SHA-1 checkout with an existing loose branch ref (a file under `.git/refs/heads`). Branch names may contain ASCII letters, digits, underscores and hyphens, cannot start with a hyphen, and are limited to 128 characters. Finish merges and rebases first. Jouzu updates the branch directly without writing reflog entries. After an interruption, inspect `git log -1`, `git status` and any remaining HEAD, branch or index locks before retrying.
+
 ## Allow public connections on port 443
 
 For tools that honor `HTTPS_PROXY`, set `JOUZU_SANDBOX_NETWORK=public-443` with `JOUZU_SANDBOX=restricted`. The default is `off`. This option requires `socat` and `/etc/ssl/certs/ca-certificates.crt`. Check the selected mode with `--sandbox-status`.

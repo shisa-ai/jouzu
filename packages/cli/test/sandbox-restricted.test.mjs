@@ -7,6 +7,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	renameSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
@@ -271,6 +272,100 @@ test("staging requires reviewed file and index revisions and respects Git locks"
 	await stageView.write(name, "old\n");
 	await stageView.gitStage(name, after, before);
 	assert.equal(git("show", `:${name}`), "old\n");
+});
+test("commit mode publishes only the reviewed staged change on the selected branch", {
+	skip: !linux || probe.status !== 0,
+}, async (t) => {
+	const { root, paths } = await setup(t);
+	const git = (...args) => {
+		const result = spawnSync("/usr/bin/git", args, {
+			cwd: root,
+			env: { PATH: "/usr/bin", HOME: root, GIT_CONFIG_NOSYSTEM: "1" },
+			encoding: "utf8",
+		});
+		assert.equal(result.status, 0, result.stderr);
+		return result.stdout.trim();
+	};
+	git("init", "-b", "main");
+	mkdirSync(join(root, "src"));
+	const path = "src/hello world";
+	writeFileSync(join(root, path), "old\n");
+	writeFileSync(join(root, "other"), "keep\n");
+	git("add", "--", path, "other");
+	git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-m", "base");
+	const parent = git("rev-parse", "HEAD");
+	const hook = join(root, ".git/hooks/pre-commit");
+	writeFileSync(hook, "#!/bin/sh\ntouch marker\nexit 1\n", { mode: 0o755 });
+	const env = {
+		JOUZU_SANDBOX_GIT: "commit",
+		JOUZU_SANDBOX_BRANCH: "main",
+		GIT_AUTHOR_NAME: "Test",
+		GIT_AUTHOR_EMAIL: "test@example.org",
+	};
+	const previous = { ...process.env };
+	let view;
+	try {
+		Object.assign(process.env, env);
+		process.env.JOUZU_SANDBOX_BRANCH = "../other";
+		await assert.rejects(openRestricted(root, paths), /SANDBOX_INVALID_GIT_IDENTITY/);
+		process.env.JOUZU_SANDBOX_BRANCH = "main";
+		process.env.GIT_AUTHOR_NAME = "Test\nparent bad";
+		await assert.rejects(openRestricted(root, paths), /SANDBOX_INVALID_GIT_IDENTITY/);
+		process.env.GIT_AUTHOR_NAME = "Test";
+		view = await openRestricted(root, paths);
+	} finally {
+		for (const key of Object.keys(env)) {
+			if (previous[key] === undefined) delete process.env[key];
+			else process.env[key] = previous[key];
+		}
+	}
+	t.after(() => view.close());
+	const session = await sandboxSession(view, paths);
+	t.after(() => session.dispose());
+	const call = async (name, args) =>
+		(await session.agent.state.tools.find((tool) => tool.name === name).execute(name, args)).content[0].text;
+	await view.write(path, "new\n");
+	const [, before, after] = (await view.gitDiff(path)).match(/^index ([a-f0-9]{40})\.\.([a-f0-9]{40})/m);
+	await call("workspace_stage", { path, before, after });
+	const commit = (overrides = {}) =>
+		call("workspace_commit", { path, before, after, message: "Update greeting", ...overrides });
+	await view.write("other", "unrelated");
+	git("add", "other");
+	await assert.rejects(commit(), /SANDBOX/);
+	git("restore", "--staged", "other");
+	await assert.rejects(commit({ before: "1".repeat(40) }), /SANDBOX/);
+	await assert.rejects(commit({ after: "2".repeat(40) }), /SANDBOX/);
+	for (const file of ["HEAD.lock", "refs/heads/main.lock", "index.lock", "MERGE_HEAD"]) {
+		const lock = join(root, ".git", file);
+		writeFileSync(lock, "busy");
+		await assert.rejects(commit(), /SANDBOX/);
+		assert.equal(readFileSync(lock, "utf8"), "busy");
+		rmSync(lock);
+	}
+	const branch = join(root, ".git/refs/heads/main");
+	const backup = join(root, ".git/refs/heads/backup");
+	renameSync(branch, backup);
+	symlinkSync(backup, branch);
+	await assert.rejects(commit(), /SANDBOX/);
+	assert.equal(readFileSync(backup, "utf8"), `${parent}\n`);
+	rmSync(branch);
+	renameSync(backup, branch);
+	await view.write(path, "newer\n");
+	await assert.rejects(commit(), /SANDBOX/);
+	await view.write(path, "new\n");
+	git("switch", "-c", "another");
+	await assert.rejects(commit(), /SANDBOX/);
+	git("switch", "main");
+	assert.equal(git("rev-parse", "HEAD"), parent);
+	const result = await commit();
+	assert.equal(git("rev-parse", "HEAD"), result);
+	assert.equal(git("rev-parse", "HEAD^"), parent);
+	assert.equal(git("show", `HEAD:${path}`), "new");
+	assert.equal(git("log", "-1", "--format=%an <%ae> %s"), "Test <test@example.org> Update greeting");
+	assert.equal(git("status", "--porcelain", "--untracked-files=no"), "M other");
+	assert.equal(existsSync(join(root, "marker")), false);
+	await assert.rejects(commit(), /SANDBOX/);
+	git("fsck", "--full");
 });
 test("restricted jobs share shell limits, support cancellation and cannot cross sessions", {
 	skip: !linux || probe.status !== 0,
