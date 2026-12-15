@@ -490,6 +490,48 @@ test("shared inputs stay pinned, filtered, read-only and separate from the proje
 	assert.equal(readFileSync(join(shared, "data"), "utf8"), "replacement");
 });
 
+test("explicit node_modules inclusion restores local npm commands only from filtered regular files", {
+	skip: !linux || probe.status !== 0 || !existsSync("/usr/bin/npm"),
+}, async (t) => {
+	const { root, paths, view } = await setup(t);
+	const bin = join(root, "node_modules/.bin");
+	mkdirSync(bin, { recursive: true });
+	const pkg = join(root, "node_modules/@fixture/helper");
+	mkdirSync(pkg, { recursive: true });
+	const exe = join(pkg, "cli");
+	writeFileSync(exe, "#!/bin/bash\necho fixture-ok\n", { mode: 0o755 });
+	writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { test: "fixture" } }));
+	symlinkSync("../@fixture/helper/cli", join(bin, "fixture"));
+	symlinkSync(exe, join(bin, "absolute"));
+	symlinkSync("../../../outside", join(bin, "outside"));
+	writeFileSync(join(pkg, ".env"), "protected", { mode: 0o700 });
+	writeFileSync(join(pkg, "data"), "ordinary", { mode: 0o600 });
+	symlinkSync("../@fixture/helper/.env", join(bin, "secret"));
+	symlinkSync("../@fixture/helper/data", join(bin, "nonexec"));
+	symlinkSync("../@fixture/../@fixture/helper/cli", join(bin, "traversal"));
+	symlinkSync("../@fixture/helper", join(bin, "directory"));
+	symlinkSync("fixture", join(bin, "chain"));
+	symlinkSync("node_modules/@fixture/helper/cli", join(root, "other"));
+	if (view.omittedDirectories.includes("node_modules")) assert.equal(await view.shell("test ! -e node_modules"), "");
+	const previous = process.env.JOUZU_SANDBOX_INCLUDE;
+	let included;
+	try {
+		process.env.JOUZU_SANDBOX_INCLUDE = "node_modules";
+		included = await openRestricted(root, paths);
+	} finally {
+		if (previous === undefined) delete process.env.JOUZU_SANDBOX_INCLUDE;
+		else process.env.JOUZU_SANDBOX_INCLUDE = previous;
+	}
+	t.after(() => included.close());
+	await assert.rejects(included.read("node_modules/.bin/fixture"), /SANDBOX/);
+	assert.equal(
+		await included.shell(
+			"set -eu; test ! -L other; for name in absolute outside secret nonexec traversal directory chain; do test ! -L node_modules/.bin/$name; done; npm test --silent",
+		),
+		"fixture-ok\n",
+	);
+});
+
 test("an offline project can install, build and test without sharing the host cache or retaining generated files", {
 	skip: !linux || probe.status !== 0 || !existsSync("/usr/bin/node") || !existsSync("/usr/bin/npm"),
 }, async (t) => {

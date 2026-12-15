@@ -1,7 +1,18 @@
 import { isUtf8 } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import { constants, lstatSync, mkdirSync, readlinkSync, renameSync } from "node:fs";
-import { type FileHandle, lstat, mkdir, open, opendir, realpath, unlink, writeFile } from "node:fs/promises";
+import {
+	type FileHandle,
+	lstat,
+	mkdir,
+	open,
+	opendir,
+	readlink,
+	realpath,
+	symlink,
+	unlink,
+	writeFile,
+} from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { type JouzuPaths, resolveJouzuPaths } from "../paths.js";
@@ -167,6 +178,8 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 		budget: { bytes: number; entries: number },
 		signal?: AbortSignal,
 	) {
+		const commands = new Map<string, string>();
+		const executables = new Set<string>();
 		async function visit(path: string, out: string, depth: number) {
 			if (depth > 64) throw new SnapshotLimit("SANDBOX_COPY_DEPTH_LIMIT");
 			await access(path, true, async (dir) => {
@@ -175,7 +188,19 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 					signal?.throwIfAborted();
 					if (--budget.entries < 0) throw new SnapshotLimit("SANDBOX_COPY_ENTRY_LIMIT");
 					if (entry.isDirectory() && omit.has(entry.name)) continue;
-					if (privateName.test(entry.name) || (!entry.isDirectory() && !entry.isFile())) continue;
+					if (privateName.test(entry.name)) continue;
+					if (
+						entry.isSymbolicLink() &&
+						!omit.has("node_modules") &&
+						basename(path) === ".bin" &&
+						basename(dirname(path)) === "node_modules"
+					) {
+						const link = await readlink(join(fdPath(dir), entry.name));
+						const [parent, ...parts] = link.split("/");
+						if (parent === ".." && parts.length && parts.every((part) => part && part !== "." && part !== ".."))
+							commands.set(join(out, entry.name), link);
+					}
+					if (!entry.isDirectory() && !entry.isFile()) continue;
 					const src = join(path, entry.name),
 						target = join(out, entry.name);
 					if (entry.isDirectory()) {
@@ -198,11 +223,17 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 							off += bytesRead;
 						}
 						await writeFile(target, bytes, { flag: "wx", mode: mode & 0o700 });
+						if (!omit.has("node_modules") && mode & 0o100) executables.add(target);
 					});
 				}
 			});
 		}
 		await visit(root, dest, 0);
+		// Only recreate single-hop npm commands after all regular files are staged. Never resolve a link on the host.
+		for (const [command, link] of commands) {
+			signal?.throwIfAborted();
+			if (executables.has(join(dirname(command), link))) await symlink(link, command);
+		}
 	}
 	function checkWrite(target: string) {
 		const parts = relative(root, target).split("/");
