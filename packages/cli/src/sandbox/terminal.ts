@@ -84,14 +84,16 @@ export async function sandboxTerminal(
 					}
 					const [, scope, file] = match;
 					if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(file)) throw new Error("SANDBOX_PATH_DENIED");
+					const revision = await access.revision(file);
+					if (closed) break;
 					message(ids.sandboxConfirm);
-					show(JSON.stringify({ scope, file }));
+					show(JSON.stringify({ scope, file, revision }));
 					const code = String(randomInt(100000, 1000000));
 					if ((await ask(`${code}> `)) !== code || closed) {
 						message(ids.sandboxCancel);
 						continue;
 					}
-					show(JSON.stringify(await access.grant(scope, file), null, 2));
+					show(JSON.stringify(await access.grant(scope, file, revision), null, 2));
 				} catch {
 					message(ids.sandboxDenied);
 				}

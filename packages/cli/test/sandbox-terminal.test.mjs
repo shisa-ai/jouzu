@@ -28,8 +28,9 @@ for (const locale of ["en", "ja"])
 		};
 		const access = {
 			rules: () => [],
-			grant: async (scope, file) => {
-				grants.push([scope, file]);
+			revision: async (file) => (file.includes("日本語") ? "a".repeat(64) : "b".repeat(64)),
+			grant: async (scope, file, revision) => {
+				grants.push([scope, file, revision]);
 				return { id: "fixture" };
 			},
 			revoke: (id) => revoked.push(id),
@@ -57,7 +58,8 @@ for (const locale of ["en", "ja"])
 		});
 		await sandboxTerminal(session, access, resolveCatalog(locale).bundle, "inspect", "off", input, output);
 		assert.deepEqual(prompts, ["hello"]);
-		assert.deepEqual(grants, [["once", "/tmp/日本語 notes"]]);
+		assert.deepEqual(grants, [["once", "/tmp/日本語 notes", "a".repeat(64)]]);
+		assert.ok(text.replaceAll("\n", "").includes(`"revision":"${"a".repeat(64)}"`));
 		assert.deepEqual(revoked, ["fixture"]);
 		assert.equal(text.includes("\x1b"), false);
 		assert.match(text, /\| \/read global \/tmp\/untrusted/);
@@ -78,6 +80,7 @@ test("closing input during confirmation does not grant access", async () => {
 	await sandboxTerminal(
 		{},
 		{
+			revision: async () => "a".repeat(64),
 			grant: async () => {
 				granted = true;
 			},

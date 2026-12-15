@@ -155,7 +155,7 @@ Check `hosts` in the result. Names match exactly, ignoring case. Subdomains and 
 
 Run `JOUZU_SANDBOX=inspect jz --model provider/id --interactive` for a line-oriented conversation, or choose `restricted` or `workspace` for edits and commands. Use a terminal for both input and output. The session shows the profile and shell network setting. Enter one prompt per line. Model replies start with `|`.
 
-- `/read once /work/shared/notes.md` requests a read grant. Choose `once`, `session`, `project` or `global` as described below. Check the path and scope, then type the displayed code to confirm. Leave the line blank to cancel. The command does not send the path to the model or retry an earlier request. Name the file in your next prompt.
+- `/read once /work/shared/notes.md` requests a read grant. Choose `once`, `session`, `project` or `global` as described below. Jouzu reads the file locally and shows its revision digest. Check the path and scope, then type the displayed code to confirm. If the text no longer matches that revision, Jouzu refuses the grant. Review the file and run `/read` again. Leave the line blank to cancel. The command does not send the path to the model or retry an earlier request. Name the file in your next prompt.
 - `/grants` lists grants. `/revoke ID` removes a grant. Revocation cannot remove information already in the conversation.
 - `/exit` closes the session. Ctrl+C interrupts the request and closes the session. Review persistent edits before retrying.
 

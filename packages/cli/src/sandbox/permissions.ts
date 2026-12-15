@@ -116,13 +116,15 @@ export function permissions(
 			await other.close();
 		}
 	}
-	async function grant(scope: string, file: string) {
+	const revision = async (file: string) => textDigest(await external(file));
+	async function grant(scope: string, file: string, expectedRevision?: string) {
 		const finish = begin("grant_read", { scope, file });
 		let entry: Grant;
 		try {
 			const kind = scopes.find((value) => scope === value);
 			if (!kind) throw denied();
-			const content = textDigest(await external(file));
+			const content = await revision(file);
+			if (expectedRevision !== undefined && content !== expectedRevision) throw denied();
 			entry = {
 				id: randomUUID(),
 				scope: kind,
@@ -256,5 +258,5 @@ export function permissions(
 		finish("success", grant, digest(value));
 		return value;
 	}
-	return { rules, grant, revoke, read, record, policy, reviewer, tools, reviewerTools };
+	return { rules, revision, grant, revoke, read, record, policy, reviewer, tools, reviewerTools };
 }

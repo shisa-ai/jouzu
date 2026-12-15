@@ -34,6 +34,20 @@ async function setup(t) {
 	return { view, paths, root, file };
 }
 const linux = { skip: process.platform !== "linux" };
+test("confirmation cannot grant a revision changed during the prompt", linux, async (t) => {
+	const { view, paths, file } = await setup(t);
+	const p = permissions(view, paths);
+	const revision = await p.revision(file);
+	assert.match(revision, /^[0-9a-f]{64}$/);
+	writeFileSync(file, "replacement");
+	for (const scope of ["session", "project"])
+		await assert.rejects(p.grant(scope, file, revision), /SANDBOX_PATH_DENIED/);
+	assert.deepEqual(p.rules(), []);
+	await assert.rejects(p.read(file), /SANDBOX/);
+	await p.grant("once", file, await p.revision(file));
+	assert.equal(await p.read(file), "replacement");
+});
+
 test("one read binds content and expires; concurrent replay fails", linux, async (t) => {
 	const { view, paths, file } = await setup(t);
 	let now = 100;
