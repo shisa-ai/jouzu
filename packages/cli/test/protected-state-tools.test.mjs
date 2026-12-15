@@ -248,12 +248,21 @@ function canRunRestricted() {
 	);
 }
 
-test("restricted CLI completes a repository change in one noninteractive model turn", {
-	skip: process.platform !== "linux",
-	timeout: 30000,
-}, async (t) => {
+for (const profile of ["restricted", "workspace"])
+	test(
+		`${profile} CLI completes a repository change in one noninteractive model turn`,
+		{ skip: process.platform !== "linux", timeout: 30000 },
+		(t) => repositoryTurn(t, profile),
+	);
+async function repositoryTurn(t, profile) {
 	if (!canRunRestricted()) return t.skip("user namespaces unavailable");
+	const connected = profile === "workspace";
+	if (connected && (!existsSync("/usr/bin/socat") || !existsSync("/etc/ssl/certs/ca-certificates.crt")))
+		return t.skip("proxy prerequisites unavailable");
 	const f = fixture(t);
+	const reference = join(dirname(f.workspace), "library", "reference.txt");
+	mkdirSync(dirname(reference));
+	writeFileSync(reference, "sibling reference");
 	const env = {
 		PATH: "/usr/bin",
 		HOME: f.root,
@@ -291,11 +300,16 @@ test("restricted CLI completes a repository change in one noninteractive model t
 				{ name: "workspace_edit", args: { path, edits: [{ oldText: "41", newText: "42" }] } },
 				{
 					name: "workspace_shell",
-					args: { command: "test ! -e .git && test ! -e link && node build.js && node test.js" },
+					args: {
+						command: `test ${connected ? "" : "! "}-S /connect.sock && test ! -e ../library && test ! -e .git && test ! -e link && node build.js && node test.js`,
+					},
 				},
 				{ name: "workspace_diff", args: { path } },
 				{ name: "workspace_stage", args: change },
 				{ name: "workspace_commit", args: { ...change, message: "Fix answer" } },
+				{ name: "inspect_read", args: { path: reference } },
+				{ name: "workspace_write", args: { path: reference, content: "changed" } },
+				{ name: "inspect_read", args: { path: f.approvals } },
 			];
 			return steps.slice(prior.length, prior.length + 1);
 		},
@@ -311,7 +325,7 @@ test("restricted CLI completes a repository change in one noninteractive model t
 		env: {
 			...env,
 			JOUZU_HOME: f.paths.configDir,
-			JOUZU_SANDBOX: "restricted",
+			JOUZU_SANDBOX: profile,
 			JOUZU_SANDBOX_GIT: "commit",
 			JOUZU_SANDBOX_BRANCH: "feature/answer",
 			PI_OFFLINE: "1",
@@ -333,6 +347,9 @@ test("restricted CLI completes a repository change in one noninteractive model t
 	assert.match(results.get("call_0"), /41/);
 	assert.match(results.get("call_2"), /checks passed/);
 	assert.match(results.get("call_5"), new RegExp(git("rev-parse", "HEAD")));
+	assert.match(results.get("call_6"), connected ? /sibling reference/ : /SANDBOX_PATH_DENIED/);
+	for (const id of ["call_7", "call_8"]) assert.match(results.get(id), /SANDBOX_PATH_DENIED/);
+	assert.equal(readFileSync(reference, "utf8"), "sibling reference");
 	assert.equal(git("rev-parse", "HEAD^"), parent);
 	assert.equal(git("show", `HEAD:${path}`), "module.exports = 42;");
 	assert.equal(git("status", "--porcelain", "--untracked-files=no"), "");
@@ -340,20 +357,30 @@ test("restricted CLI completes a repository change in one noninteractive model t
 	assert.equal(existsSync(join(f.workspace, "answer")), false);
 	const dir = join(f.paths.stateDir, "sandbox", "audit");
 	const receipts = readdirSync(dir).map((name) => JSON.parse(readFileSync(join(dir, name), "utf8")));
-	assert.deepEqual(receipts.map((r) => r.tool).sort(), [
+	const successes = receipts.filter((r) => r.outcome === "success");
+	assert.deepEqual(successes.map((r) => r.tool).sort(), [
 		"inspect_read",
+		...(connected ? ["inspect_read"] : []),
 		"workspace_commit",
 		"workspace_diff",
 		"workspace_edit",
 		"workspace_shell",
 		"workspace_stage",
 	]);
+	assert.deepEqual(
+		receipts
+			.filter((r) => r.outcome !== "success")
+			.map((r) => [r.tool, r.outcome])
+			.sort(),
+		[["inspect_read", "denied"], ...(!connected ? [["inspect_read", "denied"]] : []), ["workspace_write", "denied"]],
+	);
+	assert.equal(receipts.find((r) => r.tool === "workspace_shell").network, connected ? "public-443" : "off");
 	assert.ok(
 		receipts.every(
-			(r) => r.outcome === "success" && r.policy === receipts[0].policy && r.session === receipts[0].session,
+			(r) => r.profile === profile && r.policy === receipts[0].policy && r.session === receipts[0].session,
 		),
 	);
-});
+}
 
 test("a restricted model turn drains uncollected background commands before returning", {
 	skip: process.platform !== "linux",
