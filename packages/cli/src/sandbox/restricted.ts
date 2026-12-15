@@ -178,16 +178,35 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 		await workspace.close();
 		throw new Error("SANDBOX_BACKEND_UNAVAILABLE");
 	}
+	const lifetime = new AbortController();
+	const pending = new Set<Promise<unknown>>();
+	let closing: Promise<void> | undefined;
+	async function run<T>(operation: () => Promise<T>) {
+		if (lifetime.signal.aborted) throw new Error("SANDBOX_CLOSED");
+		const task = operation();
+		pending.add(task);
+		try {
+			return await task;
+		} finally {
+			pending.delete(task);
+		}
+	}
+	async function shutdown() {
+		lifetime.abort();
+		await Promise.allSettled(pending);
+		await workspace.close();
+	}
 	return {
 		root: workspace.root,
 		identity: workspace.identity,
 		omittedDirectories: [...omit],
 		network,
-		read: workspace.read,
-		list: workspace.list,
-		write: workspace.write,
-		close: workspace.close,
-		shell: (command: string, signal?: AbortSignal) => shell(command, signal),
+		read: (path: string) => run(() => workspace.read(path)),
+		list: (path: string) => run(() => workspace.list(path)),
+		write: (path: string, content: string) => run(() => workspace.write(path, content)),
+		close: () => (closing ??= shutdown()),
+		shell: (command: string, signal?: AbortSignal) =>
+			run(() => shell(command, signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal)),
 	};
 }
 export type Restricted = Awaited<ReturnType<typeof openRestricted>>;

@@ -81,6 +81,40 @@ test("optional public proxy rejects loopback through the real sandbox bridge", {
 		else process.env.JOUZU_SANDBOX_NETWORK = initial;
 	}
 });
+test("closing a restricted session cancels running shells and drains staging before returning", {
+	skip: !linux || probe.status !== 0,
+	timeout: 10000,
+}, async (t) => {
+	const { view } = await setup(t);
+	const spawn = childProcess.spawn;
+	let ready;
+	const started = new Promise((resolve) => {
+		ready = resolve;
+	});
+	const directories = [];
+	const stub = t.mock.method(childProcess, "spawn", (exe, args, options) => {
+		const child = spawn(exe, args, options);
+		directories.push(join(args[args.indexOf("/src") - 1], ".."));
+		child.stdout.once("data", () => ready());
+		return child;
+	});
+	syncBuiltinESMExports();
+	try {
+		const running = assert.rejects(view.shell("sleep 30 & echo ready; wait"), /SANDBOX_CANCELLED/);
+		await started;
+		const copying = assert.rejects(view.shell("sleep 30"), /SANDBOX_CANCELLED/);
+		await Promise.all([view.close(), view.close()]);
+		assert.equal(directories.length, 1);
+		assert.equal(existsSync(directories[0]), false);
+		await Promise.all([running, copying]);
+		await assert.rejects(view.shell("true"), /SANDBOX_CLOSED/);
+		await assert.rejects(view.write("after", "no"), /SANDBOX/);
+	} finally {
+		stub.mock.restore();
+		syncBuiltinESMExports();
+	}
+});
+
 test("restricted tools isolate commands, descendants, secrets, and host edits", {
 	skip: !linux || probe.status !== 0,
 }, async (t) => {
