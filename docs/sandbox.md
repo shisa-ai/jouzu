@@ -13,6 +13,12 @@ The agent can list up to 500 entries per directory and read text files up to 4 M
 
 `SANDBOX_PATH_DENIED` means the path is protected, unavailable or outside these limits. Choose a narrower project directory separate from Jouzu storage. `SANDBOX_BACKEND_UNAVAILABLE` means this system cannot run the profile. Unsupported launch options fail rather than starting an ordinary session.
 
+## Ask a second agent to review project files
+
+Set `JOUZU_SANDBOX_REVIEWER=read` with `inspect` or `restricted` to enable `workspace_review`. The default is `off`. Check `reviewer` in `--sandbox-status`. Changing this setting changes which saved grants apply.
+
+Each review starts a fresh conversation with the same provider and model. The parent supplies the task and receives the final answer. The reviewer can only list and read project files. It gets no parent history or additional file grants, but the parent can include information from either in the task. Reviews incur additional model usage. Only one review can run at a time per session. Cancelling the parent request stops the review.
+
 ## Edit and test offline on Linux
 
 `JOUZU_SANDBOX=restricted` adds persistent text edits and offline Bash commands. Check the backend before starting:

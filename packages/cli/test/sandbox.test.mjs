@@ -153,6 +153,14 @@ test("sandbox launch never falls through to the ordinary CLI", (t) => {
 		const result = run("inspect", "--sandbox-status");
 		assert.equal(result.status, 0, result.stderr);
 		assert.equal(JSON.parse(result.stdout).root, root);
+		const status = spawnSync(process.execPath, [cli, "--sandbox-status"], {
+			cwd: root,
+			env: { ...process.env, JOUZU_HOME: paths.configDir, JOUZU_SANDBOX: "inspect", JOUZU_SANDBOX_REVIEWER: "read" },
+			encoding: "utf8",
+			timeout: 10000,
+		});
+		assert.equal(status.status, 0, status.stderr);
+		assert.equal(JSON.parse(status.stdout).reviewer, "read");
 		const refused = run("inspect", "--sandbox-grant-read", "project", join(base, "outside"));
 		assert.match(refused.stderr, /SANDBOX_PATH_DENIED/); // The parent contains the Jouzu state directory.
 		mkdirSync(join(base, "shared"));

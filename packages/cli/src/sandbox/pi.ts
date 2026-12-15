@@ -40,34 +40,43 @@ export async function sandboxSession(
 	selection?: string,
 	access: ReturnType<typeof permissions> = permissions(view, paths),
 ) {
-	const tools: import("@earendil-works/pi-coding-agent").ToolDefinition[] = [
-		{
-			name: "inspect_read",
-			description: "Read a workspace or explicitly granted text file up to 4 MiB.",
-			run: access.read,
-		},
-		{
-			name: "inspect_list",
-			description: "List up to 500 workspace entries. Use . for the root.",
-			run: async (path: string) => JSON.stringify(await view.list(path)),
-		},
-	].map(({ name, description, run }) =>
-		defineTool({
-			name,
-			label: name,
-			description,
-			promptSnippet: description,
-			parameters: Type.Object({ path: Type.String() }),
-			async execute(_id, { path }) {
-				return {
-					content: [
-						{ type: "text" as const, text: await access.record(name, { path }, (attribute) => run(path, attribute)) },
-					],
-					details: undefined,
-				};
+	type Tools = import("@earendil-works/pi-coding-agent").ToolDefinition[];
+	function inspectionTools(child: boolean): Tools {
+		return [
+			{
+				name: "inspect_read",
+				description: "Read a text file up to 4 MiB within this session's permissions.",
+				run: child ? view.read : access.read,
 			},
-		}),
-	);
+			{
+				name: "inspect_list",
+				description: "List up to 500 workspace entries. Use . for the root.",
+				run: async (path: string) => JSON.stringify(await view.list(path)),
+			},
+		].map(({ name, description, run }) =>
+			defineTool({
+				name,
+				label: name,
+				description,
+				promptSnippet: description,
+				parameters: Type.Object({ path: Type.String() }),
+				async execute(_id, { path }) {
+					return {
+						content: [
+							{
+								type: "text" as const,
+								text: await access.record(child ? `reviewer.${name}` : name, { path }, (attribute) =>
+									run(path, attribute),
+								),
+							},
+						],
+						details: undefined,
+					};
+				},
+			}),
+		);
+	}
+	const tools = inspectionTools(false);
 	const jobs = "shell" in view ? turnJobs(view, access) : undefined;
 	if (jobs) {
 		const name = "workspace_job";
@@ -171,23 +180,74 @@ export async function sandboxSession(
 	const model =
 		selection && split > 0 ? modelRuntime.getModel(selection.slice(0, split), selection.slice(split + 1)) : undefined;
 	if (selection && !model) throw new Error("SANDBOX_UNKNOWN_MODEL");
-	const names = tools.map((tool) => tool.name);
-	const { session } = await createAgentSession({
-		cwd: view.root,
-		agentDir: paths.agentDir,
-		modelRuntime,
-		model,
-		resourceLoader: isolatedResources(),
-		settingsManager: SettingsManager.inMemory(),
-		sessionManager: SessionManager.inMemory(view.root),
-		tools: names,
-		customTools: tools,
-	});
-	const matches = (actual: string[]) => actual.length === names.length && names.every((name) => actual.includes(name));
-	if (!matches(session.getActiveToolNames()) || !matches(session.getCallableToolNames())) {
-		await session.dispose();
-		throw new Error("SANDBOX_TOOL_MISMATCH");
+	async function open(definitions: Tools) {
+		const names = definitions.map((tool) => tool.name);
+		const { session } = await createAgentSession({
+			cwd: view.root,
+			agentDir: paths.agentDir,
+			modelRuntime,
+			model,
+			resourceLoader: isolatedResources(),
+			settingsManager: SettingsManager.inMemory(),
+			sessionManager: SessionManager.inMemory(view.root),
+			tools: names,
+			customTools: definitions,
+		});
+		const matches = (actual: string[]) =>
+			actual.length === names.length && names.every((name) => actual.includes(name));
+		if (!matches(session.getActiveToolNames()) || !matches(session.getCallableToolNames())) {
+			await session.dispose();
+			throw new Error("SANDBOX_TOOL_MISMATCH");
+		}
+		return session;
 	}
+	if (access.reviewer === "read" && model) {
+		let busy = false;
+		const name = "workspace_review";
+		tools.push(
+			defineTool({
+				name,
+				label: name,
+				description:
+					"Ask a fresh read-only reviewer using the same model to inspect project files. Supply a self-contained task. No parent history or external file grants are inherited.",
+				parameters: Type.Object({ task: Type.String({ minLength: 1, maxLength: 16000 }) }),
+				async execute(_id, { task }, signal) {
+					const text = await access.record(name, { task }, async () => {
+						if (busy) throw new Error("SANDBOX_REVIEW_BUSY");
+						if (signal?.aborted) throw new Error("SANDBOX_CANCELLED");
+						busy = true;
+						try {
+							const child = await open(inspectionTools(true));
+							const limit = AbortSignal.timeout(120000);
+							const stop = signal ? AbortSignal.any([signal, limit]) : limit;
+							const cancel = () => child.agent.abort();
+							stop.addEventListener("abort", cancel, { once: true });
+							let turns = 0;
+							child.agent.subscribe((event) => {
+								if (stop.aborted || (event.type === "turn_start" && ++turns > 12)) cancel();
+							});
+							try {
+								if (stop.aborted) throw new Error("SANDBOX_CANCELLED");
+								await child.prompt(task, { expandPromptTemplates: false });
+								if (stop.aborted) throw new Error("SANDBOX_CANCELLED");
+								const last = child.state.messages.at(-1);
+								if (last?.role !== "assistant" || last.stopReason !== "stop")
+									throw new Error("SANDBOX_INCOMPLETE_RESPONSE");
+								return child.getLastAssistantText() ?? "";
+							} finally {
+								stop.removeEventListener("abort", cancel);
+								await child.dispose();
+							}
+						} finally {
+							busy = false;
+						}
+					});
+					return { content: [{ type: "text", text }], details: undefined };
+				},
+			}),
+		);
+	}
+	const session = await open(tools);
 	if (jobs)
 		session.agent.subscribe(async (event) => {
 			if (event.type === "agent_end") await jobs.finish();

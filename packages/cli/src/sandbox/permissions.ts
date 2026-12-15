@@ -23,7 +23,13 @@ const denied = () => new Error("SANDBOX_PATH_DENIED");
 const idPattern = /^[0-9a-f-]{36}$/;
 
 // Additional authority is a read of one exact text revision, never a new shell mount.
-export function permissions(view: Inspection, paths: JouzuPaths, clock = Date.now) {
+export function permissions(
+	view: Inspection,
+	paths: JouzuPaths,
+	clock = Date.now,
+	reviewer = process.env.JOUZU_SANDBOX_REVIEWER ?? "off",
+) {
+	if (reviewer !== "off" && reviewer !== "read") throw new Error("SANDBOX_INVALID_REVIEWER");
 	const session = randomUUID();
 	const profile = "shell" in view ? "restricted" : "inspect";
 	const project = digest([view.root, view.identity]);
@@ -34,6 +40,7 @@ export function permissions(view: Inspection, paths: JouzuPaths, clock = Date.no
 		"omittedDirectories" in view ? view.omittedDirectories : [],
 		"network" in view ? view.network : "off",
 		"git" in view ? view.git : "off",
+		...(reviewer === "read" ? ["reviewer:read"] : []),
 	]);
 	const policy = digest([settings, project]);
 	const describe = (rule: Grant) => ({ ...rule, active: rule.settings === settings });
@@ -172,5 +179,5 @@ export function permissions(view: Inspection, paths: JouzuPaths, clock = Date.no
 			}
 		}
 	}
-	return { rules, grant, revoke, read, record, policy };
+	return { rules, grant, revoke, read, record, policy, reviewer };
 }

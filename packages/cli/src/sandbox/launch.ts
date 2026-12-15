@@ -67,6 +67,7 @@ export async function runSandbox(profile: string, args: string[], paths: JouzuPa
 				JSON.stringify({
 					profile,
 					policy: access.policy,
+					reviewer: access.reviewer,
 					grants: access.rules(),
 					root: view.root,
 					backend: profile === "inspect" ? "linux-dirfd" : "linux-bubblewrap",
