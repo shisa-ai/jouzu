@@ -457,6 +457,49 @@ test("staging requires reviewed file and index revisions and respects Git locks"
 	await stageView.gitStage(name, after, before);
 	assert.equal(git("show", `:${name}`), "old\n");
 });
+test("foreground shell saves only successful UTF-8 stdout to a checked destination", {
+	skip: !linux || probe.status !== 0,
+}, async (t) => {
+	const { view, root, paths } = await setup(t);
+	const session = await sandboxSession(view, paths);
+	t.after(() => session.dispose());
+	const shell = session.agent.state.tools.find((tool) => tool.name === "workspace_shell");
+	const save = (command, stdoutPath = "generated", signal) => shell.execute("id", { command, stdoutPath }, signal);
+	const result = await save("echo warning >&2; echo generated; echo scratch > scratch");
+	assert.deepEqual(JSON.parse(result.content[0].text), {
+		written: "generated",
+		bytes: Buffer.byteLength("generated\n"),
+	});
+	const audit = join(paths.stateDir, "sandbox", "audit");
+	const receipt = JSON.parse(readFileSync(join(audit, readdirSync(audit)[0]), "utf8"));
+	assert.match(receipt.stdoutTarget, /^[a-f0-9]{64}$/);
+	assert.doesNotMatch(JSON.stringify(receipt), /generated|warning/);
+	assert.equal(await view.read("generated"), "generated\n");
+	assert.equal(existsSync(join(root, "scratch")), false);
+	await save("tr a-z A-Z < generated");
+	assert.equal(await view.read("generated"), "GENERATED\n");
+	for (const command of ["echo partial; exit 1", "printf '\\377'", "printf '\\0'", "yes"])
+		await assert.rejects(save(command), /SANDBOX/);
+	await assert.rejects(save("echo cancelled", "generated", AbortSignal.abort()), /SANDBOX/);
+	assert.equal(await view.read("generated"), "GENERATED\n");
+	for (const path of [".env", "AGENTS.md", "link/outside", "alias", "../outside"])
+		await assert.rejects(save("echo no", path), /SANDBOX_PATH_DENIED/);
+	const spawn = childProcess.spawn;
+	const stub = t.mock.method(childProcess, "spawn", (exe, ...args) => {
+		if (exe === "/usr/bin/bwrap") writeFileSync(join(root, "generated"), "concurrent");
+		return spawn(exe, ...args);
+	});
+	syncBuiltinESMExports();
+	try {
+		await assert.rejects(save("echo stale"), /SANDBOX_PATH_DENIED/);
+		rmSync(join(root, "generated"));
+		await assert.rejects(save("echo new"), /SANDBOX_PATH_DENIED/);
+	} finally {
+		stub.mock.restore();
+		syncBuiltinESMExports();
+	}
+	assert.equal(await view.read("generated"), "concurrent");
+});
 test("extra read roots are pinned, policy-bound and limited to parent file tools", {
 	skip: !linux || probe.status !== 0,
 }, async (t) => {

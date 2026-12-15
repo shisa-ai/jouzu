@@ -1,6 +1,6 @@
 import { isUtf8 } from "node:buffer";
 import { randomUUID } from "node:crypto";
-import { constants, lstatSync, mkdirSync, readlinkSync, renameSync } from "node:fs";
+import { constants, linkSync, lstatSync, mkdirSync, readlinkSync, renameSync, unlinkSync } from "node:fs";
 import {
 	type FileHandle,
 	lstat,
@@ -288,7 +288,7 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 	async function write(
 		path: string,
 		content: string,
-		expected?: { ino: bigint; ctimeNs: bigint; size: bigint },
+		expected?: { ino: bigint; ctimeNs: bigint; size: bigint } | null,
 		signal?: AbortSignal,
 	) {
 		const target = resolve(root, path),
@@ -319,7 +319,11 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 						throw denied();
 				}
 				signal?.throwIfAborted();
-				renameSync(temporary, dest);
+				if (expected === null) {
+					// A newly generated file must never replace a file created during the command.
+					linkSync(temporary, dest);
+					unlinkSync(temporary);
+				} else renameSync(temporary, dest);
 			} catch (error) {
 				await unlink(temporary).catch(() => {});
 				throw error;
@@ -344,6 +348,20 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 		root,
 		identity,
 		write,
+		async generate(path: string, produce: () => Promise<string>, signal?: AbortSignal) {
+			const target = resolve(root, path);
+			checkWrite(target);
+			const exists = await access(dirname(target), true, async (parent) => {
+				const info = lstatSync(join(fdPath(parent), basename(target)), { throwIfNoEntry: false });
+				return info !== undefined;
+			});
+			const prior = exists ? await access(target, false, readText) : null;
+			if (prior?.original.includes(0)) throw denied();
+			const content = await produce();
+			if (signal?.aborted) throw new Error("SANDBOX_CANCELLED");
+			await write(target, content, prior?.version ?? null, signal);
+			return JSON.stringify({ written: path, bytes: Buffer.byteLength(content) });
+		},
 		async edit(path: string, transform: (original: Buffer) => Promise<string>, signal?: AbortSignal) {
 			checkWrite(resolve(root, path));
 			const { original, version } = await access(path, false, readText);

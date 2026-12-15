@@ -277,14 +277,27 @@ export async function sandboxSession(
 			defineTool({
 				name: shell,
 				label: shell,
-				description: `Run Bash in a fresh filtered copy of the project. Deadline: ${view.limits.timeoutSeconds}s. Network: ${view.network}${view.hosts ? ` (${view.hosts.join(", ")})` : ""}. Read-only input mounts: ${JSON.stringify(view.shared ? ["/shared"] : [])}. Additional directory exclusions: ${JSON.stringify(view.omittedDirectories)}. Changes are discarded. Use workspace_edit or workspace_write for persistent changes.`,
-				parameters: Type.Object({ command: Type.String(), network }),
+				description: `Run Bash in a fresh filtered copy of the project. Deadline: ${view.limits.timeoutSeconds}s. Network: ${view.network}${view.hosts ? ` (${view.hosts.join(", ")})` : ""}. Read-only input mounts: ${JSON.stringify(view.shared ? ["/shared"] : [])}. Additional directory exclusions: ${JSON.stringify(view.omittedDirectories)}. Shell filesystem changes are discarded. Use stdoutPath to persist generated text, or workspace_edit or workspace_write for direct edits.`,
+				parameters: Type.Object({
+					command: Type.String(),
+					network,
+					stdoutPath: Type.Optional(
+						Type.String({
+							minLength: 1,
+							description:
+								"Save successful UTF-8 stdout instead of returning it. Creates or replaces one persistent project file in an existing directory. Keep logs on stderr.",
+						}),
+					),
+				}),
 				async execute(_id, input, signal) {
 					return {
 						content: [
 							{
 								type: "text",
-								text: await access.record(shell, input, () => view.shell(input.command, signal, input.network)),
+								text: await access.record(shell, input, () => {
+									const execute = () => view.shell(input.command, signal, input.network, input.stdoutPath);
+									return input.stdoutPath === undefined ? execute() : withFileMutationQueue(queue, execute);
+								}),
 							},
 						],
 						details: undefined,

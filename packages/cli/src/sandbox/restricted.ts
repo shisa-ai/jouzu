@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readlink, rm } from "node:fs/promises";
@@ -56,7 +57,7 @@ const reviewScript = [
 
 // Shell commands see only a filtered export. Review runs a fixed offline command with read-only descriptors.
 type Operation =
-	| { source: string; shared?: string; command: string; proxy?: string; pipe?: ServerPipe }
+	| { source: string; shared?: string; command: string; proxy?: string; pipe?: ServerPipe; capture?: boolean }
 	| { name: string; file: number; index: number; objects: number; stage?: [string, string] | [string, string, string] };
 const MiB = 1024 * 1024;
 function processLimits() {
@@ -222,6 +223,8 @@ async function execute(
 		});
 		let failure: string | undefined;
 		const chunks: Buffer[] = [];
+		const capture = "capture" in operation && operation.capture;
+		const errors: Buffer[] = [];
 		let length = 0;
 		const stop = (reason: string) => {
 			if (failure) return;
@@ -243,7 +246,8 @@ async function execute(
 			else if (pipe) {
 				if (stderr) pipe.onStderr(data);
 				else pipe.onStdout(data);
-			} else chunks.push(data);
+			} else if (capture && stderr) errors.push(data);
+			else chunks.push(data);
 		};
 		child.stdout?.on("data", (data) => collect(data));
 		child.stderr?.on("data", (data) => collect(data, true));
@@ -267,9 +271,10 @@ async function execute(
 			clearTimeout(timer);
 			signal?.removeEventListener("abort", abort);
 			if (failure) return reject(new Error(failure));
-			const output = Buffer.concat(chunks).toString();
-			if (code !== 0) return reject(new Error(`SANDBOX_EXIT_${code}: ${output}`));
-			resolve(output);
+			const output = Buffer.concat(chunks);
+			if (code !== 0) return reject(new Error(`SANDBOX_EXIT_${code}: ${capture ? Buffer.concat(errors) : output}`));
+			if (capture && (!isUtf8(output) || output.includes(0))) return reject(new Error("SANDBOX_INVALID_TEXT"));
+			resolve(output.toString());
 		});
 	});
 }
@@ -365,7 +370,7 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 	async function shell(
 		command: string,
 		signal?: AbortSignal,
-		options: { probe?: boolean; pipe?: ServerPipe; network?: "off" } = {},
+		options: { probe?: boolean; pipe?: ServerPipe; network?: "off"; capture?: boolean } = {},
 	) {
 		const { probe, pipe } = options;
 		if (options.network !== undefined && options.network !== "off") throw new Error("SANDBOX_INVALID_NETWORK");
@@ -389,7 +394,11 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 				}
 			}
 			if (network === "public-443" && options.network !== "off") proxy = await openProxy(staging, hosts);
-			return await execute({ source, shared: extra, command, proxy: proxy?.path, pipe }, limits, signal);
+			return await execute(
+				{ source, shared: extra, command, proxy: proxy?.path, pipe, capture: options.capture },
+				limits,
+				signal,
+			);
 		} finally {
 			proxy?.close();
 			if (!cleanup) await rm(staging, { recursive: true, force: true });
@@ -513,10 +522,16 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 		write: (path: string, content: string) => run(() => workspace.write(path, content)),
 		edit: (...args: Parameters<typeof workspace.edit>) => run(() => workspace.edit(...args)),
 		close: () => (closing ??= shutdown()),
-		shell: (command: string, signal?: AbortSignal, restriction?: "off") =>
-			run(() =>
-				shell(command, signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal, { network: restriction }),
-			),
+		shell: (command: string, signal?: AbortSignal, restriction?: "off", stdoutPath?: string) =>
+			run(() => {
+				const stop = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
+				if (stdoutPath === undefined) return shell(command, stop, { network: restriction });
+				return workspace.generate(
+					stdoutPath,
+					() => shell(command, stop, { network: restriction, capture: true }),
+					stop,
+				);
+			}),
 	};
 }
 export type Restricted = Awaited<ReturnType<typeof openRestricted>>;

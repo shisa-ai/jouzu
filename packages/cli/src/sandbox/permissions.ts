@@ -180,6 +180,14 @@ export function permissions(
 			policy: revoked ? digest([revoked.settings, project]) : policy,
 			tool,
 			input: digest(input),
+			stdoutTarget:
+				tool === "workspace_shell" &&
+				input &&
+				typeof input === "object" &&
+				"stdoutPath" in input &&
+				typeof input.stdoutPath === "string"
+					? digest(input.stdoutPath)
+					: undefined,
 			network:
 				tool === "workspace_shell" && "network" in view
 					? input && typeof input === "object" && "network" in input && input.network === "off"
