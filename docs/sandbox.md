@@ -89,7 +89,7 @@ JOUZU_SANDBOX=restricted JOUZU_SANDBOX_GIT=commit JOUZU_SANDBOX_BRANCH=main \
 
 `workspace_commit` takes the same path and blob IDs as `workspace_stage`, plus a commit message. The staged change must be the only difference from the current branch tip, with no file mode change. The working file must still match the staged content. Other unstaged files are left alone. Jouzu uses the supplied identity for both author and committer and returns the new commit ID.
 
-Use a standard SHA-1 checkout with an existing loose branch ref (a file under `.git/refs/heads`). Branch names may contain ASCII letters, digits, underscores and hyphens, cannot start with a hyphen, and are limited to 128 characters. Finish merges and rebases first. Jouzu updates the branch directly without writing reflog entries. After an interruption, inspect `git log -1`, `git status` and any remaining HEAD, branch or index locks before retrying.
+Use a standard SHA-1 checkout with an existing loose branch ref (a file under `.git/refs/heads`). Branch names such as `main` and `team/feature/v0.3` can be up to 128 characters. Each slash-separated part must start with an ASCII letter, digit or underscore and can also contain hyphens and periods. Avoid consecutive periods and parts ending in `.` or `.lock`. Jouzu refuses symlinks in the branch path. Finish merges and rebases first. Jouzu updates the branch directly without writing reflog entries. After an interruption, inspect `git log -1`, `git status` and any remaining HEAD, branch or index locks before retrying.
 
 ## Allow public connections on port 443
 

@@ -1,12 +1,22 @@
 import { createHash, randomUUID } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, readlinkSync, renameSync } from "node:fs";
 import { type FileHandle, link, lstat, mkdir, open, rename, unlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { deflateSync, inflateSync } from "node:zlib";
 
 const maxIndexBytes = 768 * 1024;
 const fd = (handle: FileHandle) => `/proc/self/fd/${handle.fd}`;
 const hash = (data: Buffer) => createHash("sha1").update(data).digest("hex");
 const denied = () => new Error("SANDBOX_PATH_DENIED");
+export function validBranch(branch: string) {
+	return (
+		branch.length <= 128 &&
+		!branch.includes("..") &&
+		branch
+			.split("/")
+			.every((part) => /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(part) && !part.endsWith(".") && !part.endsWith(".lock"))
+	);
+}
 export interface CommitIdentity {
 	branch: string;
 	author: string;
@@ -126,12 +136,7 @@ async function commitTracked(
 	build: (parent: string) => Promise<string>,
 	signal?: AbortSignal,
 ) {
-	if (
-		!/^[A-Za-z0-9_][A-Za-z0-9_-]{0,127}$/.test(branch) ||
-		!message.trim() ||
-		message.includes("\0") ||
-		Buffer.byteLength(message) > 16384
-	)
+	if (!validBranch(branch) || !message.trim() || message.includes("\0") || Buffer.byteLength(message) > 16384)
 		throw denied();
 	const headLock = `${fd(git)}/HEAD.lock`;
 	const head = await open(headLock, "wx", 0o600);
@@ -161,19 +166,23 @@ async function commitTracked(
 			);
 		}
 		let dir = git;
-		for (const part of ["refs", "heads"]) {
+		const parts = branch.split("/");
+		const leaf = parts.pop();
+		if (!leaf) throw denied();
+		const expectedDir = join(readlinkSync(fd(git)), "refs", "heads", ...parts);
+		for (const part of ["refs", "heads", ...parts]) {
 			dir = await open(`${fd(dir)}/${part}`, flags | constants.O_DIRECTORY);
 			handles.push(dir);
 			if ((await dir.stat()).dev !== (await git.stat()).dev) throw denied();
 		}
-		const target = `${fd(dir)}/${branch}`;
+		const target = `${fd(dir)}/${leaf}`;
 		const lock = `${target}.lock`;
 		const ref = await open(lock, "wx", 0o600);
 		let moved = false;
 		try {
 			const expected = `ref: refs/heads/${branch}\n`;
 			if ((await readRef(git, "HEAD")) !== expected) throw denied();
-			const current = await readRef(dir, branch);
+			const current = await readRef(dir, leaf);
 			if (!/^[a-f0-9]{40}\n$/.test(current)) throw denied();
 			const parent = current.slice(0, -1);
 			const [tree, ...entries] = (await build(parent)).trimEnd().split("\n");
@@ -195,9 +204,10 @@ async function commitTracked(
 			const id = await publish(objects, Buffer.concat([Buffer.from(`commit ${content.length}\0`), content]));
 			await ref.writeFile(`${id}\n`);
 			await ref.sync();
-			if ((await readRef(git, "HEAD")) !== expected || (await readRef(dir, branch)) !== current) throw denied();
+			if ((await readRef(git, "HEAD")) !== expected || (await readRef(dir, leaf)) !== current) throw denied();
 			signal?.throwIfAborted();
-			await rename(lock, target);
+			if (readlinkSync(fd(dir)) !== expectedDir) throw denied();
+			renameSync(lock, target);
 			moved = true;
 			return id;
 		} finally {

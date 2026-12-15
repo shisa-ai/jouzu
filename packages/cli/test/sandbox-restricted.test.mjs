@@ -13,7 +13,7 @@ import {
 	watch,
 	writeFileSync,
 } from "node:fs";
-import { open } from "node:fs/promises";
+import fs, { open } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -489,9 +489,15 @@ test("an offline project can install, build and test without sharing the host ca
 	for (const name of ["node_modules", "package-lock.json", "result"]) assert.equal(existsSync(join(root, name)), false);
 });
 
-test("commit mode publishes only the reviewed staged change on the selected branch", {
-	skip: !linux || probe.status !== 0,
-}, async (t) => {
+for (const selected of ["main", "team/feature/v0.3"])
+	test(
+		`commit mode publishes only the reviewed staged change on ${selected}`,
+		{
+			skip: !linux || probe.status !== 0,
+		},
+		(t) => checkCommit(t, selected),
+	);
+async function checkCommit(t, selected) {
 	const { root, paths } = await setup(t);
 	const git = (...args) => {
 		const result = spawnSync("/usr/bin/git", args, {
@@ -502,7 +508,7 @@ test("commit mode publishes only the reviewed staged change on the selected bran
 		assert.equal(result.status, 0, result.stderr);
 		return result.stdout.trim();
 	};
-	git("init", "-b", "main");
+	git("init", "-b", selected);
 	mkdirSync(join(root, "src"));
 	const path = "src/hello world";
 	writeFileSync(join(root, path), "old\n");
@@ -514,7 +520,7 @@ test("commit mode publishes only the reviewed staged change on the selected bran
 	writeFileSync(hook, "#!/bin/sh\ntouch marker\nexit 1\n", { mode: 0o755 });
 	const env = {
 		JOUZU_SANDBOX_GIT: "commit",
-		JOUZU_SANDBOX_BRANCH: "main",
+		JOUZU_SANDBOX_BRANCH: selected,
 		GIT_AUTHOR_NAME: "Test",
 		GIT_AUTHOR_EMAIL: "test@example.org",
 	};
@@ -522,9 +528,23 @@ test("commit mode publishes only the reviewed staged change on the selected bran
 	let view;
 	try {
 		Object.assign(process.env, env);
-		process.env.JOUZU_SANDBOX_BRANCH = "../other";
-		await assert.rejects(openRestricted(root, paths), /SANDBOX_INVALID_GIT_IDENTITY/);
-		process.env.JOUZU_SANDBOX_BRANCH = "main";
+		for (const invalid of [
+			"../other",
+			"team/../other",
+			"team//other",
+			"team/a.lock/b",
+			"team/.hidden",
+			"team/foo..bar",
+			"team/foo.",
+			"/main",
+			"main/",
+			"-main",
+			"a".repeat(129),
+		]) {
+			process.env.JOUZU_SANDBOX_BRANCH = invalid;
+			await assert.rejects(openRestricted(root, paths), /SANDBOX_INVALID_GIT_IDENTITY/);
+		}
+		process.env.JOUZU_SANDBOX_BRANCH = selected;
 		process.env.GIT_AUTHOR_NAME = "Test\nparent bad";
 		await assert.rejects(openRestricted(root, paths), /SANDBOX_INVALID_GIT_IDENTITY/);
 		process.env.GIT_AUTHOR_NAME = "Test";
@@ -551,14 +571,39 @@ test("commit mode publishes only the reviewed staged change on the selected bran
 	git("restore", "--staged", "other");
 	await assert.rejects(commit({ before: "1".repeat(40) }), /SANDBOX/);
 	await assert.rejects(commit({ after: "2".repeat(40) }), /SANDBOX/);
-	for (const file of ["HEAD.lock", "refs/heads/main.lock", "index.lock", "MERGE_HEAD"]) {
+	for (const file of ["HEAD.lock", `refs/heads/${selected}.lock`, "index.lock", "MERGE_HEAD"]) {
 		const lock = join(root, ".git", file);
 		writeFileSync(lock, "busy");
 		await assert.rejects(commit(), /SANDBOX/);
 		assert.equal(readFileSync(lock, "utf8"), "busy");
 		rmSync(lock);
 	}
-	const branch = join(root, ".git/refs/heads/main");
+	const branch = join(root, ".git/refs/heads", selected);
+	if (selected.includes("/")) {
+		const folder = join(root, ".git/refs/heads/team");
+		renameSync(folder, `${folder}-saved`);
+		symlinkSync(`${folder}-saved`, folder);
+		await assert.rejects(commit(), /SANDBOX/);
+		assert.equal(readFileSync(branch, "utf8"), `${parent}\n`);
+		rmSync(folder);
+		renameSync(`${folder}-saved`, folder);
+		const original = fs.open;
+		const stub = t.mock.method(fs, "open", async (path, ...args) => {
+			const handle = await original(path, ...args);
+			if (String(path).endsWith("/v0.3.lock")) renameSync(folder, `${folder}-moved`);
+			return handle;
+		});
+		syncBuiltinESMExports();
+		try {
+			await assert.rejects(commit(), /SANDBOX/);
+		} finally {
+			stub.mock.restore();
+			syncBuiltinESMExports();
+		}
+		renameSync(`${folder}-moved`, folder);
+		assert.equal(readFileSync(branch, "utf8"), `${parent}\n`);
+		assert.equal(existsSync(`${branch}.lock`), false);
+	}
 	const backup = join(root, ".git/refs/heads/backup");
 	renameSync(branch, backup);
 	symlinkSync(backup, branch);
@@ -571,7 +616,7 @@ test("commit mode publishes only the reviewed staged change on the selected bran
 	await view.write(path, "new\n");
 	git("switch", "-c", "another");
 	await assert.rejects(commit(), /SANDBOX/);
-	git("switch", "main");
+	git("switch", selected);
 	assert.equal(git("rev-parse", "HEAD"), parent);
 	const result = await commit();
 	assert.equal(git("rev-parse", "HEAD"), result);
@@ -582,7 +627,7 @@ test("commit mode publishes only the reviewed staged change on the selected bran
 	assert.equal(existsSync(join(root, "marker")), false);
 	await assert.rejects(commit(), /SANDBOX/);
 	git("fsck", "--full");
-});
+}
 test("local MCP discovery and calls use fresh restricted processes and drain on close", {
 	skip: !linux || probe.status !== 0 || !existsSync("/usr/bin/python3"),
 	timeout: 15000,

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { JouzuPaths } from "../paths.js";
+import { validBranch } from "./git-stage.js";
 import { generatedDirectories, openWorkspace } from "./inspect.js";
 import { type McpAction, requestMcp, type ServerPipe } from "./mcp.js";
 import { networkHosts, openProxy } from "./network.js";
@@ -315,7 +316,7 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 			!branch ||
 			!name?.trim() ||
 			!email ||
-			!/^[A-Za-z0-9_][A-Za-z0-9_-]{0,127}$/.test(branch) ||
+			!validBranch(branch) ||
 			/[\p{Cc}<>]/u.test(name + email) ||
 			!/^\S+@\S+$/.test(email) ||
 			name.length + email.length > 256
