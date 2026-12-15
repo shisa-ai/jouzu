@@ -8,6 +8,8 @@ import { type JouzuPaths, resolveJouzuPaths } from "../paths.js";
 const privateName =
 	/^(?:\.git|\.pi|\.jouzu|\.multiloop|\.local|\.cache|\.agents|\.ssh|\.gnupg|\.aws|\.azure|\.kube|\.docker|\.config|\.env(?:\..*)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|auth\.json|credentials(?:\.json)?|id_(?:rsa|ed25519)|.*\.(?:pem|key|p12|pfx))$/i;
 const denied = () => new Error("SANDBOX_PATH_DENIED");
+class SnapshotLimit extends Error {}
+export const generatedDirectories = ["node_modules", "dist", "target", "coverage", ".venv", "__pycache__"];
 const fdPath = (file: FileHandle) => `/proc/self/fd/${file.fd}`;
 const within = (root: string, path: string) => {
 	const rel = relative(root, path);
@@ -67,21 +69,22 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 			if (!dir && cursor === anchor) throw denied();
 			return await fn(cursor);
 		} catch (error) {
-			if (error instanceof Error && error.name === "AbortError") throw error;
+			if (error instanceof SnapshotLimit || (error instanceof Error && error.name === "AbortError")) throw error;
 			throw denied();
 		} finally {
 			if (cursor !== anchor) await cursor.close();
 		}
 	}
-	async function snapshot(dest: string, signal?: AbortSignal) {
+	async function snapshot(dest: string, omit: ReadonlySet<string>, signal?: AbortSignal) {
 		let remaining = 128 * 1024 * 1024,
 			count = 20000;
 		async function visit(path: string, out: string, depth: number) {
-			if (depth > 64) throw denied();
+			if (depth > 64) throw new SnapshotLimit("SANDBOX_COPY_DEPTH_LIMIT");
 			await access(path, true, async (dir) => {
 				for await (const entry of await opendir(fdPath(dir))) {
 					signal?.throwIfAborted();
-					if (--count < 0) throw denied();
+					if (--count < 0) throw new SnapshotLimit("SANDBOX_COPY_ENTRY_LIMIT");
+					if (entry.isDirectory() && omit.has(entry.name)) continue;
 					if (privateName.test(entry.name) || (!entry.isDirectory() && !entry.isFile())) continue;
 					const src = join(path, entry.name),
 						target = join(out, entry.name);
@@ -95,7 +98,7 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 					await access(src, false, async (file) => {
 						const { size, mode } = await file.stat();
 						remaining -= size;
-						if (remaining < 0) throw denied();
+						if (remaining < 0) throw new SnapshotLimit("SANDBOX_COPY_BYTE_LIMIT");
 						const bytes = Buffer.alloc(size);
 						let off = 0;
 						while (off < size) {

@@ -87,8 +87,7 @@ export async function sandboxSession(
 			defineTool({
 				name: shell,
 				label: shell,
-				description:
-					"Run Bash offline in a fresh filtered copy of the project. Changes are discarded. Use workspace_write for persistent edits.",
+				description: `Run Bash offline in a fresh filtered copy of the project. Additional directory exclusions: ${JSON.stringify(view.omittedDirectories)}. Changes are discarded. Use workspace_write for persistent edits.`,
 				parameters: Type.Object({ command: Type.String() }),
 				async execute(_id, { command }, signal) {
 					return {

@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import type { JouzuPaths } from "../paths.js";
-import { openWorkspace } from "./inspect.js";
+import { generatedDirectories, openWorkspace } from "./inspect.js";
 
 // No live project mount. Commands only see a filtered, read-only export and a private build tree.
 async function execute(source: string, command: string, signal?: AbortSignal): Promise<string> {
@@ -116,12 +116,16 @@ async function execute(source: string, command: string, signal?: AbortSignal): P
 	});
 }
 export async function openRestricted(directory: string, paths: JouzuPaths) {
+	const omit = new Set(generatedDirectories);
+	const include = process.env.JOUZU_SANDBOX_INCLUDE;
+	if (include)
+		for (const name of include.split(",")) if (!omit.delete(name)) throw new Error("SANDBOX_INVALID_INCLUDE");
 	const workspace = await openWorkspace(directory, paths);
 	async function shell(command: string, signal?: AbortSignal, probe = false) {
 		const source = await mkdtemp("/tmp/jz-source-");
 		try {
 			if (!probe)
-				await workspace.snapshot(source, signal).catch((error) => {
+				await workspace.snapshot(source, omit, signal).catch((error) => {
 					if (signal?.aborted) throw new Error("SANDBOX_CANCELLED");
 					throw error;
 				});
@@ -139,6 +143,7 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 	return {
 		root: workspace.root,
 		identity: workspace.identity,
+		omittedDirectories: [...omit],
 		read: workspace.read,
 		list: workspace.list,
 		write: workspace.write,

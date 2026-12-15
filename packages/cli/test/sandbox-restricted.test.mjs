@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import childProcess, { spawnSync } from "node:child_process";
 import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
 import { resolveJouzuPaths } from "../dist/paths.js";
@@ -39,13 +40,38 @@ const probe = spawnSync("/usr/bin/bwrap", [
 	"--",
 	"/usr/bin/true",
 ]);
-test("restricted workspace refuses an unavailable backend", { skip: probe.status === 0 }, async (t) => {
-	if (process.platform === "linux") await assert.rejects(setup(t), /SANDBOX_BACKEND_UNAVAILABLE/);
+test("restricted workspace refuses an unavailable backend", { skip: !linux }, async (t) => {
+	const calls = [];
+	const blocked = t.mock.method(childProcess, "spawn", (executable) => {
+		calls.push(executable);
+		throw new Error("unavailable");
+	});
+	syncBuiltinESMExports();
+	try {
+		await assert.rejects(setup(t), /SANDBOX_BACKEND_UNAVAILABLE/);
+		assert.deepEqual(calls, ["/usr/bin/bwrap"]);
+	} finally {
+		blocked.mock.restore();
+		syncBuiltinESMExports();
+	}
 });
 test("restricted tools isolate commands, descendants, secrets, and host edits", {
 	skip: !linux || probe.status !== 0,
 }, async (t) => {
 	const { view, paths, root, base } = await setup(t);
+	mkdirSync(join(root, "dist"));
+	writeFileSync(join(root, "dist", "fixture"), "test");
+	const included = process.env.JOUZU_SANDBOX_INCLUDE;
+	try {
+		process.env.JOUZU_SANDBOX_INCLUDE = "dist";
+		const custom = await openRestricted(root, paths);
+		t.after(() => custom.close());
+		assert.equal(await custom.shell("cat dist/fixture"), "test");
+	} finally {
+		if (included === undefined) delete process.env.JOUZU_SANDBOX_INCLUDE;
+		else process.env.JOUZU_SANDBOX_INCLUDE = included;
+	}
+	if (view.omittedDirectories.includes("dist")) assert.equal(await view.shell("test ! -e dist"), "");
 	const session = await sandboxSession(view, paths);
 	t.after(() => session.dispose());
 	assert.deepEqual(session.getActiveToolNames().sort(), [
