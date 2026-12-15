@@ -1,13 +1,26 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { linkSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	linkSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
+import fs from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { resolveJouzuPaths } from "../dist/paths.js";
-import { openInspection } from "../dist/sandbox/inspect.js";
+import { openInspection, openWorkspace } from "../dist/sandbox/inspect.js";
 import { sandboxSession } from "../dist/sandbox/pi.js";
 import { sandboxRpc } from "../dist/sandbox/rpc.js";
 
@@ -51,6 +64,55 @@ test("inspect pins the root and denies links, traversal, protected state and ove
 	symlinkSync(base, root);
 	assert.equal(await view.read("note"), "ordinary text");
 	await assert.rejects(view.read("outside"));
+});
+test("launching inside editor or agent settings cannot widen write access", linux, async (t) => {
+	const { root, paths } = fixture(t);
+	for (const name of [".vscode", ".idea", ".claude", ".cursor", ".github/workflows"]) {
+		const selected = join(root, name, "nested");
+		mkdirSync(selected, { recursive: true });
+		writeFileSync(join(selected, "note"), "before");
+		const view = await openWorkspace(selected, paths);
+		t.after(() => view.close());
+		assert.equal(await view.read("note"), "before");
+		await assert.rejects(view.write("note", "changed"), /SANDBOX_PATH_DENIED/);
+		await assert.rejects(view.write("missing/config", "changed"), /SANDBOX_PATH_DENIED/);
+		assert.deepEqual(readdirSync(selected), ["note"]);
+		assert.equal(readFileSync(join(selected, "note"), "utf8"), "before");
+	}
+});
+test("writes refuse a moved project and a parent relocated during an edit", linux, async (t) => {
+	const { root, paths, base } = fixture(t);
+	const view = await openWorkspace(root, paths);
+	t.after(() => view.close());
+	const src = join(root, "src"),
+		moved = join(base, "moved");
+	mkdirSync(src);
+	writeFileSync(join(src, "note"), "before");
+	const open = fs.open;
+	const stub = t.mock.method(fs, "open", async (path, ...args) => {
+		const file = await open(path, ...args);
+		if (String(path).includes("/.jz-")) {
+			renameSync(src, moved);
+			mkdirSync(src);
+		}
+		return file;
+	});
+	syncBuiltinESMExports();
+	try {
+		await assert.rejects(view.write("src/note", "changed"), /SANDBOX_PATH_DENIED/);
+	} finally {
+		stub.mock.restore();
+		syncBuiltinESMExports();
+	}
+	assert.deepEqual(readdirSync(moved), ["note"]);
+	assert.equal(readFileSync(join(moved, "note"), "utf8"), "before");
+	assert.deepEqual(readdirSync(src), []);
+	const old = join(base, "old");
+	renameSync(root, old);
+	mkdirSync(root);
+	await assert.rejects(view.write("new/path", "changed"), /SANDBOX_PATH_DENIED/);
+	assert.equal(existsSync(join(old, "new")), false);
+	assert.equal(existsSync(join(root, "new")), false);
 });
 test("inspection excludes separate Git directories, including their descendants as roots", linux, async (t) => {
 	const { root, paths } = fixture(t);

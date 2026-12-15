@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { constants } from "node:fs";
-import { type FileHandle, lstat, mkdir, open, opendir, realpath, rename, unlink, writeFile } from "node:fs/promises";
+import { constants, mkdirSync, readlinkSync, renameSync } from "node:fs";
+import { type FileHandle, lstat, mkdir, open, opendir, realpath, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { type JouzuPaths, resolveJouzuPaths } from "../paths.js";
@@ -8,6 +8,8 @@ import { type StageRequest, stageTracked } from "./git-stage.js";
 
 const privateName =
 	/^(?:\.git|\.pi|\.jouzu|\.multiloop|\.local|\.cache|\.agents|\.ssh|\.gnupg|\.aws|\.azure|\.kube|\.docker|\.config|\.env(?:\..*)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|auth\.json|credentials(?:\.json)?|id_(?:rsa|ed25519)|.*\.(?:pem|key|p12|pfx))$/i;
+const readOnlyName =
+	/^(?:\.bash.*|\.zsh.*|\.profile|\.git.*|\.vscode|\.idea|\.claude|\.cursor|AGENTS\.md|CLAUDE\.md|SKILL\.md|\.envrc)$/i;
 const denied = () => new Error("SANDBOX_PATH_DENIED");
 class SnapshotLimit extends Error {}
 class GitControl extends Error {
@@ -76,6 +78,10 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 		await anchor.close();
 		throw denied();
 	}
+	// Keep the check and the mutation in one event-loop turn. The descriptor still selects the parent.
+	function requireLocation(handle: FileHandle, expected: string) {
+		if (readlinkSync(fdPath(handle)) !== expected) throw denied();
+	}
 	async function access<T>(path: string, dir: boolean | "create", fn: (file: FileHandle) => Promise<T>): Promise<T> {
 		let cursor = anchor;
 		try {
@@ -91,9 +97,12 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 				const next = await open(child, childFlags).catch(async (error) => {
 					if (dir !== "create" || error.code !== "ENOENT") throw error;
 					// Another write may create the same parent. Always reopen without following links.
-					await mkdir(child, { mode: 0o700 }).catch((failure) => {
-						if (failure.code !== "EEXIST") throw failure;
-					});
+					requireLocation(cursor, join(root, ...parts.slice(0, i)));
+					try {
+						mkdirSync(child, { mode: 0o700 });
+					} catch (failure) {
+						if ((failure as NodeJS.ErrnoException).code !== "EEXIST") throw failure;
+					}
 					return open(child, childFlags);
 				});
 				if (cursor !== anchor) await cursor.close();
@@ -137,7 +146,14 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 				const git = await pin(anchor, ".git", true);
 				const index = await pin(git, "index", false);
 				const objects = await pin(git, "objects", true);
-				const build = (parent?: string) => run(name, file.fd, index.fd, objects.fd, parent);
+				const build = async (parent?: string) => {
+					const result = await run(name, file.fd, index.fd, objects.fd, parent);
+					if (stage) {
+						requireLocation(git, join(root, ".git"));
+						requireLocation(file, join(root, name));
+					}
+					return result;
+				};
 				return await (stage ? stageTracked(git, index, objects, file, stage, build) : build());
 			} finally {
 				await Promise.all(handles.map((handle) => handle.close()));
@@ -193,17 +209,11 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 			!within(root, target) ||
 			target === root ||
 			parts.length > 65 ||
-			parts.some(
-				(part) =>
-					privateName.test(part) ||
-					part.includes("\0") ||
-					Buffer.byteLength(part) > 255 ||
-					/^(?:\.bash.*|\.zsh.*|\.profile|\.git.*|\.vscode|\.idea|\.claude|\.cursor|AGENTS\.md|CLAUDE\.md|SKILL\.md|\.envrc)$/i.test(
-						part,
-					),
-			)
+			target.split("/").some((part) => readOnlyName.test(part)) ||
+			parts.some((part) => privateName.test(part) || part.includes("\0") || Buffer.byteLength(part) > 255)
 		)
 			throw denied();
+		requireLocation(anchor, root);
 	}
 	async function write(path: string, content: string) {
 		const target = resolve(root, path),
@@ -218,6 +228,7 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 			});
 			if (stat && (!stat.isFile() || stat.nlink !== 1 || BigInt(stat.dev) !== device)) throw denied();
 			const temporary = join(fdPath(parent), `.jz-${randomUUID()}`);
+			requireLocation(parent, dirname(target));
 			const file = await open(temporary, "wx", 0o600);
 			try {
 				try {
@@ -226,7 +237,8 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 				} finally {
 					await file.close();
 				}
-				await rename(temporary, dest);
+				requireLocation(parent, dirname(target));
+				renameSync(temporary, dest);
 			} catch (error) {
 				await unlink(temporary).catch(() => {});
 				throw error;
