@@ -68,6 +68,23 @@ export async function sandboxSession(
 		}),
 	);
 	if ("shell" in view) {
+		const diff = view.gitDiff;
+		const review = "workspace_diff";
+		if (diff)
+			tools.push(
+				defineTool({
+					name: review,
+					label: review,
+					description: "Compare one existing tracked project file with its Git index entry. Use a literal file path.",
+					parameters: Type.Object({ path: Type.String() }),
+					async execute(_id, { path }, signal) {
+						return {
+							content: [{ type: "text", text: await access.record(review, { path }, () => diff(path, signal)) }],
+							details: undefined,
+						};
+					},
+				}),
+			);
 		const write = "workspace_write";
 		const shell = "workspace_shell";
 		tools.push(

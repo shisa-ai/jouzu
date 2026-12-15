@@ -5,8 +5,26 @@ import type { JouzuPaths } from "../paths.js";
 import { generatedDirectories, openWorkspace } from "./inspect.js";
 import { openProxy } from "./network.js";
 
-// No live project mount. Commands only see a filtered, read-only export and a private build tree.
-async function execute(source: string, command: string, signal?: AbortSignal, proxy?: string): Promise<string> {
+// A literal Git pathspec can still match a directory. Require one exact regular index entry.
+const reviewScript = [
+	"set -eo pipefail",
+	'echo "ref: refs/heads/review" > /repo/HEAD',
+	"git=(/usr/bin/git --git-dir=/repo --work-tree=/work --no-pager --literal-pathspecs --no-optional-locks)",
+	`"\${git[@]}" ls-files --stage -z -- "$1" | (`,
+	"  IFS= read -r -d '' entry",
+	`  [[ "$entry" =~ ^100(644|755)\\ [0-9a-f]+\\ 0$'\\t' ]]`,
+	`  [[ "\${entry#*$'\\t'}" == "$1" ]]`,
+	"  ! IFS= read -r -d '' extra",
+	")",
+	`exec "\${git[@]}" diff --no-ext-diff --no-textconv --ignore-submodules=all -- "$1"`,
+].join("\n");
+
+// Shell commands see only a filtered export. Review runs a fixed offline command with read-only descriptors.
+type Operation =
+	| { source: string; command: string; proxy?: string }
+	| { name: string; file: number; index: number; objects: number };
+async function execute(operation: Operation, signal?: AbortSignal): Promise<string> {
+	const proxy = "proxy" in operation ? operation.proxy : undefined;
 	if (signal?.aborted) throw new Error("SANDBOX_CANCELLED");
 	const args = [
 		"--unshare-all",
@@ -50,13 +68,26 @@ async function execute(source: string, command: string, signal?: AbortSignal, pr
 		"/tmp",
 		"--dir",
 		"/tmp/home",
-		"--ro-bind",
-		source,
-		"/src",
+		...("source" in operation ? ["--ro-bind", operation.source, "/src"] : []),
 		"--size",
 		"536870912",
 		"--tmpfs",
 		"/work",
+		...("file" in operation
+			? [
+					"--ro-bind",
+					"/proc/self/fd/3",
+					`/work/${operation.name}`,
+					"--ro-bind",
+					"/proc/self/fd/4",
+					"/repo/index",
+					"--ro-bind",
+					"/proc/self/fd/5",
+					"/repo/objects",
+					"--dir",
+					"/repo/refs",
+				]
+			: []),
 		"--chdir",
 		"/work",
 		"--clearenv",
@@ -100,22 +131,33 @@ async function execute(source: string, command: string, signal?: AbortSignal, pr
 		"--noprofile",
 		"--norc",
 		"-c",
-		[
-			...(proxy
-				? [
-						"socat TCP4-LISTEN:8181,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/connect.sock &",
-						"bridge=$!",
-						"for i in {1..100}; do if (echo >/dev/tcp/127.0.0.1/8181) 2>/dev/null; then break; fi; sleep 0.01; done",
-						'kill -0 "$bridge" && (echo >/dev/tcp/127.0.0.1/8181) || exit 125',
-					]
-				: []),
-			'cp -R /src/. . && exec /bin/bash --noprofile --norc -c "$1"',
-		].join("\n"),
+		"file" in operation
+			? reviewScript
+			: [
+					...(proxy
+						? [
+								"socat TCP4-LISTEN:8181,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/connect.sock &",
+								"bridge=$!",
+								"for i in {1..100}; do if (echo >/dev/tcp/127.0.0.1/8181) 2>/dev/null; then break; fi; sleep 0.01; done",
+								'kill -0 "$bridge" && (echo >/dev/tcp/127.0.0.1/8181) || exit 125',
+							]
+						: []),
+					'cp -R /src/. . && exec /bin/bash --noprofile --norc -c "$1"',
+				].join("\n"),
 		"jouzu",
-		command,
+		"file" in operation ? operation.name : operation.command,
 	];
 	return new Promise((resolve, reject) => {
-		const child = spawn("/usr/bin/bwrap", args, { cwd: "/", env: {}, stdio: ["ignore", "pipe", "pipe"] });
+		const child = spawn("/usr/bin/bwrap", args, {
+			cwd: "/",
+			env: {},
+			stdio: [
+				"ignore",
+				"pipe",
+				"pipe",
+				...("file" in operation ? [operation.file, operation.index, operation.objects] : []),
+			],
+		});
 		let failure: string | undefined;
 		const chunks: Buffer[] = [];
 		let length = 0;
@@ -131,8 +173,8 @@ async function execute(source: string, command: string, signal?: AbortSignal, pr
 			if (length > 1024 * 1024) stop("SANDBOX_OUTPUT_LIMIT");
 			else chunks.push(data);
 		};
-		child.stdout.on("data", collect);
-		child.stderr.on("data", collect);
+		child.stdout?.on("data", collect);
+		child.stderr?.on("data", "file" in operation ? () => {} : collect);
 		child.once("error", () => {
 			failure ??= "SANDBOX_BACKEND_UNAVAILABLE";
 		});
@@ -153,6 +195,8 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 		for (const name of include.split(",")) if (!omit.delete(name)) throw new Error("SANDBOX_INVALID_INCLUDE");
 	const network = process.env.JOUZU_SANDBOX_NETWORK ?? "off";
 	if (network !== "off" && network !== "public-443") throw new Error("SANDBOX_INVALID_NETWORK");
+	const git = process.env.JOUZU_SANDBOX_GIT ?? "off";
+	if (git !== "off" && git !== "diff") throw new Error("SANDBOX_INVALID_GIT");
 	const workspace = await openWorkspace(directory, paths);
 	async function shell(command: string, signal?: AbortSignal, probe = false) {
 		const staging = await mkdtemp("/tmp/jz-source-");
@@ -166,7 +210,7 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 					throw error;
 				});
 			if (network === "public-443") proxy = await openProxy(staging);
-			return await execute(source, command, signal, proxy?.path);
+			return await execute({ source, command, proxy: proxy?.path }, signal);
 		} finally {
 			proxy?.close();
 			await rm(staging, { recursive: true, force: true });
@@ -201,6 +245,19 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 		identity: workspace.identity,
 		omittedDirectories: [...omit],
 		network,
+		git,
+		gitDiff:
+			git === "diff"
+				? (path: string, signal?: AbortSignal) =>
+						run(() =>
+							workspace.review(path, (name, file, index, objects) =>
+								execute(
+									{ name, file, index, objects },
+									signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal,
+								),
+							),
+						)
+				: undefined,
 		read: (path: string) => run(() => workspace.read(path)),
 		list: (path: string) => run(() => workspace.list(path)),
 		write: (path: string, content: string) => run(() => workspace.write(path, content)),

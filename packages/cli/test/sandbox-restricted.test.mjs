@@ -115,6 +115,54 @@ test("closing a restricted session cancels running shells and drains staging bef
 	}
 });
 
+test("Git review uses literal files and ignores repository configuration", {
+	skip: !linux || probe.status !== 0,
+}, async (t) => {
+	const { root, paths, view } = await setup(t);
+	assert.equal(view.gitDiff, undefined);
+	const git = (...args) => {
+		const result = spawnSync("/usr/bin/git", args, {
+			cwd: root,
+			env: { PATH: "/usr/bin", HOME: root, GIT_CONFIG_NOSYSTEM: "1" },
+		});
+		assert.equal(result.status, 0, String(result.stderr));
+	};
+	git("init");
+	const name = ":(glob)*";
+	writeFileSync(join(root, name), "before\n");
+	writeFileSync(join(root, "other"), "private\n");
+	mkdirSync(join(root, "folder"));
+	writeFileSync(join(root, "folder", ".env"), "private");
+	git("--literal-pathspecs", "add", "--", name, "other", "folder/.env");
+	rmSync(join(root, "folder"), { recursive: true });
+	writeFileSync(join(root, "folder"), "replacement");
+	git("config", "diff.external", "false");
+	git("config", "core.fsmonitor", "false");
+	const prior = process.env.JOUZU_SANDBOX_GIT;
+	let review;
+	try {
+		process.env.JOUZU_SANDBOX_GIT = "diff";
+		review = await openRestricted(root, paths);
+	} finally {
+		if (prior === undefined) delete process.env.JOUZU_SANDBOX_GIT;
+		else process.env.JOUZU_SANDBOX_GIT = prior;
+	}
+	t.after(() => review.close());
+	const session = await sandboxSession(review, paths);
+	t.after(() => session.dispose());
+	const tool = session.agent.state.tools.find((tool) => tool.name === "workspace_diff");
+	const diff = async (path) => (await tool.execute("id", { path })).content[0].text;
+	const index = readFileSync(join(root, ".git/index"));
+	await review.write(name, "after\n");
+	await review.write("other", "other change\n");
+	const output = await diff(name);
+	assert.match(output, /-before\n\+after/);
+	assert.doesNotMatch(output, /private|other change/);
+	assert.deepEqual(readFileSync(join(root, ".git/index")), index);
+	for (const path of ["folder", ".env", ".git/config", "../outside", "link/outside", "alias", "."])
+		await assert.rejects(diff(path), /SANDBOX/);
+	assert.equal(await review.shell("test ! -e .git && test ! -e /repo"), "");
+});
 test("restricted tools isolate commands, descendants, secrets, and host edits", {
 	skip: !linux || probe.status !== 0,
 }, async (t) => {

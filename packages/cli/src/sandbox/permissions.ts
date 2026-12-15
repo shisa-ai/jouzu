@@ -33,6 +33,7 @@ export function permissions(view: Inspection, paths: JouzuPaths, clock = Date.no
 		profile,
 		"omittedDirectories" in view ? view.omittedDirectories : [],
 		"network" in view ? view.network : "off",
+		"git" in view ? view.git : "off",
 	]);
 	const policy = digest([settings, project]);
 	const describe = (rule: Grant) => ({ ...rule, active: rule.settings === settings });

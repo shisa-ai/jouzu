@@ -106,6 +106,31 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 			if (cursor !== anchor) await cursor.close();
 		}
 	}
+	// The review runner gets descriptors, never a path it must resolve again on the host.
+	async function review(
+		path: string,
+		run: (name: string, file: number, index: number, objects: number) => Promise<string>,
+	) {
+		const name = relative(root, resolve(root, path));
+		return access(name, false, async (file) => {
+			const handles: FileHandle[] = [];
+			async function pin(parent: FileHandle, part: string, directory: boolean) {
+				const handle = await open(join(fdPath(parent), part), flags | (directory ? constants.O_DIRECTORY : 0));
+				handles.push(handle);
+				const stat = await handle.stat({ bigint: true });
+				if (stat.dev !== device || (!directory && (!stat.isFile() || stat.nlink !== 1n))) throw denied();
+				return handle;
+			}
+			try {
+				const git = await pin(anchor, ".git", true);
+				const index = await pin(git, "index", false);
+				const objects = await pin(git, "objects", true);
+				return await run(name, file.fd, index.fd, objects.fd);
+			} finally {
+				await Promise.all(handles.map((handle) => handle.close()));
+			}
+		});
+	}
 	async function snapshot(dest: string, omit: ReadonlySet<string>, signal?: AbortSignal) {
 		let remaining = 128 * 1024 * 1024,
 			count = 20000;
@@ -189,6 +214,7 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 		root,
 		identity,
 		write,
+		review,
 		snapshot,
 		close: () => anchor.close(),
 		read: (path: string) =>

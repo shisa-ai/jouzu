@@ -30,6 +30,12 @@ This requires `/usr/bin/bwrap` with user namespaces and `--disable-userns`, Bash
 
 To keep large checkouts within the copy limits, the shell skips directories named `node_modules`, `dist`, `target`, `coverage`, `.venv` and `__pycache__`. This applies at any depth, including tracked directories with those names. Set `JOUZU_SANDBOX_INCLUDE=node_modules,dist` to include those two directories, for example. Check `omittedDirectories` with `--sandbox-status`. Inclusion does not restore links or protected files. If `SANDBOX_COPY_BYTE_LIMIT`, `SANDBOX_COPY_ENTRY_LIMIT` or `SANDBOX_COPY_DEPTH_LIMIT` appears, start in a smaller project directory or remove includes.
 
+## Review unstaged changes
+
+Set `JOUZU_SANDBOX_GIT=diff` with `JOUZU_SANDBOX=restricted` to enable `workspace_diff`. Run at the root of a standard Git checkout with a `.git` directory, a self-contained index and local objects. The tool compares one existing tracked regular file against its index entry. The model can see removed text as well as additions, so use this only when the indexed content can be shared with the provider.
+
+Jouzu runs `/usr/bin/git` offline with read-only access to the file, index and object directory. It uses a temporary Git directory without the repository's configuration or hooks. This does not give `workspace_shell` Git access. The default is `JOUZU_SANDBOX_GIT=off`. Changing this setting makes saved grants inactive.
+
 ## Allow public connections on port 443
 
 For tools that honor `HTTPS_PROXY`, set `JOUZU_SANDBOX_NETWORK=public-443` with `JOUZU_SANDBOX=restricted`. The default is `off`. This option requires `socat` and `/etc/ssl/certs/ca-certificates.crt`. Check the selected mode with `--sandbox-status`.
