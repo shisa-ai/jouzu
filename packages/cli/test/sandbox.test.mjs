@@ -66,7 +66,7 @@ test("Pi SDK exposes only the inspection definitions, even with project resource
 	await assert.rejects(read.execute("test", { path: "../outside" }), /SANDBOX/);
 });
 test("sandbox launch never falls through to the ordinary CLI", (t) => {
-	const { root, paths } = fixture(t);
+	const { root, paths, base } = fixture(t);
 	const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 	const run = (profile, ...args) =>
 		spawnSync(process.execPath, [cli, ...args], {
@@ -90,5 +90,16 @@ test("sandbox launch never falls through to the ordinary CLI", (t) => {
 		const result = run("inspect", "--sandbox-status");
 		assert.equal(result.status, 0, result.stderr);
 		assert.equal(JSON.parse(result.stdout).root, root);
+		const refused = run("inspect", "--sandbox-grant-read", "project", join(base, "outside"));
+		assert.match(refused.stderr, /SANDBOX_PATH_DENIED/); // The parent contains the Jouzu state directory.
+		mkdirSync(join(base, "shared"));
+		writeFileSync(join(base, "shared", "notes"), "fixture");
+		const grant = run("inspect", "--sandbox-grant-read", "project", join(base, "shared", "notes"));
+		assert.equal(grant.status, 0, grant.stderr);
+		const entry = JSON.parse(grant.stdout);
+		assert.equal(entry.scope, "project");
+		assert.deepEqual(JSON.parse(run("inspect", "--sandbox-status").stdout).grants, [entry]);
+		assert.equal(run("inspect", "--sandbox-revoke", entry.id).status, 0);
+		assert.deepEqual(JSON.parse(run("inspect", "--sandbox-status").stdout).grants, []);
 	}
 });

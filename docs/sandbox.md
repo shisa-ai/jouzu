@@ -28,4 +28,19 @@ This requires `/usr/bin/bwrap` with user namespaces and `--disable-userns`, Bash
 - `workspace_shell` starts each command in a fresh copy. Shell edits and build outputs disappear when the command ends. Run dependent build and test steps in one command. The copy omits links, special files and protected names. It is limited to 128 MiB, 20,000 entries and 64 directory levels. Jouzu stages it in a private `/tmp/jz-source-*` directory and removes it after execution. A host crash can leave this directory behind.
 - Commands see system tools and libraries, a private home and temporary storage, and no host network or inherited credentials from the environment. The command deadline is 120 seconds and combined output is limited to 1 MiB. These limits do not guarantee protection from resource exhaustion.
 
+## Grant one additional file
+
+Use an absolute path without links. The parent must qualify as an inspection root: use a separate project or shared directory, not your home directory or a directory containing Jouzu state. A grant covers the exact text revision for `inspect_read` in the selected profile. It does not add the file to the shell copy. Name the path in your prompt. Protected paths remain blocked.
+
+```sh
+JOUZU_SANDBOX=inspect jz --sandbox-read once /work/shared/notes.md --model provider/id -p 'Compare /work/shared/notes.md with README.md.'
+JOUZU_SANDBOX=inspect jz --sandbox-grant-read project /work/shared/notes.md
+JOUZU_SANDBOX=inspect jz --sandbox-status
+JOUZU_SANDBOX=inspect jz --sandbox-revoke GRANT_ID
+```
+
+`once` permits one read within ten minutes. `session` permits repeated reads in the same launch for up to a day. Saved `project` grants bind to this directory identity. `global` grants apply across projects. Both saved scopes expire after 30 days. Use the returned `id` to revoke a saved grant. Changes apply to subsequent reads; they cannot undo a result already sent. Grant records contain the full file path and content digest in Jouzu's private state directory.
+
+`stateDir/sandbox/audit` stores local receipts for mediated tools, retaining approximately 500 records by count. Receipts contain timestamps, session and policy identifiers, tool name, decision source, outcome and digests, not raw paths, prompts, commands or outputs. Digests can reveal guesses about short inputs. A pending receipt means the outcome is unknown. Inspect the workspace before retrying. These records do not track individual system calls or provider traffic.
+
 Leave `JOUZU_SANDBOX` unset for ordinary launches. `JOUZU_SANDBOX=off` explicitly selects ordinary execution without these restrictions.

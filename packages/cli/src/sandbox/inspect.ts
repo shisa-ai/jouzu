@@ -16,8 +16,8 @@ const within = (root: string, path: string) => {
 
 /** Pin every component. Never reopen a validated pathname through the host working directory. */
 export async function openInspection(directory: string, paths: JouzuPaths) {
-	const { root, close, read, list } = await openWorkspace(directory, paths);
-	return { root, close, read, list };
+	const { root, identity, close, read, list } = await openWorkspace(directory, paths);
+	return { root, identity, close, read, list };
 }
 export async function openWorkspace(directory: string, paths: JouzuPaths) {
 	if (process.platform !== "linux") throw new Error("SANDBOX_BACKEND_UNAVAILABLE");
@@ -43,7 +43,8 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 	}
 	const flags = constants.O_NOFOLLOW | constants.O_NONBLOCK | constants.O_RDONLY;
 	const anchor = await open(root, flags | constants.O_DIRECTORY);
-	const device = (await anchor.stat()).dev;
+	const { dev: device, ino, birthtimeNs } = await anchor.stat({ bigint: true });
+	const identity = `${device}:${ino}:${birthtimeNs}`;
 	if ((await realpath(fdPath(anchor)).catch(() => undefined)) !== root) {
 		await anchor.close();
 		throw denied();
@@ -61,7 +62,7 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 				if (cursor !== anchor) await cursor.close();
 				cursor = next;
 				const stat = await cursor.stat();
-				if (stat.dev !== device || (!directory && (!stat.isFile() || stat.nlink !== 1))) throw denied();
+				if (BigInt(stat.dev) !== device || (!directory && (!stat.isFile() || stat.nlink !== 1))) throw denied();
 			}
 			if (!dir && cursor === anchor) throw denied();
 			return await fn(cursor);
@@ -131,7 +132,7 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 				if (error.code !== "ENOENT") throw error;
 				return undefined;
 			});
-			if (stat && (!stat.isFile() || stat.nlink !== 1 || stat.dev !== device)) throw denied();
+			if (stat && (!stat.isFile() || stat.nlink !== 1 || BigInt(stat.dev) !== device)) throw denied();
 			const temporary = join(fdPath(parent), `.jz-${randomUUID()}`);
 			const file = await open(temporary, "wx", 0o600);
 			try {
@@ -150,6 +151,7 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 	}
 	return {
 		root,
+		identity,
 		write,
 		snapshot,
 		close: () => anchor.close(),

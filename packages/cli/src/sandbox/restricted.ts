@@ -138,6 +138,7 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 	}
 	return {
 		root: workspace.root,
+		identity: workspace.identity,
 		read: workspace.read,
 		list: workspace.list,
 		write: workspace.write,

@@ -11,6 +11,7 @@ import {
 import { Type } from "typebox";
 import type { JouzuPaths } from "../paths.js";
 import type { Inspection } from "./inspect.js";
+import { permissions } from "./permissions.js";
 import type { Restricted } from "./restricted.js";
 
 // No discovery: a project extension can run host code before a tool-call hook exists.
@@ -32,9 +33,18 @@ function isolatedResources(): ResourceLoader {
 		async reload() {},
 	};
 }
-export async function sandboxSession(view: Inspection | Restricted, paths: JouzuPaths, selection?: string) {
+export async function sandboxSession(
+	view: Inspection | Restricted,
+	paths: JouzuPaths,
+	selection?: string,
+	access: ReturnType<typeof permissions> = permissions(view, paths),
+) {
 	const tools: import("@earendil-works/pi-coding-agent").ToolDefinition[] = [
-		{ name: "inspect_read", description: "Read a workspace text file up to 4 MiB.", run: view.read },
+		{
+			name: "inspect_read",
+			description: "Read a workspace or explicitly granted text file up to 4 MiB.",
+			run: access.read,
+		},
 		{
 			name: "inspect_list",
 			description: "List up to 500 workspace entries. Use . for the root.",
@@ -48,7 +58,12 @@ export async function sandboxSession(view: Inspection | Restricted, paths: Jouzu
 			promptSnippet: description,
 			parameters: Type.Object({ path: Type.String() }),
 			async execute(_id, { path }) {
-				return { content: [{ type: "text" as const, text: await run(path) }], details: undefined };
+				return {
+					content: [
+						{ type: "text" as const, text: await access.record(name, { path }, (attribute) => run(path, attribute)) },
+					],
+					details: undefined,
+				};
 			},
 		}),
 	);
@@ -62,7 +77,10 @@ export async function sandboxSession(view: Inspection | Restricted, paths: Jouzu
 				description: "Create or replace a project text file in an existing directory. This persists on the host.",
 				parameters: Type.Object({ path: Type.String(), content: Type.String() }),
 				async execute(_id, { path, content }) {
-					await view.write(path, content);
+					await access.record(write, { path, content }, async () => {
+						await view.write(path, content);
+						return true;
+					});
 					return { content: [{ type: "text", text: JSON.stringify({ written: path }) }], details: undefined };
 				},
 			}),
@@ -73,7 +91,12 @@ export async function sandboxSession(view: Inspection | Restricted, paths: Jouzu
 					"Run Bash offline in a fresh filtered copy of the project. Changes are discarded. Use workspace_write for persistent edits.",
 				parameters: Type.Object({ command: Type.String() }),
 				async execute(_id, { command }, signal) {
-					return { content: [{ type: "text", text: await view.shell(command, signal) }], details: undefined };
+					return {
+						content: [
+							{ type: "text", text: await access.record(shell, { command }, () => view.shell(command, signal)) },
+						],
+						details: undefined,
+					};
 				},
 			}),
 		);
