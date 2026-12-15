@@ -61,12 +61,16 @@ export async function publicTarget(
 	const host = publicHost(authority);
 	if (hosts && !hosts.includes(host)) throw denied();
 	const addresses = isIPv4(host) ? [host] : await lookup(host);
-	const local = new Set(
-		Object.values(networkInterfaces())
-			.flat()
-			.map((n) => n?.address),
-	);
-	if (!addresses.length || addresses.some((ip) => !isIPv4(ip) || blocked.check(ip) || local.has(ip))) throw denied();
+	// Refresh after DNS: a VPN or other interface can change during a session.
+	const local = new BlockList();
+	for (const info of Object.values(networkInterfaces()).flat()) {
+		if (info?.family !== "IPv4") continue;
+		if (!info.cidr) throw denied();
+		const prefix = Number(info.cidr.split("/")[1]);
+		if (!Number.isInteger(prefix) || prefix < 0 || prefix > 32) throw denied();
+		local.addSubnet(info.address, prefix);
+	}
+	if (!addresses.length || addresses.some((ip) => !isIPv4(ip) || blocked.check(ip) || local.check(ip))) throw denied();
 	return addresses[0];
 }
 

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import net, { connect } from "node:net";
-import { tmpdir } from "node:os";
+import os, { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { networkHosts, openProxy, publicTarget } from "../dist/sandbox/network.js";
@@ -46,6 +46,33 @@ test("public routing denies local, metadata, private and noncanonical addresses 
 	);
 	assert.equal(lookups, 1);
 	await assert.rejects(publicTarget("fixture.example:443", async () => ["8.8.8.8", "127.0.0.1"]));
+});
+test("proxy checks directly connected IPv4 prefixes after DNS, even for allowed names", async (t) => {
+	let cidr = "8.8.8.130/25";
+	const stub = t.mock.method(os, "networkInterfaces", () => ({
+		fixture: [
+			{ family: "IPv4", address: "8.8.8.130", cidr },
+			{ family: "IPv4", address: "8.8.4.4", cidr: "8.8.4.4/32" },
+		],
+	}));
+	syncBuiltinESMExports();
+	try {
+		const resolve = (...ips) => publicTarget("fixture.example:443", async () => ips, ["fixture.example"]);
+		for (const ip of ["8.8.8.128", "8.8.8.129", "8.8.8.130", "8.8.8.255", "8.8.4.4"]) {
+			await assert.rejects(resolve(ip), /SANDBOX_NETWORK_DENIED/);
+			await assert.rejects(publicTarget(`${ip}:443`, undefined, [ip]), /SANDBOX_NETWORK_DENIED/);
+		}
+		await assert.rejects(resolve("8.8.8.127", "8.8.8.129"), /SANDBOX_NETWORK_DENIED/);
+		assert.equal(await resolve("8.8.8.127"), "8.8.8.127");
+		assert.equal(await resolve("8.8.4.5"), "8.8.4.5");
+		cidr = "8.8.8.130/24";
+		await assert.rejects(resolve("8.8.8.127"), /SANDBOX_NETWORK_DENIED/);
+		cidr = null;
+		await assert.rejects(resolve("8.8.8.127"), /SANDBOX_NETWORK_DENIED/);
+	} finally {
+		stub.mock.restore();
+		syncBuiltinESMExports();
+	}
 });
 test("exact public hosts narrow routing before DNS and cannot override address checks", async () => {
 	assert.equal(networkHosts("off", undefined), undefined);
