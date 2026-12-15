@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
 	mkdirSync,
 	mkdtempSync,
@@ -49,6 +50,22 @@ test("one read binds content and expires; concurrent replay fails", linux, async
 	await assert.rejects(permissions(view, paths).read(file), /SANDBOX/);
 	writeFileSync(file, "changed");
 	await assert.rejects(p.read(file), /SANDBOX/);
+});
+test("read grants distinguish valid replacement characters from invalid UTF-8 bytes", linux, async (t) => {
+	const { view, paths, file } = await setup(t);
+	const p = permissions(view, paths);
+	writeFileSync(file, "\uFFFD");
+	const grant = await p.grant("project", file);
+	assert.equal(await p.read(file), "\uFFFD");
+	const saved = join(paths.stateDir, "sandbox", "grants", `${grant.id}.json`);
+	const record = JSON.parse(readFileSync(saved, "utf8"));
+	record.content = createHash("sha256").update(JSON.stringify("\uFFFD")).digest("hex");
+	writeFileSync(saved, JSON.stringify(record));
+	await assert.rejects(p.read(file), /SANDBOX_PATH_DENIED/);
+	await p.grant("session", file);
+	writeFileSync(file, Buffer.from([0xff]));
+	await assert.rejects(p.read(file), /SANDBOX_PATH_DENIED/);
+	await assert.rejects(p.grant("once", file), /SANDBOX_PATH_DENIED/);
 });
 test("project approvals follow workspace identity; revocation affects open sessions", linux, async (t) => {
 	const { view, paths, file, root } = await setup(t);

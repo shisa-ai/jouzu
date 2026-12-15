@@ -257,20 +257,28 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 			}
 		});
 	}
+	async function readText(file: FileHandle) {
+		const version = await file.stat({ bigint: true });
+		if (version.size > 4n * 1024n * 1024n) throw denied();
+		const original = Buffer.alloc(Number(version.size));
+		let offset = 0;
+		while (offset < original.length) {
+			const { bytesRead } = await file.read(original, offset, original.length - offset, offset);
+			if (!bytesRead) throw denied();
+			offset += bytesRead;
+		}
+		const current = await file.stat({ bigint: true });
+		if (current.ctimeNs !== version.ctimeNs || current.size !== version.size || !isUtf8(original)) throw denied();
+		return { original, version };
+	}
 	return {
 		root,
 		identity,
 		write,
 		async edit(path: string, transform: (original: Buffer) => Promise<string>, signal?: AbortSignal) {
 			checkWrite(resolve(root, path));
-			const { original, version } = await access(path, false, async (file) => {
-				const stat = await file.stat({ bigint: true });
-				if (stat.size > 4n * 1024n * 1024n) throw denied();
-				const original = Buffer.alloc(Number(stat.size));
-				const { bytesRead } = await file.read(original, 0, original.length, 0);
-				if (bytesRead !== original.length || original.includes(0) || !isUtf8(original)) throw denied();
-				return { original, version: stat };
-			});
+			const { original, version } = await access(path, false, readText);
+			if (original.includes(0)) throw denied();
 			const content = await transform(original);
 			if (signal?.aborted) throw new Error("SANDBOX_CANCELLED");
 			await write(path, content, version, signal);
@@ -278,20 +286,7 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 		review,
 		snapshot,
 		close: () => anchor.close(),
-		read: (path: string) =>
-			access(path, false, async (file) => {
-				const limit = 4 * 1024 * 1024;
-				const size = (await file.stat()).size;
-				if (size > limit) throw denied();
-				const data = Buffer.alloc(size);
-				let offset = 0;
-				while (offset < size) {
-					const { bytesRead } = await file.read(data, offset, size - offset, offset);
-					if (!bytesRead) break;
-					offset += bytesRead;
-				}
-				return data.toString("utf8", 0, offset);
-			}),
+		read: async (path: string) => (await access(path, false, readText)).original.toString("utf8"),
 		list: (path: string) =>
 			access(path, true, async (file) => {
 				const entries: string[] = [];

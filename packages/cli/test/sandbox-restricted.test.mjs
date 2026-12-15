@@ -778,6 +778,8 @@ test("restricted tools isolate commands, descendants, secrets, and host edits", 
 	writeFileSync(join(root, "note"), binary);
 	await assert.rejects(edit("note", { oldText: "1", newText: "no" }), /SANDBOX_PATH_DENIED/);
 	assert.deepEqual(readFileSync(join(root, "note")), binary);
+	await assert.rejects(view.read("note"), /SANDBOX_PATH_DENIED/);
+	assert.equal(await view.shell("base64 note"), `${binary.toString("base64")}\n`);
 	await write("note", "first");
 	await write("note", "second");
 	const shell = tool("workspace_shell");

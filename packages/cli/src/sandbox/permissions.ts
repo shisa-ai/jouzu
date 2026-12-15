@@ -7,6 +7,8 @@ import { ensurePrivateDirectory, writeFilePrivateAtomic, writeFilePrivateExclusi
 import { type Inspection, openInspection } from "./inspect.js";
 
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+// Older lossy decoders could produce U+FFFD from invalid bytes. Keep unambiguous approvals valid.
+const textDigest = (text: string) => digest(text.includes("\uFFFD") ? ["utf8", text] : text);
 const scopes = ["once", "session", "project", "global"] as const;
 type Scope = (typeof scopes)[number];
 interface Grant {
@@ -100,7 +102,7 @@ export function permissions(
 		try {
 			const kind = scopes.find((value) => scope === value);
 			if (!kind) throw denied();
-			const content = digest(await external(file));
+			const content = textDigest(await external(file));
 			entry = {
 				id: randomUUID(),
 				scope: kind,
@@ -146,7 +148,7 @@ export function permissions(
 		const candidates = rules().filter((entry) => entry.active && entry.file === file);
 		if (!candidates.length) throw denied();
 		const value = await external(file);
-		const content = digest(value);
+		const content = textDigest(value);
 		const grant = candidates.find((entry) => entry.content === content);
 		if (!grant || !rules().some((rule) => rule.id === grant.id && digest(rule) === digest(grant))) throw denied();
 		if (grant.scope === "once" && !temporary.delete(grant.id)) throw denied();
