@@ -28,7 +28,9 @@ JOUZU_SANDBOX=restricted jz --sandbox-status
 JOUZU_SANDBOX=restricted jz --model provider/id -p 'Fix the failing test with workspace_edit, then run the test.'
 ```
 
-This requires `/usr/bin/bwrap` with user namespaces and `--disable-userns`, Bash, `rm`, `rmdir`, `prlimit` and a merged `/usr` layout. Status runs a harmless command through the same backend. Failure stops the launch.
+This requires `/usr/bin/bwrap` with user namespaces and `--disable-userns`, Bash, `rm`, `rmdir`, `prlimit`, `stat`, `grep`, `readlink` and a merged `/usr` layout.
+
+At launch, including `--sandbox-status`, Jouzu tests an empty sandbox before copying project files. It checks that mount, user, process, network and interprocess communication namespaces differ from the host. It also checks for read-only inputs, writable temporary storage, no effective Linux capabilities and the `NoNewPrivs` flag. If the check fails, launch stops with `SANDBOX_BACKEND_UNAVAILABLE`.
 
 - `workspace_edit` applies targeted replacements to an existing UTF-8 project file up to 4 MiB. Each replacement must match a unique, non-overlapping part of the original text. Changes persist on the host. If the file changes during an edit, read it again before retrying.
 - `workspace_write` replaces or creates a text file up to 4 MiB and creates missing project directories up to 64 levels deep. Changes persist even if the request fails. A failed write can leave empty directories. Starting inside a protected directory such as `.vscode` does not grant write access. If you move the project, restart the session from its new location. Review edits before running them on the host. A build script or dependency can execute code later.

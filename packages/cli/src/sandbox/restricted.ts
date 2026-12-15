@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readlink, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { JouzuPaths } from "../paths.js";
 import { validBranch } from "./git-stage.js";
@@ -379,7 +379,25 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 		}
 	}
 	try {
-		await shell("true", undefined, true);
+		// Exercise an empty copy before staging project files. A successful launcher exit alone is not evidence of isolation.
+		const namespaces = ["mnt", "user", "pid", "net", "ipc"].map((name) => `/proc/self/ns/${name}`);
+		const host = await Promise.all(namespaces.map((path) => readlink(path)));
+		const check = [
+			"set -e",
+			"[[ $PWD == /work && $HOME == /tmp/home && -d /src && ! -w /src && ! -w /usr/bin ]]",
+			...(shared ? ["[[ -d /shared && ! -w /shared ]]"] : []),
+			"[[ $(stat -f -c %T /work) == tmpfs && $(stat -f -c %T /tmp) == tmpfs ]]",
+			"[[ -w /work && -w /tmp/home ]]",
+			'grep -Eq "^CapEff:[[:space:]]+0+$" /proc/self/status',
+			'grep -Eq "^NoNewPrivs:[[:space:]]+1$" /proc/self/status',
+			`readlink ${namespaces.join(" ")}`,
+		].join("\n");
+		const actual = (await shell(check, undefined, true)).trimEnd().split("\n");
+		if (
+			actual.length !== host.length ||
+			actual.some((id, i) => !/^\w+:\[\d+\]$/.test(id) || id === host[i] || id.split(":")[0] !== host[i].split(":")[0])
+		)
+			throw new Error("SANDBOX_BACKEND_UNAVAILABLE");
 	} catch {
 		await closeRoots();
 		throw new Error("SANDBOX_BACKEND_UNAVAILABLE");

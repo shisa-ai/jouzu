@@ -6,7 +6,9 @@ import {
 	linkSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
+	readlinkSync,
 	renameSync,
 	rmSync,
 	symlinkSync,
@@ -70,6 +72,40 @@ test("restricted workspace refuses an unavailable backend", { skip: !linux }, as
 	} finally {
 		blocked.mock.restore();
 		syncBuiltinESMExports();
+	}
+});
+test("restricted startup rejects missing checks, a host network namespace and writable inputs before copying data", {
+	skip: !linux,
+}, async (t) => {
+	const spawn = childProcess.spawn;
+	for (const mode of ["noop", "host-network", "writable"]) {
+		if (mode === "writable" && probe.status !== 0) continue;
+		let checked = false;
+		const stub = t.mock.method(childProcess, "spawn", (exe, args, options) => {
+			if (exe !== "/usr/bin/bwrap") return spawn(exe, args, options);
+			const source = args.indexOf("/src");
+			assert.ok(source > 1);
+			assert.deepEqual(readdirSync(args[source - 1]), []);
+			checked = true;
+			if (mode === "noop") return spawn("/usr/bin/true", [], options);
+			if (mode === "host-network")
+				return spawn(
+					"/usr/bin/printf",
+					["%s\\n", "mnt:[0]", "user:[0]", "pid:[0]", readlinkSync("/proc/self/ns/net"), "ipc:[0]"],
+					options,
+				);
+			const degraded = [...args];
+			degraded[source - 2] = "--bind";
+			return spawn(exe, degraded, options);
+		});
+		syncBuiltinESMExports();
+		try {
+			await assert.rejects(setup(t), /SANDBOX_BACKEND_UNAVAILABLE/);
+			assert.equal(checked, true);
+		} finally {
+			stub.mock.restore();
+			syncBuiltinESMExports();
+		}
 	}
 });
 test("optional public proxy rejects loopback through the real sandbox bridge", {
