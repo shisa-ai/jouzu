@@ -4,6 +4,7 @@ import { type FileHandle, lstat, mkdir, open, opendir, realpath, rename, unlink,
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { type JouzuPaths, resolveJouzuPaths } from "../paths.js";
+import { type StageRequest, stageTracked } from "./git-stage.js";
 
 const privateName =
 	/^(?:\.git|\.pi|\.jouzu|\.multiloop|\.local|\.cache|\.agents|\.ssh|\.gnupg|\.aws|\.azure|\.kube|\.docker|\.config|\.env(?:\..*)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|auth\.json|credentials(?:\.json)?|id_(?:rsa|ed25519)|.*\.(?:pem|key|p12|pfx))$/i;
@@ -110,8 +111,10 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 	async function review(
 		path: string,
 		run: (name: string, file: number, index: number, objects: number) => Promise<string>,
+		stage?: StageRequest,
 	) {
 		const name = relative(root, resolve(root, path));
+		if (stage) checkWrite(resolve(root, path));
 		return access(name, false, async (file) => {
 			const handles: FileHandle[] = [];
 			async function pin(parent: FileHandle, part: string, directory: boolean) {
@@ -125,7 +128,8 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 				const git = await pin(anchor, ".git", true);
 				const index = await pin(git, "index", false);
 				const objects = await pin(git, "objects", true);
-				return await run(name, file.fd, index.fd, objects.fd);
+				const build = () => run(name, file.fd, index.fd, objects.fd);
+				return await (stage ? stageTracked(git, index, objects, file, stage, build) : build());
 			} finally {
 				await Promise.all(handles.map((handle) => handle.close()));
 			}
@@ -171,9 +175,8 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 		}
 		await visit(root, dest, 0);
 	}
-	async function write(path: string, content: string) {
-		const target = resolve(root, path),
-			name = basename(target);
+	function checkWrite(target: string) {
+		const name = basename(target);
 		if (
 			!within(root, target) ||
 			privateName.test(name) ||
@@ -183,10 +186,15 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 					/^(?:\.bash.*|\.zsh.*|\.profile|\.git.*|\.vscode|\.idea|\.claude|\.cursor|AGENTS\.md|CLAUDE\.md|SKILL\.md|\.envrc)$/i.test(
 						part,
 					),
-				) ||
-			Buffer.byteLength(content) > 4 * 1024 * 1024
+				)
 		)
 			throw denied();
+	}
+	async function write(path: string, content: string) {
+		const target = resolve(root, path),
+			name = basename(target);
+		checkWrite(target);
+		if (Buffer.byteLength(content) > 4 * 1024 * 1024) throw denied();
 		await access(dirname(target), true, async (parent) => {
 			const dest = join(fdPath(parent), name);
 			const stat = await lstat(dest).catch((error) => {

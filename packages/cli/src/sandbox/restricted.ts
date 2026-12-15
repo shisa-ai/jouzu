@@ -16,13 +16,21 @@ const reviewScript = [
 	`  [[ "\${entry#*$'\\t'}" == "$1" ]]`,
 	"  ! IFS= read -r -d '' extra",
 	")",
-	`exec "\${git[@]}" diff --no-ext-diff --no-textconv --ignore-submodules=all -- "$1"`,
+	`if [[ $# == 3 ]]; then`,
+	`  entry=$("\${git[@]}" ls-files --stage -- "$1")`,
+	`  [[ "$entry" == "100644 $2 0"$'\\t'* || "$entry" == "100755 $2 0"$'\\t'* ]]`,
+	`  cp /repo/index /tmp/index`,
+	`  export GIT_INDEX_FILE=/tmp/index`,
+	`  "\${git[@]}" update-index --cacheinfo "\${entry:0:6}" "$3" "$1"`,
+	`  exec base64 -w0 /tmp/index`,
+	`fi`,
+	`exec "\${git[@]}" diff --full-index --no-ext-diff --no-textconv --ignore-submodules=all -- "$1"`,
 ].join("\n");
 
 // Shell commands see only a filtered export. Review runs a fixed offline command with read-only descriptors.
 type Operation =
 	| { source: string; command: string; proxy?: string }
-	| { name: string; file: number; index: number; objects: number };
+	| { name: string; file: number; index: number; objects: number; stage?: [string, string] };
 async function execute(operation: Operation, signal?: AbortSignal): Promise<string> {
 	const proxy = "proxy" in operation ? operation.proxy : undefined;
 	if (signal?.aborted) throw new Error("SANDBOX_CANCELLED");
@@ -146,6 +154,7 @@ async function execute(operation: Operation, signal?: AbortSignal): Promise<stri
 				].join("\n"),
 		"jouzu",
 		"file" in operation ? operation.name : operation.command,
+		...("file" in operation && operation.stage ? operation.stage : []),
 	];
 	return new Promise((resolve, reject) => {
 		const child = spawn("/usr/bin/bwrap", args, {
@@ -196,7 +205,7 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 	const network = process.env.JOUZU_SANDBOX_NETWORK ?? "off";
 	if (network !== "off" && network !== "public-443") throw new Error("SANDBOX_INVALID_NETWORK");
 	const git = process.env.JOUZU_SANDBOX_GIT ?? "off";
-	if (git !== "off" && git !== "diff") throw new Error("SANDBOX_INVALID_GIT");
+	if (git !== "off" && git !== "diff" && git !== "stage") throw new Error("SANDBOX_INVALID_GIT");
 	const workspace = await openWorkspace(directory, paths);
 	async function shell(command: string, signal?: AbortSignal, probe = false) {
 		const staging = await mkdtemp("/tmp/jz-source-");
@@ -246,8 +255,20 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 		omittedDirectories: [...omit],
 		network,
 		git,
+		gitStage:
+			git === "stage"
+				? (path: string, before: string, after: string, abort?: AbortSignal) =>
+						run(() => {
+							const signal = abort ? AbortSignal.any([abort, lifetime.signal]) : lifetime.signal;
+							return workspace.review(
+								path,
+								(name, file, index, objects) => execute({ name, file, index, objects, stage: [before, after] }, signal),
+								{ before, after, signal },
+							);
+						})
+				: undefined,
 		gitDiff:
-			git === "diff"
+			git !== "off"
 				? (path: string, signal?: AbortSignal) =>
 						run(() =>
 							workspace.review(path, (name, file, index, objects) =>

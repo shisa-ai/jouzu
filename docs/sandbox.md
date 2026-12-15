@@ -36,6 +36,12 @@ Set `JOUZU_SANDBOX_GIT=diff` with `JOUZU_SANDBOX=restricted` to enable `workspac
 
 Jouzu runs `/usr/bin/git` offline with read-only access to the file, index and object directory. It uses a temporary Git directory without the repository's configuration or hooks. This does not give `workspace_shell` Git access. The default is `JOUZU_SANDBOX_GIT=off`. Changing this setting makes saved grants inactive.
 
+### Stage a tracked file
+
+`JOUZU_SANDBOX_GIT=stage` enables both `workspace_diff` and `workspace_stage`. This lets the model change the host index without another prompt. The staging tool takes a literal path and the full before and after SHA-1 object IDs shown in the diff. It checks both revisions and uses Git's index lock. If either revision no longer matches, review a fresh diff before trying again.
+
+Staging replaces the entire indexed file, including any partial staging for that path. It preserves the indexed file mode and uses raw file bytes without clean filters or line-ending conversion. Use it only for ordinary SHA-1 repositories where that matches your workflow. Files are limited to 4 MiB and both the input and output index to 768 KiB. An interruption can leave an unreferenced object or an index lock. Check `git status` and `git diff --cached` on the host before continuing.
+
 ## Allow public connections on port 443
 
 For tools that honor `HTTPS_PROXY`, set `JOUZU_SANDBOX_NETWORK=public-443` with `JOUZU_SANDBOX=restricted`. The default is `off`. This option requires `socat` and `/etc/ssl/certs/ca-certificates.crt`. Check the selected mode with `--sandbox-status`.

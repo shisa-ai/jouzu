@@ -68,6 +68,29 @@ export async function sandboxSession(
 		}),
 	);
 	if ("shell" in view) {
+		const stage = view.gitStage;
+		const staging = "workspace_stage";
+		if (stage)
+			tools.push(
+				defineTool({
+					name: staging,
+					label: staging,
+					description:
+						"Stage the entire tracked file using the full before and after blob IDs from workspace_diff. This changes the host index. Do not stage unrelated edits.",
+					parameters: Type.Object({ path: Type.String(), before: Type.String(), after: Type.String() }),
+					async execute(_id, input, signal) {
+						return {
+							content: [
+								{
+									type: "text",
+									text: await access.record(staging, input, () => stage(input.path, input.before, input.after, signal)),
+								},
+							],
+							details: undefined,
+						};
+					},
+				}),
+			);
 		const diff = view.gitDiff;
 		const review = "workspace_diff";
 		if (diff)

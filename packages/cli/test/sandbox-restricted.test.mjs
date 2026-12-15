@@ -163,6 +163,67 @@ test("Git review uses literal files and ignores repository configuration", {
 		await assert.rejects(diff(path), /SANDBOX/);
 	assert.equal(await review.shell("test ! -e .git && test ! -e /repo"), "");
 });
+test("staging requires reviewed file and index revisions and respects Git locks", {
+	skip: !linux || probe.status !== 0,
+}, async (t) => {
+	const { root, paths } = await setup(t);
+	const git = (...args) => {
+		const result = spawnSync("/usr/bin/git", args, {
+			cwd: root,
+			env: { PATH: "/usr/bin", HOME: root, GIT_CONFIG_NOSYSTEM: "1" },
+			encoding: "utf8",
+		});
+		assert.equal(result.status, 0, result.stderr);
+		return result.stdout;
+	};
+	git("init");
+	const name = "source with spaces";
+	writeFileSync(join(root, name), "old\n");
+	writeFileSync(join(root, "other"), "keep\n");
+	git("add", "--", name, "other");
+	const prior = process.env.JOUZU_SANDBOX_GIT;
+	let stageView;
+	try {
+		process.env.JOUZU_SANDBOX_GIT = "stage";
+		stageView = await openRestricted(root, paths);
+	} finally {
+		if (prior === undefined) delete process.env.JOUZU_SANDBOX_GIT;
+		else process.env.JOUZU_SANDBOX_GIT = prior;
+	}
+	t.after(() => stageView.close());
+	const session = await sandboxSession(stageView, paths);
+	t.after(() => session.dispose());
+	const tool = session.agent.state.tools.find((tool) => tool.name === "workspace_stage");
+	await stageView.write(name, "updated\n");
+	const diff = await stageView.gitDiff(name);
+	const [, before, after] = diff.match(/^index ([a-f0-9]{40})\.\.([a-f0-9]{40})/m);
+	const stage = () => tool.execute("stage", { path: name, before, after });
+	await stageView.write(name, "newer\n");
+	await assert.rejects(stage(), /SANDBOX/);
+	await stageView.write(name, "updated\n");
+	const lock = join(root, ".git/index.lock");
+	writeFileSync(lock, "busy");
+	await assert.rejects(stage(), /SANDBOX/);
+	assert.equal(readFileSync(lock, "utf8"), "busy");
+	rmSync(lock);
+	const bucket = join(root, ".git/objects", after.slice(0, 2));
+	mkdirSync(bucket, { recursive: true });
+	const object = join(bucket, after.slice(2));
+	writeFileSync(object, "damaged");
+	await assert.rejects(stage(), /SANDBOX/);
+	assert.equal(readFileSync(object, "utf8"), "damaged");
+	rmSync(object);
+	assert.equal(git("show", `:${name}`), "old\n");
+	await stage();
+	assert.equal(git("show", `:${name}`), "updated\n");
+	assert.equal(git("show", ":other"), "keep\n");
+	assert.equal(existsSync(lock), false);
+	await assert.rejects(stage(), /SANDBOX/);
+	assert.equal(existsSync(lock), false);
+	await stageView.write(name, "old\n");
+	await stageView.gitStage(name, after, before);
+	assert.equal(git("show", `:${name}`), "old\n");
+});
 test("restricted tools isolate commands, descendants, secrets, and host edits", {
 	skip: !linux || probe.status !== 0,
 }, async (t) => {
