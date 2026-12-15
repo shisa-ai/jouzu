@@ -140,6 +140,7 @@ test("sandbox launch never falls through to the ordinary CLI", (t) => {
 	for (const args of [
 		["typo", "--version"],
 		["inspect", "--mode", "rpc"],
+		["inspect", "--model", "fixture/fixture", "--interactive"],
 		["inspect", "-p", "hello", "--extension", "foo"],
 		["inspect", "acp"],
 	]) {

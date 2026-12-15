@@ -1,0 +1,118 @@
+import { randomInt } from "node:crypto";
+import { createInterface } from "node:readline";
+import type { AgentSession } from "@earendil-works/pi-coding-agent";
+import { CatalogMessageId as ids } from "../cli-messages.js";
+import type { CatalogBundle } from "../locale-catalog.js";
+import { sanitizeTerminalText, terminalTextWidth } from "../terminal-layout.js";
+import type { permissions } from "./permissions.js";
+
+// A line prompt, not Pi's interactive command router: only local input can change grants.
+export async function sandboxTerminal(
+	session: AgentSession,
+	access: ReturnType<typeof permissions>,
+	catalog: CatalogBundle,
+	profile: string,
+	network: string,
+	input: NodeJS.ReadableStream = process.stdin,
+	output: NodeJS.WritableStream & { columns?: number } = process.stdout,
+) {
+	const rl = createInterface({ input, output, historySize: 0 });
+	let closed = false;
+	let waiting: ((line?: string) => void) | undefined;
+	let stopping: Promise<void> | undefined;
+	const stop = () => {
+		closed = true;
+		if (waiting) waiting();
+		else stopping ??= session.abort();
+	};
+	rl.on("SIGINT", () => rl.close());
+	rl.on("close", stop);
+	function ask(label: string) {
+		return new Promise<string | undefined>((resolve) => {
+			if (closed) return resolve(undefined);
+			waiting = resolve;
+			rl.question(label, (line) => {
+				waiting = undefined;
+				resolve(line);
+			});
+		});
+	}
+	const width = () => Math.max(12, output.columns ?? 80);
+	const message = (id: string, args?: Record<string, string>) =>
+		output.write(`${catalog.render(id, args, { columns: width() }).join("\n")}\n`);
+	const segmenter = new Intl.Segmenter();
+	function show(text: string, prefix = "") {
+		const columns = width();
+		const start = terminalTextWidth(prefix);
+		let line = prefix;
+		let used = start;
+		for (const part of segmenter.segment(sanitizeTerminalText(text).replace(/[\p{Bidi_Control}\p{Zl}\p{Zp}]/gu, ""))) {
+			const n = terminalTextWidth(part.segment);
+			if (used + n > columns) {
+				output.write(`${line}\n`);
+				line = prefix;
+				used = start;
+			}
+			line += part.segment;
+			used += n;
+		}
+		output.write(`${line}\n`);
+	}
+	try {
+		message(ids.sandboxIntro, { profile, network });
+		message(ids.sandboxHint);
+		while (!closed) {
+			const line = await ask("> ");
+			if (closed || line === undefined || line === "/exit") break;
+			if (!line.trim()) continue;
+			if (line.startsWith("/")) {
+				try {
+					if (line === "/grants") {
+						show(JSON.stringify(access.rules(), null, 2));
+						continue;
+					}
+					if (line.startsWith("/revoke ")) {
+						const id = line.slice(8);
+						access.revoke(id);
+						show(JSON.stringify({ revoked: id }));
+						continue;
+					}
+					const match = /^\/read (once|session|project|global) (\/.*)$/u.exec(line);
+					if (!match) {
+						message(ids.sandboxHint);
+						continue;
+					}
+					const [, scope, file] = match;
+					if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(file)) throw new Error("SANDBOX_PATH_DENIED");
+					message(ids.sandboxConfirm);
+					show(JSON.stringify({ scope, file }));
+					const code = String(randomInt(100000, 1000000));
+					if ((await ask(`${code}> `)) !== code || closed) {
+						message(ids.sandboxCancel);
+						continue;
+					}
+					show(JSON.stringify(await access.grant(scope, file), null, 2));
+				} catch {
+					message(ids.sandboxDenied);
+				}
+				continue;
+			}
+			try {
+				await session.prompt(line, { expandPromptTemplates: false });
+				const last = session.state.messages.at(-1);
+				if (last?.role !== "assistant" || last.stopReason !== "stop") {
+					message(ids.sandboxStopped);
+					continue;
+				}
+				for (const part of last.content)
+					if (part.type === "text") for (const row of part.text.split("\n")) show(row, "| ");
+			} catch {
+				message(ids.sandboxStopped);
+			}
+		}
+	} finally {
+		rl.off("close", stop);
+		rl.close();
+		await stopping;
+	}
+}

@@ -82,7 +82,7 @@ async function runBootstrap(args: string[], preRuntime: PreRuntimeContext): Prom
 	const sandbox = process.env.JOUZU_SANDBOX;
 	if (sandbox !== undefined && sandbox !== "off") {
 		const { runSandbox } = await import("./sandbox/launch.js");
-		await runSandbox(sandbox, args, resolveJouzuPaths({}));
+		await runSandbox(sandbox, args, resolveJouzuPaths({}), catalog);
 		return;
 	}
 	const parsed = parseJouzuArgs(args);

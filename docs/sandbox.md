@@ -36,6 +36,14 @@ For tools that honor `HTTPS_PROXY`, set `JOUZU_SANDBOX_NETWORK=public-443` with 
 
 Commands still run in a separate network namespace. A host proxy accepts HTTP CONNECT for TCP port 443 only. It resolves names on the host, rejects private, loopback, link-local, reserved and host interface addresses, and connects to a checked IPv4 address. Clients that ignore the proxy have no direct internet route. The proxy does not inspect encrypted traffic, require TLS inside the tunnel or prevent uploads. Publicly numbered internal services and public addresses forwarded back to local services can still be reachable. DNS queries and readable project data can leave the machine. Keep networking off for sensitive work.
 
+## Work in a terminal
+
+Run `JOUZU_SANDBOX=inspect jz --model provider/id --interactive` for a line-oriented conversation, or choose `restricted` for edits and commands. Use a terminal for both input and output. The session shows the profile and shell network setting. Enter one prompt per line. Model replies start with `|`.
+
+- `/read once /work/shared/notes.md` requests a read grant. Choose `once`, `session`, `project` or `global` as described below. Check the path and scope, then type the displayed code to confirm. Leave the line blank to cancel. The command does not send the path to the model or retry an earlier request. Name the file in your next prompt.
+- `/grants` lists grants. `/revoke ID` removes a grant. Revocation cannot remove information already in the conversation.
+- `/exit` closes the session. Ctrl+C interrupts the request and closes the session. Review persistent edits before retrying.
+
 ## Send text prompts over RPC
 
 Start `JOUZU_SANDBOX=inspect jz --model provider/id --mode rpc` or use `restricted` with the same arguments. Send one JSON object per line on standard input. For example:

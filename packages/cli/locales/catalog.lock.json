@@ -19,6 +19,7 @@
     "en/plugins.ftl": "296252ed7b3adb7f720f182ff695b4765f5c91dfeeea5a64807d83ce3339a5a9",
     "en/profile-migration-command.ftl": "3e1ed9789c9f80c9f9c4d8076b3115425a5e82a5a975e1d1cea6397e7d1166e9",
     "en/runtime.ftl": "142bd5597dcff0c5913434524c9c5f77003981b376f2d0097721ac5b3f9fd0d1",
+    "en/sandbox.ftl": "c30ed1ddda9da284b9cede593899ab65400fa4b52fa41beb8690cf3884f8d30c",
     "en/slash-commands.ftl": "f192bac865f1a7aa70aa9c3db1824e322ce2b32e2df8ff5b53304cb2c021064d",
     "en/user-input.ftl": "0ba85cac7baace66ce14ef3666f162db7e2457c159db73d01b797f1f6ad20a92",
     "ja/btw.ftl": "31ca96cc93a14facbabbf56d5ea2849f46663e27bec8dc9b7209ea1a9128ca39",
@@ -33,6 +34,7 @@
     "ja/plugins.ftl": "4a69d1746c1b97d1ea46800730b974cd28b9b0d62ef76169906e98343ba47df1",
     "ja/profile-migration-command.ftl": "6b5683a0923c48a69d1521e0d1d7bfda8b0b734a921133a2f33563ee80aa496e",
     "ja/runtime.ftl": "a2035f447125fce8f1534e51263e89139528691ba9edf8d10889de8c5ed78633",
+    "ja/sandbox.ftl": "69742927cd0c74a4087f68dc14d4a7176fa30bb59e649a0dcb99472a3e52afab",
     "ja/slash-commands.ftl": "dabdfee985b20812d854aef411e01317958ba131a196c6ed0b374da4fe865ac9",
     "ja/user-input.ftl": "121191b999beebfd34bb9ba0b8126de320a46fb9914e2cc26b72c9053ae1398f",
     "zh-Hans/btw.ftl": "3d422506e1b781530f9e688f2feb391002eb3aafef142a432aa8557849f009a8",
@@ -47,6 +49,7 @@
     "zh-Hans/plugins.ftl": "00265b053ab15d90b4766ad8b2b1569fcfedc3a777eb546948ccb8fb5683f380",
     "zh-Hans/profile-migration-command.ftl": "0f4746c4435a9235317e4c9c844a1cea5dd6099569012daa4daff1cdb89f17ff",
     "zh-Hans/runtime.ftl": "a9d231593ccb8140477ccccd03d7678f7e265a98526e0b3093722525e6d34c0f",
+    "zh-Hans/sandbox.ftl": "3d616c057b6ac5b1bdf9f70881531f1b8c2893f2432c5743db33fd27e1b0ef01",
     "zh-Hans/slash-commands.ftl": "d77e93be03cf473ccac971c1037431ea071290f72129dede3b3c15aeaa82cbf8",
     "zh-Hans/user-input.ftl": "f5654e271da53728a42398a29c3ab65d3c2a5483c2053d5fa7db38b0e7ccb193",
     "zh-Hant/btw.ftl": "3d422506e1b781530f9e688f2feb391002eb3aafef142a432aa8557849f009a8",
@@ -61,6 +64,7 @@
     "zh-Hant/plugins.ftl": "4e6d5ef9ca66089dae349245730d2277bfba03747495b8c53116cec8e1cf9f5c",
     "zh-Hant/profile-migration-command.ftl": "860619721097f5fcd659a06c403be9fca529625dfba62db3ab9685ee6d836fb0",
     "zh-Hant/runtime.ftl": "c9001ff32cde6ef95b17c925d275194ce5c2483c1b21f73d430256c21719adb3",
+    "zh-Hant/sandbox.ftl": "1fd49f828a93028e3cba2ef7b1a64bd677e6a59399457704533be8910848967f",
     "zh-Hant/slash-commands.ftl": "ab038ecdc7455876ba1b15f4ae4067dae3ebe92aad42ae02e1a34f1fe872bc03",
     "zh-Hant/user-input.ftl": "502d2957ff2c242fd7cf407ce3668da414b5560fcc7deffb5abba1618279eb65"
   }

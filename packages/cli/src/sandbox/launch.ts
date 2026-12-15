@@ -1,9 +1,10 @@
+import type { CatalogBundle } from "../locale-catalog.js";
 import type { JouzuPaths } from "../paths.js";
 import { configurePiProcess } from "../runtime.js";
 import { openInspection } from "./inspect.js";
 import { permissions } from "./permissions.js";
 
-export async function runSandbox(profile: string, args: string[], paths: JouzuPaths) {
+export async function runSandbox(profile: string, args: string[], paths: JouzuPaths, catalog: CatalogBundle) {
 	if (profile !== "inspect" && profile !== "restricted")
 		throw new Error("SANDBOX_UNKNOWN_PROFILE: JOUZU_SANDBOX=inspect | restricted | off");
 	const status = args.length === 1 && args[0] === "--sandbox-status";
@@ -13,15 +14,19 @@ export async function runSandbox(profile: string, args: string[], paths: JouzuPa
 	const invocation = temporary ? args.slice(3) : args;
 	const selection = invocation[0] === "--model" ? invocation[1] : undefined;
 	const request = selection ? invocation.slice(2) : invocation;
+	const interactive = request.length === 1 && request[0] === "--interactive";
+	if (interactive && (!process.stdin.isTTY || !process.stdout.isTTY || process.env.TERM === "dumb"))
+		throw new Error("SANDBOX_TERMINAL_REQUIRED");
 	const rpc = request.length === 2 && request[0] === "--mode" && request[1] === "rpc";
 	if (
 		!status &&
 		!save &&
 		!revoke &&
-		(!selection || (!rpc && (request.length !== 2 || !["-p", "--print"].includes(request[0]) || !request[1].trim())))
+		(!selection ||
+			(!interactive && !rpc && (request.length !== 2 || !["-p", "--print"].includes(request[0]) || !request[1].trim())))
 	)
 		throw new Error(
-			'SANDBOX_USAGE: jz --sandbox-status | jz --model provider/id -p "prompt" | jz --model provider/id --mode rpc',
+			'SANDBOX_USAGE: jz --sandbox-status | jz --model provider/id -p "prompt" | jz --model provider/id --mode rpc | jz --model provider/id --interactive',
 		);
 	const open = profile === "inspect" ? openInspection : (await import("./restricted.js")).openRestricted;
 	const view = await open(process.cwd(), paths);
@@ -59,6 +64,11 @@ export async function runSandbox(profile: string, args: string[], paths: JouzuPa
 		const { sandboxSession } = await import("./pi.js");
 		const session = await sandboxSession(view, paths, selection, access);
 		try {
+			if (interactive) {
+				const { sandboxTerminal } = await import("./terminal.js");
+				await sandboxTerminal(session, access, catalog, profile, "network" in view ? String(view.network) : "off");
+				return;
+			}
 			if (rpc) {
 				const { sandboxRpc } = await import("./rpc.js");
 				await sandboxRpc(session);
