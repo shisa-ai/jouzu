@@ -158,6 +158,76 @@ test("inspect dispatch refuses undeclared Pi tools from a provider", {
 	assert.equal(readFileSync(join(f.workspace, "edited.txt"), "utf8"), "before");
 });
 
+test("sandbox RPC keeps the profile across prompts and rejects host operations", {
+	skip: process.platform !== "linux",
+}, async (t) => {
+	const f = fixture(t);
+	const { results, baseUrl } = await provider(t, [
+		{ name: "inspect_read", args: { path: "edited.txt" } },
+		{ name: "inspect_read", args: { path: f.approvals } },
+		{ name: "bash", args: { command: "echo changed > edited.txt" } },
+	]);
+	const { provider: _provider, api, baseUrl: url, ...entry } = model(baseUrl);
+	writeFileSync(
+		join(f.paths.agentDir, "models.json"),
+		JSON.stringify({ providers: { fixture: { baseUrl: url, api, apiKey: "fixture", models: [entry] } } }),
+	);
+	const child = spawn(process.execPath, [cli, "--model", "fixture/fixture", "--mode", "rpc"], {
+		cwd: f.workspace,
+		env: {
+			PATH: process.env.PATH,
+			HOME: f.root,
+			JOUZU_HOME: f.paths.configDir,
+			JOUZU_SANDBOX: "inspect",
+			PI_OFFLINE: "1",
+		},
+		stdio: ["pipe", "pipe", "pipe"],
+	});
+	t.after(() => child.kill("SIGKILL"));
+	let output = "",
+		errors = "";
+	child.stdout.on("data", (chunk) => {
+		output += chunk;
+	});
+	child.stderr.on("data", (chunk) => {
+		errors += chunk;
+	});
+	const denied = ["bash", "switch_session", "export_html", "new_session", "grant", "extension_ui_response"];
+	const frames = denied.map((type) => ({
+		id: type,
+		type,
+		...(type === "bash" ? { command: "echo changed > edited.txt" } : {}),
+	}));
+	frames.push({ type: "prompt", id: "one", message: "go" }, { type: "prompt", id: "busy", message: "again" });
+	const next = [
+		{ type: "get_messages", id: "history" },
+		{ type: "prompt", id: "two", message: "again" },
+	];
+	const encode = (items) => items.map((item) => JSON.stringify(item)).join("\n");
+	child.stdout.on("data", () => {
+		if (!child.stdin.writableEnded && output.includes('"type":"agent_settled"')) child.stdin.end(encode(next));
+	});
+	const deadline = setTimeout(() => child.kill("SIGKILL"), 10000);
+	t.after(() => clearTimeout(deadline));
+	child.stdin.write(`${encode(frames)}\n`);
+	assert.equal(await new Promise((done) => child.on("close", done)), 0, errors);
+	const events = output
+		.trim()
+		.split("\n")
+		.map((line) => JSON.parse(line));
+	const responses = events.filter((e) => e.type === "response");
+	assert.equal(responses.length, frames.length + next.length);
+	assert.equal(responses.find((e) => e.id === "two")?.data.disposition, "started");
+	assert.equal(responses.find((e) => e.id === "history")?.data.messages.at(-1).role, "assistant");
+	assert.equal(events.filter((e) => e.type === "agent_settled").length, 2);
+	for (const id of [...denied, "busy"]) assert.equal(responses.find((e) => e.id === id)?.success, false, id);
+	assert.equal(responses.find((e) => e.id === "one")?.data.disposition, "started");
+	assert.ok(events.some((e) => e.type === "agent_end"));
+	assert.match(results.get("call_0"), /before/);
+	assert.match(results.get("call_1"), /SANDBOX_PATH_DENIED/);
+	assert.equal(readFileSync(join(f.workspace, "edited.txt"), "utf8"), "before");
+});
+
 function assertOutcome(f, results) {
 	const calls = [...f.refused, ...f.working, ...f.elsewhere];
 	const result = (call) => results.get(`call_${calls.indexOf(call)}`);

@@ -36,6 +36,18 @@ For tools that honor `HTTPS_PROXY`, set `JOUZU_SANDBOX_NETWORK=public-443` with 
 
 Commands still run in a separate network namespace. A host proxy accepts HTTP CONNECT for TCP port 443 only. It resolves names on the host, rejects private, loopback, link-local, reserved and host interface addresses, and connects to a checked IPv4 address. Clients that ignore the proxy have no direct internet route. The proxy does not inspect encrypted traffic, require TLS inside the tunnel or prevent uploads. Publicly numbered internal services and public addresses forwarded back to local services can still be reachable. DNS queries and readable project data can leave the machine. Keep networking off for sensitive work.
 
+## Send text prompts over RPC
+
+Start `JOUZU_SANDBOX=inspect jz --model provider/id --mode rpc` or use `restricted` with the same arguments. Send one JSON object per line on standard input. For example:
+
+```json
+{"type":"prompt","id":"one","message":"Explain the README."}
+```
+
+The sandbox accepts `prompt` with a text `message`, `get_messages` and `abort`. Each accepts an optional string `id`. Other commands and extra fields are rejected. Choose permissions at launch. The process keeps one in-memory conversation and the same tools and permissions across prompts. Wait for `agent_settled` before the next prompt. Closing input finishes the current request and exits.
+
+Standard output contains JSON responses, agent start, end and settled events, completed messages and tool start and end events. A successful prompt response reports acceptance, not completion. Treat output as sensitive: messages and tool results can include file contents.
+
 ## Grant one additional file
 
 Use an absolute path without links. The parent must qualify as an inspection root: use a separate project or shared directory, not your home directory or a directory containing Jouzu state. A grant covers the exact text revision for `inspect_read` in the selected profile. It does not add the file to the shell copy. Name the path in your prompt. Protected paths remain blocked.

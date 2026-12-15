@@ -13,13 +13,16 @@ export async function runSandbox(profile: string, args: string[], paths: JouzuPa
 	const invocation = temporary ? args.slice(3) : args;
 	const selection = invocation[0] === "--model" ? invocation[1] : undefined;
 	const request = selection ? invocation.slice(2) : invocation;
+	const rpc = request.length === 2 && request[0] === "--mode" && request[1] === "rpc";
 	if (
 		!status &&
 		!save &&
 		!revoke &&
-		(!selection || request.length !== 2 || !["-p", "--print"].includes(request[0]) || !request[1].trim())
+		(!selection || (!rpc && (request.length !== 2 || !["-p", "--print"].includes(request[0]) || !request[1].trim())))
 	)
-		throw new Error('SANDBOX_USAGE: jz --sandbox-status | jz --model provider/id -p "prompt"');
+		throw new Error(
+			'SANDBOX_USAGE: jz --sandbox-status | jz --model provider/id -p "prompt" | jz --model provider/id --mode rpc',
+		);
 	const open = profile === "inspect" ? openInspection : (await import("./restricted.js")).openRestricted;
 	const view = await open(process.cwd(), paths);
 	try {
@@ -56,6 +59,11 @@ export async function runSandbox(profile: string, args: string[], paths: JouzuPa
 		const { sandboxSession } = await import("./pi.js");
 		const session = await sandboxSession(view, paths, selection, access);
 		try {
+			if (rpc) {
+				const { sandboxRpc } = await import("./rpc.js");
+				await sandboxRpc(session);
+				return;
+			}
 			await session.prompt(request[1], { expandPromptTemplates: false });
 			const last = session.state.messages.at(-1);
 			if (last?.role !== "assistant" || last.stopReason !== "stop") throw new Error("SANDBOX_INCOMPLETE_RESPONSE");

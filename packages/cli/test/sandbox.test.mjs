@@ -3,11 +3,13 @@ import { spawnSync } from "node:child_process";
 import { linkSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { resolveJouzuPaths } from "../dist/paths.js";
 import { openInspection } from "../dist/sandbox/inspect.js";
 import { sandboxSession } from "../dist/sandbox/pi.js";
+import { sandboxRpc } from "../dist/sandbox/rpc.js";
 
 function fixture(t) {
 	const base = mkdtempSync(join(tmpdir(), "jz-inspect-"));
@@ -77,6 +79,54 @@ test("Pi SDK exposes only the inspection definitions, even with project resource
 	assert.equal((await read.execute("test", { path: "note" })).content[0].text, "ordinary text");
 	await assert.rejects(read.execute("test", { path: "../outside" }), /SANDBOX/);
 });
+test("sandbox RPC abort waits for cancellation and rejects malformed or oversized input", async () => {
+	const output = new PassThrough();
+	let text = "";
+	output.on("data", (chunk) => {
+		text += chunk;
+	});
+	const subscribe = () => () => {};
+	let end;
+	let stopped = false;
+	const session = {
+		subscribe,
+		agent: { subscribe },
+		prompt: async (message, options) => {
+			assert.equal(message, "one\u2028two");
+			assert.equal(options.expandPromptTemplates, false);
+			options.preflightResult("started");
+			await new Promise((resolve) => {
+				end = resolve;
+			});
+			stopped = true;
+		},
+		abort: async () => {
+			end();
+		},
+	};
+	const input = new PassThrough();
+	input.end('bad json\n{"type":"prompt","message":"one\u2028two"}\n{"type":"abort"}\n');
+	await sandboxRpc(session, input, output);
+	assert.equal(stopped, true);
+	assert.deepEqual(
+		text
+			.trim()
+			.split("\n")
+			.map((line) => {
+				const r = JSON.parse(line);
+				return [r.command, r.success];
+			}),
+		[
+			["unknown", false],
+			["prompt", true],
+			["abort", true],
+		],
+	);
+	const large = new PassThrough();
+	large.end(Buffer.alloc(1024 * 1024 + 1, 32));
+	await assert.rejects(sandboxRpc(session, large, output), /SANDBOX_RPC_FRAME_LIMIT/);
+});
+
 test("sandbox launch never falls through to the ordinary CLI", (t) => {
 	const { root, paths, base } = fixture(t);
 	const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
