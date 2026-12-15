@@ -114,7 +114,8 @@ export async function sandboxSession(
 			defineTool({
 				name: write,
 				label: write,
-				description: "Create or replace a project text file in an existing directory. This persists on the host.",
+				description:
+					"Create or replace a project text file, creating missing parent directories. Changes persist on the host.",
 				parameters: Type.Object({ path: Type.String(), content: Type.String() }),
 				async execute(_id, { path, content }) {
 					await access.record(write, { path, content }, async () => {

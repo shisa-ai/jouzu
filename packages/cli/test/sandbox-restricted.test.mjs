@@ -261,6 +261,12 @@ test("restricted tools isolate commands, descendants, secrets, and host edits", 
 		".git/config",
 		".env",
 		"link/outside",
+		"link/escape/note",
+		"blocked/.ssh/note",
+		"blocked/.git/config",
+		"blocked/AGENTS.md",
+		"blocked/.env",
+		`blocked/${"deep/".repeat(64)}note`,
 		"alias",
 		"../outside",
 		"/etc/example",
@@ -270,6 +276,11 @@ test("restricted tools isolate commands, descendants, secrets, and host edits", 
 	])
 		await assert.rejects(write(name, "no"), /SANDBOX/);
 	assert.equal(readFileSync(join(base, "outside"), "utf8"), "sentinel");
+	assert.equal(existsSync(join(base, "escape")), false);
+	assert.equal(existsSync(join(root, "blocked")), false);
+	await Promise.all([write("src/日本語/one", "one"), write("src/日本語/two", "two")]);
+	assert.equal(await view.read("src/日本語/one"), "one");
+	assert.equal(await view.shell("cat src/日本語/two"), "two");
 	await write("note", "first");
 	await write("note", "second");
 	const shell = tool("workspace_shell");

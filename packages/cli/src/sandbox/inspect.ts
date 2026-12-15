@@ -76,7 +76,7 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 		await anchor.close();
 		throw denied();
 	}
-	async function access<T>(path: string, dir: boolean, fn: (file: FileHandle) => Promise<T>): Promise<T> {
+	async function access<T>(path: string, dir: boolean | "create", fn: (file: FileHandle) => Promise<T>): Promise<T> {
 		let cursor = anchor;
 		try {
 			if (await gitControl(fdPath(anchor))) throw denied();
@@ -86,7 +86,16 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 			for (const [i, name] of parts.entries()) {
 				if (privateName.test(name)) throw denied();
 				const directory = dir || i < parts.length - 1;
-				const next = await open(`${fdPath(cursor)}/${name}`, flags | (directory ? constants.O_DIRECTORY : 0));
+				const child = `${fdPath(cursor)}/${name}`;
+				const childFlags = flags | (directory ? constants.O_DIRECTORY : 0);
+				const next = await open(child, childFlags).catch(async (error) => {
+					if (dir !== "create" || error.code !== "ENOENT") throw error;
+					// Another write may create the same parent. Always reopen without following links.
+					await mkdir(child, { mode: 0o700 }).catch((failure) => {
+						if (failure.code !== "EEXIST") throw failure;
+					});
+					return open(child, childFlags);
+				});
 				if (cursor !== anchor) await cursor.close();
 				cursor = next;
 				if (directory && (await gitControl(fdPath(cursor)))) throw new GitControl();
@@ -176,17 +185,20 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 		await visit(root, dest, 0);
 	}
 	function checkWrite(target: string) {
-		const name = basename(target);
+		const parts = relative(root, target).split("/");
 		if (
 			!within(root, target) ||
-			privateName.test(name) ||
-			relative(root, target)
-				.split("/")
-				.some((part) =>
+			target === root ||
+			parts.length > 65 ||
+			parts.some(
+				(part) =>
+					privateName.test(part) ||
+					part.includes("\0") ||
+					Buffer.byteLength(part) > 255 ||
 					/^(?:\.bash.*|\.zsh.*|\.profile|\.git.*|\.vscode|\.idea|\.claude|\.cursor|AGENTS\.md|CLAUDE\.md|SKILL\.md|\.envrc)$/i.test(
 						part,
 					),
-				)
+			)
 		)
 			throw denied();
 	}
@@ -195,7 +207,7 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 			name = basename(target);
 		checkWrite(target);
 		if (Buffer.byteLength(content) > 4 * 1024 * 1024) throw denied();
-		await access(dirname(target), true, async (parent) => {
+		await access(dirname(target), "create", async (parent) => {
 			const dest = join(fdPath(parent), name);
 			const stat = await lstat(dest).catch((error) => {
 				if (error.code !== "ENOENT") throw error;

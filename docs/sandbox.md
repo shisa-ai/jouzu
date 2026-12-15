@@ -24,7 +24,7 @@ JOUZU_SANDBOX=restricted jz --model provider/id -p 'Fix the failing test with wo
 
 This requires `/usr/bin/bwrap` with user namespaces and `--disable-userns`, Bash, `prlimit` and a merged `/usr` layout. Status runs a harmless command through the same backend. Failure stops the launch.
 
-- `workspace_write` replaces or creates a text file up to 4 MiB in an existing project directory. These changes persist even if the request fails. Review edits before running them on the host. A build script or dependency can execute code later.
+- `workspace_write` replaces or creates a text file up to 4 MiB and creates missing project directories up to 64 levels deep. Changes persist even if the request fails. A failed write can leave empty directories. Review edits before running them on the host. A build script or dependency can execute code later.
 - `workspace_shell` starts each command in a fresh copy. Shell edits and build outputs disappear when the command ends. Run dependent build and test steps in one command. The copy omits links, special files and protected names. It is limited to 128 MiB, 20,000 entries and 64 directory levels. Jouzu stages it in a private `/tmp/jz-source-*` directory and removes it after execution. A host crash can leave this directory behind.
 - Commands see system tools and libraries, a private home and temporary storage, and no host network or inherited credentials from the environment. The command deadline is 120 seconds and combined output is limited to 1 MiB. These limits do not guarantee protection from resource exhaustion.
 
