@@ -68,6 +68,23 @@ test("project approvals follow workspace identity; revocation affects open sessi
 	symlinkSync(file, `${file}-link`);
 	await assert.rejects(p.grant("project", `${file}-link`), /SANDBOX/);
 });
+test("saved grants require matching execution settings but remain revocable", linux, async (t) => {
+	const { view, paths, file } = await setup(t);
+	const offline = { ...view, shell: true, network: "off", omittedDirectories: ["dist"] };
+	const p = permissions(offline, paths);
+	for (const scope of ["project", "global"]) {
+		const grant = await p.grant(scope, file);
+		assert.equal(await permissions(offline, paths).read(file), "private sentinel");
+		for (const change of [{ network: "public-443" }, { omittedDirectories: [] }]) {
+			const changed = permissions({ ...offline, ...change }, paths);
+			assert.equal(changed.rules()[0].active, false);
+			await assert.rejects(changed.read(file), /SANDBOX_PATH_DENIED/);
+		}
+		assert.equal(p.rules()[0].active, true);
+		permissions({ ...offline, network: "public-443" }, paths).revoke(grant.id);
+		await assert.rejects(p.read(file), /SANDBOX_PATH_DENIED/);
+	}
+});
 test("tool receipts omit paths and contents and record denied calls", linux, async (t) => {
 	const { view, paths, root, file } = await setup(t);
 	writeFileSync(join(root, "source"), "private sentinel");

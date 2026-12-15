@@ -16,6 +16,7 @@ interface Grant {
 	content: string;
 	project: string;
 	profile: string;
+	settings: string;
 	expires: number;
 }
 const denied = () => new Error("SANDBOX_PATH_DENIED");
@@ -26,13 +27,15 @@ export function permissions(view: Inspection, paths: JouzuPaths, clock = Date.no
 	const session = randomUUID();
 	const profile = "shell" in view ? "restricted" : "inspect";
 	const project = digest([view.root, view.identity]);
-	const policy = digest([
+	// Global grants travel between projects, never between execution policies.
+	const settings = digest([
 		1,
 		profile,
-		project,
 		"omittedDirectories" in view ? view.omittedDirectories : [],
 		"network" in view ? view.network : "off",
 	]);
+	const policy = digest([settings, project]);
+	const describe = (rule: Grant) => ({ ...rule, active: rule.settings === settings });
 	const temporary = new Map<string, Grant>();
 	const grants = join(paths.stateDir, "sandbox", "grants"),
 		audit = join(paths.stateDir, "sandbox", "audit");
@@ -64,7 +67,7 @@ export function permissions(view: Inspection, paths: JouzuPaths, clock = Date.no
 		}
 		return records;
 	}
-	const rules = () => [...temporary.values(), ...saved()].filter((rule) => rule.expires > clock());
+	const rules = () => [...temporary.values(), ...saved()].filter((rule) => rule.expires > clock()).map(describe);
 	async function external(file: string) {
 		if (!file.startsWith("/") || resolve(file) !== file || (await realpath(file).catch(() => null)) !== file)
 			throw denied();
@@ -86,11 +89,12 @@ export function permissions(view: Inspection, paths: JouzuPaths, clock = Date.no
 			content,
 			project: kind === "global" ? "*" : project,
 			profile,
+			settings,
 			expires: clock() + (kind === "once" ? 600000 : kind === "session" ? 86400000 : 2592000000),
 		};
 		if (kind === "once" || kind === "session") temporary.set(entry.id, entry);
 		else writeFilePrivateExclusive(join(grants, `${entry.id}.json`), JSON.stringify(entry), paths.stateDir);
-		return entry;
+		return describe(entry);
 	}
 	function revoke(id: string) {
 		if (temporary.delete(id)) return;
@@ -100,7 +104,7 @@ export function permissions(view: Inspection, paths: JouzuPaths, clock = Date.no
 	async function read(path: string, attribution?: (rule: Grant) => void) {
 		const file = resolve(view.root, path);
 		if (file === view.root || file.startsWith(`${view.root}/`)) return view.read(path);
-		const candidates = rules().filter((entry) => entry.file === file);
+		const candidates = rules().filter((entry) => entry.active && entry.file === file);
 		if (!candidates.length) throw denied();
 		const value = await external(file);
 		const content = digest(value);

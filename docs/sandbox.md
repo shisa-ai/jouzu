@@ -47,7 +47,7 @@ JOUZU_SANDBOX=inspect jz --sandbox-status
 JOUZU_SANDBOX=inspect jz --sandbox-revoke GRANT_ID
 ```
 
-`once` permits one read within ten minutes. `session` permits repeated reads in the same launch for up to a day. Saved `project` grants bind to this directory identity. `global` grants apply across projects. Both saved scopes expire after 30 days. Use the returned `id` to revoke a saved grant. Changes apply to subsequent reads; they cannot undo a result already sent. Grant records contain the full file path and content digest in Jouzu's private state directory.
+`once` permits one read within ten minutes. `session` permits repeated reads in the same launch for up to a day. Saved `project` grants bind to this directory identity. `global` grants apply across projects. Both saved scopes expire after 30 days. Changing the network mode or directory exclusions makes saved grants inactive. `--sandbox-status` shows `active: false` for these grants. Restore the original settings or grant access under the new settings. The file contents must still match the approved revision. Use the returned `id` to revoke a saved grant. Changes apply to subsequent reads; they cannot undo a result already sent. Grant records contain the full file path and content digest in Jouzu's private state directory.
 
 `stateDir/sandbox/audit` stores local receipts for mediated tools, retaining approximately 500 records by count. Receipts contain timestamps, session and policy identifiers, tool name, decision source, outcome and digests, not raw paths, prompts, commands or outputs. Digests can reveal guesses about short inputs. A pending receipt means the outcome is unknown. Inspect the workspace before retrying. These records do not track individual system calls or provider traffic.
 
