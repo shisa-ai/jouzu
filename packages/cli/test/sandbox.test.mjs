@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { resolveJouzuPaths } from "../dist/paths.js";
 import { openInspection } from "../dist/sandbox/inspect.js";
-import { inspectionSession } from "../dist/sandbox/pi.js";
+import { sandboxSession } from "../dist/sandbox/pi.js";
 
 function fixture(t) {
 	const base = mkdtempSync(join(tmpdir(), "jz-inspect-"));
@@ -57,7 +57,7 @@ test("Pi SDK exposes only the inspection definitions, even with project resource
 	writeFileSync(join(root, "AGENTS.md"), "untrusted sentinel");
 	const view = await openInspection(root, paths);
 	t.after(() => view.close());
-	const session = await inspectionSession(view, paths);
+	const session = await sandboxSession(view, paths);
 	t.after(() => session.dispose());
 	assert.deepEqual(session.getActiveToolNames().sort(), ["inspect_list", "inspect_read"]);
 	assert.doesNotMatch(session.systemPrompt, /untrusted sentinel/);

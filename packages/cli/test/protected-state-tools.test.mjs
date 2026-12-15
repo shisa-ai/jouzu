@@ -116,6 +116,48 @@ function model(baseUrl) {
 	};
 }
 
+test("inspect dispatch refuses undeclared Pi tools from a provider", {
+	skip: process.platform !== "linux",
+}, async (t) => {
+	const f = fixture(t);
+	const { results, baseUrl } = await provider(t, [
+		{ name: "inspect_read", args: { path: "edited.txt" } },
+		{ name: "inspect_read", args: { path: f.approvals } },
+		{ name: "write", args: { path: "edited.txt", content: "changed" } },
+		{ name: "bash", args: { command: "echo changed > edited.txt" } },
+	]);
+	const { provider: _provider, api, baseUrl: url, ...entry } = model(baseUrl);
+	writeFileSync(
+		join(f.paths.agentDir, "models.json"),
+		JSON.stringify({ providers: { fixture: { baseUrl: url, api, apiKey: "fixture", models: [entry] } } }),
+	);
+	const child = spawn(process.execPath, [cli, "--model", "fixture/fixture", "-p", "go"], {
+		cwd: f.workspace,
+		env: {
+			PATH: process.env.PATH,
+			HOME: f.root,
+			JOUZU_HOME: f.paths.configDir,
+			JOUZU_SANDBOX: "inspect",
+			PI_OFFLINE: "1",
+		},
+		stdio: ["ignore", "pipe", "pipe"],
+	});
+	t.after(() => child.kill("SIGKILL"));
+	let errors = "",
+		output = "";
+	child.stderr.on("data", (chunk) => {
+		errors += chunk;
+	});
+	child.stdout.on("data", (chunk) => {
+		output += chunk;
+	});
+	assert.equal(await new Promise((done) => child.on("close", done)), 0, errors);
+	assert.equal(output.trim(), "done");
+	assert.match(results.get("call_0"), /before/);
+	assert.match(results.get("call_1"), /SANDBOX_PATH_DENIED/);
+	assert.equal(readFileSync(join(f.workspace, "edited.txt"), "utf8"), "before");
+});
+
 function assertOutcome(f, results) {
 	const calls = [...f.refused, ...f.working, ...f.elsewhere];
 	const result = (call) => results.get(`call_${calls.indexOf(call)}`);

@@ -13,4 +13,19 @@ The agent can list up to 500 entries per directory and read text files up to 4 M
 
 `SANDBOX_PATH_DENIED` means the path is protected, unavailable or outside these limits. Choose a narrower project directory separate from Jouzu storage. `SANDBOX_BACKEND_UNAVAILABLE` means this system cannot run the profile. Unsupported launch options fail rather than starting an ordinary session.
 
+## Edit and test offline on Linux
+
+`JOUZU_SANDBOX=restricted` adds persistent text edits and offline Bash commands. Check the backend before starting:
+
+```sh
+JOUZU_SANDBOX=restricted jz --sandbox-status
+JOUZU_SANDBOX=restricted jz --model provider/id -p 'Fix the failing test with workspace_write, then run the test.'
+```
+
+This requires `/usr/bin/bwrap` with user namespaces and `--disable-userns`, Bash, `prlimit` and a merged `/usr` layout. Status runs a harmless command through the same backend. Failure stops the launch.
+
+- `workspace_write` replaces or creates a text file up to 4 MiB in an existing project directory. These changes persist even if the request fails. Review edits before running them on the host. A build script or dependency can execute code later.
+- `workspace_shell` starts each command in a fresh copy. Shell edits and build outputs disappear when the command ends. Run dependent build and test steps in one command. The copy omits links, special files and protected names. It is limited to 128 MiB, 20,000 entries and 64 directory levels. Jouzu stages it in a private `/tmp/jz-source-*` directory and removes it after execution. A host crash can leave this directory behind.
+- Commands see system tools and libraries, a private home and temporary storage, and no host network or inherited credentials from the environment. The command deadline is 120 seconds and combined output is limited to 1 MiB. These limits do not guarantee protection from resource exhaustion.
+
 Leave `JOUZU_SANDBOX` unset for ordinary launches. `JOUZU_SANDBOX=off` explicitly selects ordinary execution without these restrictions.

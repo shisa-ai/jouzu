@@ -11,6 +11,7 @@ import {
 import { Type } from "typebox";
 import type { JouzuPaths } from "../paths.js";
 import type { Inspection } from "./inspect.js";
+import type { Restricted } from "./restricted.js";
 
 // No discovery: a project extension can run host code before a tool-call hook exists.
 function isolatedResources(): ResourceLoader {
@@ -31,8 +32,8 @@ function isolatedResources(): ResourceLoader {
 		async reload() {},
 	};
 }
-export async function inspectionSession(view: Inspection, paths: JouzuPaths, selection?: string) {
-	const tools = [
+export async function sandboxSession(view: Inspection | Restricted, paths: JouzuPaths, selection?: string) {
+	const tools: import("@earendil-works/pi-coding-agent").ToolDefinition[] = [
 		{ name: "inspect_read", description: "Read a workspace text file up to 4 MiB.", run: view.read },
 		{
 			name: "inspect_list",
@@ -51,6 +52,32 @@ export async function inspectionSession(view: Inspection, paths: JouzuPaths, sel
 			},
 		}),
 	);
+	if ("shell" in view) {
+		const write = "workspace_write";
+		const shell = "workspace_shell";
+		tools.push(
+			defineTool({
+				name: write,
+				label: write,
+				description: "Create or replace a project text file in an existing directory. This persists on the host.",
+				parameters: Type.Object({ path: Type.String(), content: Type.String() }),
+				async execute(_id, { path, content }) {
+					await view.write(path, content);
+					return { content: [{ type: "text", text: JSON.stringify({ written: path }) }], details: undefined };
+				},
+			}),
+			defineTool({
+				name: shell,
+				label: shell,
+				description:
+					"Run Bash offline in a fresh filtered copy of the project. Changes are discarded. Use workspace_write for persistent edits.",
+				parameters: Type.Object({ command: Type.String() }),
+				async execute(_id, { command }, signal) {
+					return { content: [{ type: "text", text: await view.shell(command, signal) }], details: undefined };
+				},
+			}),
+		);
+	}
 	const modelRuntime = await ModelRuntime.create({
 		authPath: join(paths.agentDir, "auth.json"),
 		modelsPath: join(paths.agentDir, "models.json"),
@@ -71,8 +98,8 @@ export async function inspectionSession(view: Inspection, paths: JouzuPaths, sel
 		tools: names,
 		customTools: tools,
 	});
-	const active = session.getActiveToolNames();
-	if (active.length !== names.length || !names.every((name) => active.includes(name))) {
+	const matches = (actual: string[]) => actual.length === names.length && names.every((name) => actual.includes(name));
+	if (!matches(session.getActiveToolNames()) || !matches(session.getCallableToolNames())) {
 		await session.dispose();
 		throw new Error("SANDBOX_TOOL_MISMATCH");
 	}

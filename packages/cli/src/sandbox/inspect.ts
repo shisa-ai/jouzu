@@ -1,11 +1,12 @@
+import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { type FileHandle, open, opendir, realpath } from "node:fs/promises";
+import { type FileHandle, lstat, mkdir, open, opendir, realpath, rename, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { type JouzuPaths, resolveJouzuPaths } from "../paths.js";
 
 const privateName =
-	/^(?:\.git|\.pi|\.jouzu|\.agents|\.ssh|\.gnupg|\.aws|\.azure|\.kube|\.docker|\.config|\.env(?:\..*)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|auth\.json|credentials(?:\.json)?|id_(?:rsa|ed25519)|.*\.(?:pem|key|p12|pfx))$/i;
+	/^(?:\.git|\.pi|\.jouzu|\.multiloop|\.local|\.cache|\.agents|\.ssh|\.gnupg|\.aws|\.azure|\.kube|\.docker|\.config|\.env(?:\..*)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|auth\.json|credentials(?:\.json)?|id_(?:rsa|ed25519)|.*\.(?:pem|key|p12|pfx))$/i;
 const denied = () => new Error("SANDBOX_PATH_DENIED");
 const fdPath = (file: FileHandle) => `/proc/self/fd/${file.fd}`;
 const within = (root: string, path: string) => {
@@ -15,14 +16,21 @@ const within = (root: string, path: string) => {
 
 /** Pin every component. Never reopen a validated pathname through the host working directory. */
 export async function openInspection(directory: string, paths: JouzuPaths) {
+	const { root, close, read, list } = await openWorkspace(directory, paths);
+	return { root, close, read, list };
+}
+export async function openWorkspace(directory: string, paths: JouzuPaths) {
 	if (process.platform !== "linux") throw new Error("SANDBOX_BACKEND_UNAVAILABLE");
 	const root = await realpath(directory);
 	const home = await realpath(homedir());
-	if (within(root, home) || root.split("/").some((part) => privateName.test(part))) throw denied();
+	if (root === "/tmp" || within(root, home) || root.split("/").some((part) => privateName.test(part))) throw denied();
 	const protectedRoots = new Set([
 		"/proc",
 		"/sys",
 		"/dev",
+		"/usr",
+		"/etc",
+		"/run",
 		...Object.values(paths),
 		...Object.values(resolveJouzuPaths({ env: {} })),
 	]);
@@ -57,14 +65,93 @@ export async function openInspection(directory: string, paths: JouzuPaths) {
 			}
 			if (!dir && cursor === anchor) throw denied();
 			return await fn(cursor);
-		} catch {
+		} catch (error) {
+			if (error instanceof Error && error.name === "AbortError") throw error;
 			throw denied();
 		} finally {
 			if (cursor !== anchor) await cursor.close();
 		}
 	}
+	async function snapshot(dest: string, signal?: AbortSignal) {
+		let remaining = 128 * 1024 * 1024,
+			count = 20000;
+		async function visit(path: string, out: string, depth: number) {
+			if (depth > 64) throw denied();
+			await access(path, true, async (dir) => {
+				for await (const entry of await opendir(fdPath(dir))) {
+					signal?.throwIfAborted();
+					if (--count < 0) throw denied();
+					if (privateName.test(entry.name) || (!entry.isDirectory() && !entry.isFile())) continue;
+					const src = join(path, entry.name),
+						target = join(out, entry.name);
+					if (entry.isDirectory()) {
+						await mkdir(target);
+						await visit(src, target, depth + 1);
+						continue;
+					}
+					const stat = await lstat(join(fdPath(dir), entry.name));
+					if (stat.nlink !== 1) continue;
+					await access(src, false, async (file) => {
+						const { size, mode } = await file.stat();
+						remaining -= size;
+						if (remaining < 0) throw denied();
+						const bytes = Buffer.alloc(size);
+						let off = 0;
+						while (off < size) {
+							const { bytesRead } = await file.read(bytes, off, size - off, off);
+							if (!bytesRead) throw denied();
+							off += bytesRead;
+						}
+						await writeFile(target, bytes, { flag: "wx", mode: mode & 0o700 });
+					});
+				}
+			});
+		}
+		await visit(root, dest, 0);
+	}
+	async function write(path: string, content: string) {
+		const target = resolve(root, path),
+			name = basename(target);
+		if (
+			!within(root, target) ||
+			privateName.test(name) ||
+			relative(root, target)
+				.split("/")
+				.some((part) =>
+					/^(?:\.bash.*|\.zsh.*|\.profile|\.git.*|\.vscode|\.idea|\.claude|\.cursor|AGENTS\.md|CLAUDE\.md|SKILL\.md|\.envrc)$/i.test(
+						part,
+					),
+				) ||
+			Buffer.byteLength(content) > 4 * 1024 * 1024
+		)
+			throw denied();
+		await access(dirname(target), true, async (parent) => {
+			const dest = join(fdPath(parent), name);
+			const stat = await lstat(dest).catch((error) => {
+				if (error.code !== "ENOENT") throw error;
+				return undefined;
+			});
+			if (stat && (!stat.isFile() || stat.nlink !== 1 || stat.dev !== device)) throw denied();
+			const temporary = join(fdPath(parent), `.jz-${randomUUID()}`);
+			const file = await open(temporary, "wx", 0o600);
+			try {
+				try {
+					await file.writeFile(content);
+					if (stat) await file.chmod(stat.mode & 0o777);
+				} finally {
+					await file.close();
+				}
+				await rename(temporary, dest);
+			} catch (error) {
+				await unlink(temporary).catch(() => {});
+				throw error;
+			}
+		});
+	}
 	return {
 		root,
+		write,
+		snapshot,
 		close: () => anchor.close(),
 		read: (path: string) =>
 			access(path, false, async (file) => {
