@@ -45,7 +45,7 @@ export async function runSandbox(profile: string, args: string[], paths: JouzuPa
 					shell: profile === "restricted",
 					...("omittedDirectories" in view ? { omittedDirectories: view.omittedDirectories } : {}),
 					writes: profile === "restricted" ? "workspace_write" : "none",
-					network: false,
+					network: "network" in view && view.network !== "off" ? view.network : false,
 					provider: "host",
 					extensions: false,
 				}),

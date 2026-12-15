@@ -1,10 +1,12 @@
 import { spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { join } from "node:path";
 import type { JouzuPaths } from "../paths.js";
 import { generatedDirectories, openWorkspace } from "./inspect.js";
+import { openProxy } from "./network.js";
 
 // No live project mount. Commands only see a filtered, read-only export and a private build tree.
-async function execute(source: string, command: string, signal?: AbortSignal): Promise<string> {
+async function execute(source: string, command: string, signal?: AbortSignal, proxy?: string): Promise<string> {
 	if (signal?.aborted) throw new Error("SANDBOX_CANCELLED");
 	const args = [
 		"--unshare-all",
@@ -67,6 +69,25 @@ async function execute(source: string, command: string, signal?: AbortSignal): P
 		"--setenv",
 		"LANG",
 		"C.UTF-8",
+		...(proxy
+			? [
+					"--ro-bind",
+					proxy,
+					"/connect.sock",
+					"--ro-bind",
+					"/etc/ssl/certs/ca-certificates.crt",
+					"/etc/ssl/certs/ca-certificates.crt",
+					"--setenv",
+					"HTTPS_PROXY",
+					"http://127.0.0.1:8181",
+					"--setenv",
+					"https_proxy",
+					"http://127.0.0.1:8181",
+					"--setenv",
+					"SSL_CERT_FILE",
+					"/etc/ssl/certs/ca-certificates.crt",
+				]
+			: []),
 		"--",
 		"/usr/bin/prlimit",
 		"--nproc=256",
@@ -79,7 +100,17 @@ async function execute(source: string, command: string, signal?: AbortSignal): P
 		"--noprofile",
 		"--norc",
 		"-c",
-		'cp -R /src/. . && exec /bin/bash --noprofile --norc -c "$1"',
+		[
+			...(proxy
+				? [
+						"socat TCP4-LISTEN:8181,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/connect.sock &",
+						"bridge=$!",
+						"for i in {1..100}; do if (echo >/dev/tcp/127.0.0.1/8181) 2>/dev/null; then break; fi; sleep 0.01; done",
+						'kill -0 "$bridge" && (echo >/dev/tcp/127.0.0.1/8181) || exit 125',
+					]
+				: []),
+			'cp -R /src/. . && exec /bin/bash --noprofile --norc -c "$1"',
+		].join("\n"),
 		"jouzu",
 		command,
 	];
@@ -120,18 +151,25 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 	const include = process.env.JOUZU_SANDBOX_INCLUDE;
 	if (include)
 		for (const name of include.split(",")) if (!omit.delete(name)) throw new Error("SANDBOX_INVALID_INCLUDE");
+	const network = process.env.JOUZU_SANDBOX_NETWORK ?? "off";
+	if (network !== "off" && network !== "public-443") throw new Error("SANDBOX_INVALID_NETWORK");
 	const workspace = await openWorkspace(directory, paths);
 	async function shell(command: string, signal?: AbortSignal, probe = false) {
-		const source = await mkdtemp("/tmp/jz-source-");
+		const staging = await mkdtemp("/tmp/jz-source-");
+		const source = join(staging, "project");
+		let proxy: Awaited<ReturnType<typeof openProxy>> | undefined;
 		try {
+			await mkdir(source);
 			if (!probe)
 				await workspace.snapshot(source, omit, signal).catch((error) => {
 					if (signal?.aborted) throw new Error("SANDBOX_CANCELLED");
 					throw error;
 				});
-			return await execute(source, command, signal);
+			if (network === "public-443") proxy = await openProxy(staging);
+			return await execute(source, command, signal, proxy?.path);
 		} finally {
-			await rm(source, { recursive: true, force: true });
+			proxy?.close();
+			await rm(staging, { recursive: true, force: true });
 		}
 	}
 	try {
@@ -144,6 +182,7 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 		root: workspace.root,
 		identity: workspace.identity,
 		omittedDirectories: [...omit],
+		network,
 		read: workspace.read,
 		list: workspace.list,
 		write: workspace.write,

@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import childProcess, { spawnSync } from "node:child_process";
-import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	linkSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -53,6 +62,23 @@ test("restricted workspace refuses an unavailable backend", { skip: !linux }, as
 	} finally {
 		blocked.mock.restore();
 		syncBuiltinESMExports();
+	}
+});
+test("optional public proxy rejects loopback through the real sandbox bridge", {
+	skip:
+		!linux || probe.status !== 0 || !existsSync("/usr/bin/socat") || !existsSync("/etc/ssl/certs/ca-certificates.crt"),
+}, async (t) => {
+	const initial = process.env.JOUZU_SANDBOX_NETWORK;
+	try {
+		process.env.JOUZU_SANDBOX_NETWORK = "public-443";
+		const { view } = await setup(t);
+		const result = await view.shell(
+			`exec 5<>/dev/tcp/127.0.0.1/8181; printf 'CONNECT 127.0.0.1:443 HTTP/1.1\\r\\nHost: fixture\\r\\n\\r\\n' >&5; head -1 <&5`,
+		);
+		assert.match(result, /403 Forbidden/);
+	} finally {
+		if (initial === undefined) delete process.env.JOUZU_SANDBOX_NETWORK;
+		else process.env.JOUZU_SANDBOX_NETWORK = initial;
 	}
 });
 test("restricted tools isolate commands, descendants, secrets, and host edits", {

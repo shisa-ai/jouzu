@@ -26,7 +26,13 @@ export function permissions(view: Inspection, paths: JouzuPaths, clock = Date.no
 	const session = randomUUID();
 	const profile = "shell" in view ? "restricted" : "inspect";
 	const project = digest([view.root, view.identity]);
-	const policy = digest([1, profile, project, "omittedDirectories" in view ? view.omittedDirectories : []]);
+	const policy = digest([
+		1,
+		profile,
+		project,
+		"omittedDirectories" in view ? view.omittedDirectories : [],
+		"network" in view ? view.network : "off",
+	]);
 	const temporary = new Map<string, Grant>();
 	const grants = join(paths.stateDir, "sandbox", "grants"),
 		audit = join(paths.stateDir, "sandbox", "audit");

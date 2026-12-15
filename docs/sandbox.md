@@ -30,6 +30,12 @@ This requires `/usr/bin/bwrap` with user namespaces and `--disable-userns`, Bash
 
 To keep large checkouts within the copy limits, the shell skips directories named `node_modules`, `dist`, `target`, `coverage`, `.venv` and `__pycache__`. This applies at any depth, including tracked directories with those names. Set `JOUZU_SANDBOX_INCLUDE=node_modules,dist` to include those two directories, for example. Check `omittedDirectories` with `--sandbox-status`. Inclusion does not restore links or protected files. If `SANDBOX_COPY_BYTE_LIMIT`, `SANDBOX_COPY_ENTRY_LIMIT` or `SANDBOX_COPY_DEPTH_LIMIT` appears, start in a smaller project directory or remove includes.
 
+## Allow public connections on port 443
+
+For tools that honor `HTTPS_PROXY`, set `JOUZU_SANDBOX_NETWORK=public-443` with `JOUZU_SANDBOX=restricted`. The default is `off`. This option requires `socat` and `/etc/ssl/certs/ca-certificates.crt`. Check the selected mode with `--sandbox-status`.
+
+Commands still run in a separate network namespace. A host proxy accepts HTTP CONNECT for TCP port 443 only. It resolves names on the host, rejects private, loopback, link-local, reserved and host interface addresses, and connects to a checked IPv4 address. Clients that ignore the proxy have no direct internet route. The proxy does not inspect encrypted traffic, require TLS inside the tunnel or prevent uploads. Publicly numbered internal services and public addresses forwarded back to local services can still be reachable. DNS queries and readable project data can leave the machine. Keep networking off for sensitive work.
+
 ## Grant one additional file
 
 Use an absolute path without links. The parent must qualify as an inspection root: use a separate project or shared directory, not your home directory or a directory containing Jouzu state. A grant covers the exact text revision for `inspect_read` in the selected profile. It does not add the file to the shell copy. Name the path in your prompt. Protected paths remain blocked.
