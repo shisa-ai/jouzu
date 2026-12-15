@@ -1,0 +1,80 @@
+import { join } from "node:path";
+import {
+	createAgentSession,
+	createExtensionRuntime,
+	defineTool,
+	ModelRuntime,
+	type ResourceLoader,
+	SessionManager,
+	SettingsManager,
+} from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import type { JouzuPaths } from "../paths.js";
+import type { Inspection } from "./inspect.js";
+
+// No discovery: a project extension can run host code before a tool-call hook exists.
+function isolatedResources(): ResourceLoader {
+	const runtime = createExtensionRuntime();
+	return {
+		getExtensions: () => ({ extensions: [], errors: [], runtime }),
+		getSkills: () => ({ skills: [], diagnostics: [] }),
+		getPrompts: () => ({ prompts: [], diagnostics: [] }),
+		getThemes: () => ({ themes: [], diagnostics: [] }),
+		getAgentsFiles: () => ({ agentsFiles: [] }),
+		getSystemPrompt: () => undefined,
+		getSystemPromptSource: () => undefined,
+		getAppendSystemPrompt: () => [],
+		getAppendSystemPromptSources: () => [],
+		async extendResources() {
+			throw new Error("SANDBOX_RESOURCES_DISABLED");
+		},
+		async reload() {},
+	};
+}
+export async function inspectionSession(view: Inspection, paths: JouzuPaths, selection?: string) {
+	const tools = [
+		{ name: "inspect_read", description: "Read a workspace text file up to 4 MiB.", run: view.read },
+		{
+			name: "inspect_list",
+			description: "List up to 500 workspace entries. Use . for the root.",
+			run: async (path: string) => JSON.stringify(await view.list(path)),
+		},
+	].map(({ name, description, run }) =>
+		defineTool({
+			name,
+			label: name,
+			description,
+			promptSnippet: description,
+			parameters: Type.Object({ path: Type.String() }),
+			async execute(_id, { path }) {
+				return { content: [{ type: "text" as const, text: await run(path) }], details: undefined };
+			},
+		}),
+	);
+	const modelRuntime = await ModelRuntime.create({
+		authPath: join(paths.agentDir, "auth.json"),
+		modelsPath: join(paths.agentDir, "models.json"),
+	});
+	const split = selection?.indexOf("/") ?? -1;
+	const model =
+		selection && split > 0 ? modelRuntime.getModel(selection.slice(0, split), selection.slice(split + 1)) : undefined;
+	if (selection && !model) throw new Error("SANDBOX_UNKNOWN_MODEL");
+	const names = tools.map((tool) => tool.name);
+	const { session } = await createAgentSession({
+		cwd: view.root,
+		agentDir: paths.agentDir,
+		modelRuntime,
+		model,
+		resourceLoader: isolatedResources(),
+		settingsManager: SettingsManager.inMemory(),
+		sessionManager: SessionManager.inMemory(view.root),
+		tools: names,
+		customTools: tools,
+	});
+	const active = session.getActiveToolNames();
+	if (active.length !== names.length || !names.every((name) => active.includes(name))) {
+		await session.dispose();
+		throw new Error("SANDBOX_TOOL_MISMATCH");
+	}
+	return session;
+}
