@@ -144,16 +144,19 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 			}
 		});
 	}
-	async function snapshot(dest: string, omit: ReadonlySet<string>, signal?: AbortSignal) {
-		let remaining = 128 * 1024 * 1024,
-			count = 20000;
+	async function snapshot(
+		dest: string,
+		omit: ReadonlySet<string>,
+		budget: { bytes: number; entries: number },
+		signal?: AbortSignal,
+	) {
 		async function visit(path: string, out: string, depth: number) {
 			if (depth > 64) throw new SnapshotLimit("SANDBOX_COPY_DEPTH_LIMIT");
 			await access(path, true, async (dir) => {
 				if (depth) await mkdir(out);
 				for await (const entry of await opendir(fdPath(dir))) {
 					signal?.throwIfAborted();
-					if (--count < 0) throw new SnapshotLimit("SANDBOX_COPY_ENTRY_LIMIT");
+					if (--budget.entries < 0) throw new SnapshotLimit("SANDBOX_COPY_ENTRY_LIMIT");
 					if (entry.isDirectory() && omit.has(entry.name)) continue;
 					if (privateName.test(entry.name) || (!entry.isDirectory() && !entry.isFile())) continue;
 					const src = join(path, entry.name),
@@ -168,8 +171,8 @@ export async function openWorkspace(directory: string, paths: JouzuPaths) {
 					if (stat.nlink !== 1) continue;
 					await access(src, false, async (file) => {
 						const { size, mode } = await file.stat();
-						remaining -= size;
-						if (remaining < 0) throw new SnapshotLimit("SANDBOX_COPY_BYTE_LIMIT");
+						budget.bytes -= size;
+						if (budget.bytes < 0) throw new SnapshotLimit("SANDBOX_COPY_BYTE_LIMIT");
 						const bytes = Buffer.alloc(size);
 						let off = 0;
 						while (off < size) {

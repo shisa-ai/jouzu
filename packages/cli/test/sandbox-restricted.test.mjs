@@ -273,6 +273,59 @@ test("staging requires reviewed file and index revisions and respects Git locks"
 	await stageView.gitStage(name, after, before);
 	assert.equal(git("show", `:${name}`), "old\n");
 });
+test("shared inputs stay pinned, filtered, read-only and separate from the project", {
+	skip: !linux || probe.status !== 0,
+}, async (t) => {
+	const { root, paths, base, view: plain } = await setup(t);
+	const shared = join(base, "shared");
+	mkdirSync(shared);
+	writeFileSync(join(shared, "data"), "original");
+	writeFileSync(join(shared, ".env"), "secret");
+	symlinkSync(join(base, "outside"), join(shared, "link"));
+	linkSync(join(base, "outside"), join(shared, "alias"));
+	symlinkSync(shared, join(base, "redirect"));
+	const previous = process.env.JOUZU_SANDBOX_SHARED;
+	async function open(path) {
+		try {
+			process.env.JOUZU_SANDBOX_SHARED = path;
+			return await openRestricted(root, paths);
+		} finally {
+			if (previous === undefined) delete process.env.JOUZU_SANDBOX_SHARED;
+			else process.env.JOUZU_SANDBOX_SHARED = previous;
+		}
+	}
+	for (const path of [root, base, paths.stateDir, "../shared", join(base, "redirect")])
+		await assert.rejects(open(path), /SANDBOX/);
+	const view = await open(shared);
+	t.after(() => view.close());
+	const session = await sandboxSession(view, paths);
+	t.after(() => session.dispose());
+	const call = async (name, path) =>
+		(await session.agent.state.tools.find((tool) => tool.name === name).execute("shared", { path, source: "shared" }))
+			.content[0].text;
+	assert.equal(await plain.shell("test ! -e /shared"), "");
+	assert.equal(await call("inspect_read", "data"), "original");
+	assert.deepEqual(JSON.parse(await call("inspect_list", ".")), ["data"]);
+	for (const path of [".env", "link", "alias", "../outside", join(root, "file")])
+		await assert.rejects(call("inspect_read", path), /SANDBOX/);
+	await assert.rejects(view.write(join(shared, "data"), "changed"), /SANDBOX/);
+	renameSync(shared, `${shared}-old`);
+	mkdirSync(shared);
+	writeFileSync(join(shared, "data"), "replacement");
+	assert.equal(await call("inspect_read", "data"), "original");
+	assert.equal(
+		await view.shell(
+			"set -eu; test ! -e /shared/.env; test ! -e /shared/link; test ! -e /shared/alias; if (echo changed > /shared/data) 2>/dev/null; then exit 1; fi; cat /shared/data",
+		),
+		"original",
+	);
+	const replacement = await open(shared);
+	t.after(() => replacement.close());
+	const { permissions } = await import("../dist/sandbox/permissions.js");
+	assert.notEqual(permissions(view, paths).policy, permissions(replacement, paths).policy);
+	assert.equal(readFileSync(join(shared, "data"), "utf8"), "replacement");
+});
+
 test("an offline project can install, build and test without sharing the host cache or retaining generated files", {
 	skip: !linux || probe.status !== 0 || !existsSync("/usr/bin/node") || !existsSync("/usr/bin/npm"),
 }, async (t) => {

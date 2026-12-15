@@ -2,8 +2,13 @@ import type { CatalogBundle } from "../locale-catalog.js";
 import { loadMetadata } from "../metadata.js";
 import type { JouzuPaths } from "../paths.js";
 import { configurePiProcess } from "../runtime.js";
-import { openInspection } from "./inspect.js";
+import { type Inspection, openInspection } from "./inspect.js";
 import { permissions } from "./permissions.js";
+import type { Restricted } from "./restricted.js";
+
+function sharedRoot(view: Inspection | Restricted) {
+	return "shared" in view ? view.shared?.root : undefined;
+}
 
 export async function runSandbox(profile: string, args: string[], paths: JouzuPaths, catalog: CatalogBundle) {
 	if (profile !== "inspect" && profile !== "restricted")
@@ -34,7 +39,7 @@ export async function runSandbox(profile: string, args: string[], paths: JouzuPa
 			'SANDBOX_USAGE: jz --sandbox-status | jz --model provider/id -p "prompt" | jz --model provider/id --mode rpc | jz --model provider/id --interactive | jz --model provider/id acp',
 		);
 	const open = profile === "inspect" ? openInspection : (await import("./restricted.js")).openRestricted;
-	const view = await open(process.cwd(), paths);
+	const view: Inspection | Restricted = await open(process.cwd(), paths);
 	try {
 		const access = permissions(view, paths);
 		const expected = process.env.JOUZU_SANDBOX_EXPECTED_POLICY;
@@ -70,6 +75,7 @@ export async function runSandbox(profile: string, args: string[], paths: JouzuPa
 					reviewer: access.reviewer,
 					grants: access.rules(),
 					root: view.root,
+					shared: sharedRoot(view),
 					backend: profile === "inspect" ? "linux-dirfd" : "linux-bubblewrap",
 					shell: profile === "restricted",
 					...("omittedDirectories" in view ? { omittedDirectories: view.omittedDirectories } : {}),

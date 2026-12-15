@@ -177,10 +177,11 @@ test("sandbox reviewer gets only project reads, no parent history or extra grant
 		if (JSON.stringify(data.messages).includes("cancel-review")) controller.abort();
 		const names = data.tools.map((tool) => tool.function.name).sort();
 		if (names.includes("workspace_review")) return [{ name: "workspace_review", args: { task: "review the project" } }];
-		requests.push({ names, messages: data.messages });
+		requests.push({ names, messages: data.messages, tools: data.tools });
 		return [
 			{ name: "inspect_read", args: { path: "edited.txt" } },
 			{ name: "inspect_read", args: { path: outside } },
+			{ name: "inspect_read", args: { path: "notes", source: "shared" } },
 			{ name: "workspace_write", args: { path: "edited.txt", content: "changed" } },
 			{ name: "workspace_shell", args: { command: "false" } },
 		];
@@ -193,7 +194,9 @@ test("sandbox reviewer gets only project reads, no parent history or extra grant
 	const { openInspection } = await import("../dist/sandbox/inspect.js");
 	const { sandboxSession } = await import("../dist/sandbox/pi.js");
 	const { permissions } = await import("../dist/sandbox/permissions.js");
-	const view = await openInspection(f.workspace, f.paths);
+	const shared = await openInspection(dirname(outside), f.paths);
+	t.after(() => shared.close());
+	const view = { ...(await openInspection(f.workspace, f.paths)), shared };
 	t.after(() => view.close());
 	const ordinary = permissions(view, f.paths);
 	const access = permissions(view, f.paths, Date.now, "read");
@@ -204,6 +207,8 @@ test("sandbox reviewer gets only project reads, no parent history or extra grant
 	await session.prompt("parent-only context", { expandPromptTemplates: false });
 	assert.equal(requests.length, 2);
 	assert.deepEqual(requests[0].names, ["inspect_list", "inspect_read"]);
+	for (const tool of requests[0].tools) assert.equal(tool.function.parameters.properties.source, undefined);
+	assert.match(results.get("call_2"), /SANDBOX_PATH_DENIED/);
 	assert.doesNotMatch(JSON.stringify(requests), /parent-only context|private notes/);
 	assert.match(JSON.stringify(requests[1].messages), /before/);
 	assert.match(results.get("call_1"), /SANDBOX_PATH_DENIED/);

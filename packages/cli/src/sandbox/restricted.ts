@@ -55,7 +55,7 @@ const reviewScript = [
 
 // Shell commands see only a filtered export. Review runs a fixed offline command with read-only descriptors.
 type Operation =
-	| { source: string; command: string; proxy?: string; pipe?: ServerPipe }
+	| { source: string; shared?: string; command: string; proxy?: string; pipe?: ServerPipe }
 	| { name: string; file: number; index: number; objects: number; stage?: [string, string] | [string, string, string] };
 async function execute(operation: Operation, signal?: AbortSignal): Promise<string> {
 	const proxy = "proxy" in operation ? operation.proxy : undefined;
@@ -104,6 +104,7 @@ async function execute(operation: Operation, signal?: AbortSignal): Promise<stri
 		"--dir",
 		"/tmp/home",
 		...("source" in operation ? ["--ro-bind", operation.source, "/src"] : []),
+		...("shared" in operation && operation.shared ? ["--ro-bind", operation.shared, "/shared"] : []),
 		"--size",
 		"536870912",
 		"--tmpfs",
@@ -277,19 +278,47 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 	if (server !== undefined && (!server.trim() || Buffer.byteLength(server) > 8192))
 		throw new Error("SANDBOX_MCP_INVALID");
 	const workspace = await openWorkspace(directory, paths);
+	const selected = process.env.JOUZU_SANDBOX_SHARED;
+	let shared: typeof workspace | undefined;
+	if (selected !== undefined) {
+		try {
+			if (!selected.startsWith("/")) throw new Error("SANDBOX_PATH_DENIED");
+			shared = await openWorkspace(selected, paths);
+			if (
+				shared.root !== selected ||
+				selected === workspace.root ||
+				selected.startsWith(`${workspace.root}/`) ||
+				workspace.root.startsWith(`${selected}/`)
+			)
+				throw new Error("SANDBOX_PATH_DENIED");
+		} catch {
+			await Promise.all([workspace.close(), shared?.close()]);
+			throw new Error("SANDBOX_PATH_DENIED");
+		}
+	}
+	async function closeRoots() {
+		await Promise.all([workspace.close(), shared?.close()]);
+	}
 	async function shell(command: string, signal?: AbortSignal, probe = false, pipe?: ServerPipe) {
 		const staging = await mkdtemp("/tmp/jz-source-");
 		const source = join(staging, "project");
 		let proxy: Awaited<ReturnType<typeof openProxy>> | undefined;
 		try {
 			await mkdir(source);
-			if (!probe)
-				await workspace.snapshot(source, omit, signal).catch((error) => {
+			const extra = shared ? join(staging, "shared") : undefined;
+			if (extra) await mkdir(extra);
+			if (!probe) {
+				const budget = { bytes: 128 * 1024 * 1024, entries: 20000 };
+				try {
+					await workspace.snapshot(source, omit, budget, signal);
+					if (shared && extra) await shared.snapshot(extra, omit, budget, signal);
+				} catch (error) {
 					if (signal?.aborted) throw new Error("SANDBOX_CANCELLED");
 					throw error;
-				});
+				}
+			}
 			if (network === "public-443") proxy = await openProxy(staging);
-			return await execute({ source, command, proxy: proxy?.path, pipe }, signal);
+			return await execute({ source, shared: extra, command, proxy: proxy?.path, pipe }, signal);
 		} finally {
 			proxy?.close();
 			await rm(staging, { recursive: true, force: true });
@@ -298,7 +327,7 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 	try {
 		await shell("true", undefined, true);
 	} catch {
-		await workspace.close();
+		await closeRoots();
 		throw new Error("SANDBOX_BACKEND_UNAVAILABLE");
 	}
 	const lifetime = new AbortController();
@@ -317,10 +346,19 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 	async function shutdown() {
 		lifetime.abort();
 		await Promise.allSettled(pending);
-		await workspace.close();
+		await closeRoots();
 	}
+	const inputs = shared;
 	return {
 		root: workspace.root,
+		shared: inputs
+			? {
+					root: inputs.root,
+					identity: inputs.identity,
+					read: (path: string) => run(() => inputs.read(path)),
+					list: (path: string) => run(() => inputs.list(path)),
+				}
+			: undefined,
 		identity: workspace.identity,
 		omittedDirectories: [...omit],
 		network,

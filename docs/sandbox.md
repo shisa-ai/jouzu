@@ -37,6 +37,18 @@ This requires `/usr/bin/bwrap` with user namespaces and `--disable-userns`, Bash
 
 To keep large checkouts within the copy limits, the shell skips directories named `node_modules`, `dist`, `target`, `coverage`, `.venv` and `__pycache__`. This applies at any depth, including tracked directories with those names. Set `JOUZU_SANDBOX_INCLUDE=node_modules,dist` to include those two directories, for example. Check `omittedDirectories` with `--sandbox-status`. Inclusion does not restore links or protected files. If `SANDBOX_COPY_BYTE_LIMIT`, `SANDBOX_COPY_ENTRY_LIMIT` or `SANDBOX_COPY_DEPTH_LIMIT` appears, start in a smaller project directory or remove includes.
 
+## Share a read-only directory with a build
+
+Set `JOUZU_SANDBOX_SHARED` to the canonical absolute path of a separate directory with `JOUZU_SANDBOX=restricted`. For example:
+
+```sh
+JOUZU_SANDBOX=restricted JOUZU_SANDBOX_SHARED=/work/fixtures jz --sandbox-status
+```
+
+Check `shared` in the result. Choose a directory outside the project that does not contain the project. The main agent can list and read files there with `source: "shared"`. Shell commands, background jobs and local MCP servers see a fresh read-only copy at `/shared`. Both directories share the shell's copy limits and exclusions. The reviewer has access only to the project.
+
+This shares a directory, not a fixed revision. New or changed files can be read during the session and sent to the provider or over an enabled network. For one specific file revision, use a read grant instead. To stop sharing the directory, close the session and start again without `JOUZU_SANDBOX_SHARED`.
+
 ## Use a local MCP server
 
 Set `JOUZU_SANDBOX_MCP` to a Bash command that starts a Model Context Protocol (MCP) server over standard input and output. For example, if your project contains `tools/server.py` and the sandbox has Python:

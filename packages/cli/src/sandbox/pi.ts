@@ -42,6 +42,7 @@ export async function sandboxSession(
 ) {
 	type Tools = import("@earendil-works/pi-coding-agent").ToolDefinition[];
 	function inspectionTools(child: boolean): Tools {
+		const shared = !child && "shared" in view ? view.shared : undefined;
 		return [
 			{
 				name: "inspect_read",
@@ -59,15 +60,32 @@ export async function sandboxSession(
 				label: name,
 				description,
 				promptSnippet: description,
-				parameters: Type.Object({ path: Type.String() }),
-				async execute(_id, { path }) {
+				parameters: Type.Object({
+					path: Type.String(),
+					...(shared
+						? {
+								source: Type.Optional(
+									Type.Union([Type.Literal("project"), Type.Literal("shared")], {
+										description:
+											"Use project (default) or shared for a path relative to the read-only input directory.",
+									}),
+								),
+							}
+						: {}),
+				}),
+				async execute(_id, input) {
+					const { path } = input;
+					const extra = "source" in input && input.source === "shared";
+					if (extra && !shared) throw new Error("SANDBOX_PATH_DENIED");
 					return {
 						content: [
 							{
 								type: "text" as const,
-								text: await access.record(child ? `reviewer.${name}` : name, { path }, (attribute) =>
-									run(path, attribute),
-								),
+								text: await access.record(child ? `reviewer.${name}` : name, input, async (attribute) => {
+									if (extra && shared)
+										return name === "inspect_read" ? shared.read(path) : JSON.stringify(await shared.list(path));
+									return run(path, attribute);
+								}),
 							},
 						],
 						details: undefined,
@@ -204,7 +222,7 @@ export async function sandboxSession(
 			defineTool({
 				name: shell,
 				label: shell,
-				description: `Run Bash in a fresh filtered copy of the project. Network: ${view.network}. Additional directory exclusions: ${JSON.stringify(view.omittedDirectories)}. Changes are discarded. Use workspace_write for persistent edits.`,
+				description: `Run Bash in a fresh filtered copy of the project. Network: ${view.network}. Read-only input mounts: ${JSON.stringify(view.shared ? ["/shared"] : [])}. Additional directory exclusions: ${JSON.stringify(view.omittedDirectories)}. Changes are discarded. Use workspace_write for persistent edits.`,
 				parameters: Type.Object({ command: Type.String() }),
 				async execute(_id, { command }, signal) {
 					return {

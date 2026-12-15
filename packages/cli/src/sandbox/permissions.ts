@@ -24,7 +24,7 @@ const idPattern = /^[0-9a-f-]{36}$/;
 
 // Additional authority is a read of one exact text revision, never a new shell mount.
 export function permissions(
-	view: Inspection,
+	view: Inspection & { shared?: Pick<Inspection, "root" | "identity"> },
 	paths: JouzuPaths,
 	clock = Date.now,
 	reviewer = process.env.JOUZU_SANDBOX_REVIEWER ?? "off",
@@ -42,6 +42,7 @@ export function permissions(
 		"git" in view ? view.git : "off",
 		...("commitIdentity" in view && view.commitIdentity ? [view.commitIdentity] : []),
 		...("mcpDigest" in view && view.mcpDigest ? [view.mcpDigest] : []),
+		...(view.shared ? [[view.shared.root, view.shared.identity]] : []),
 		...(reviewer === "read" ? ["reviewer:read"] : []),
 	]);
 	const policy = digest([settings, project]);
