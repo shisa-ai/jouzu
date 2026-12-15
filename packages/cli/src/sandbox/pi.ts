@@ -76,12 +76,12 @@ export async function sandboxSession(
 				async execute(_id, input) {
 					const { path } = input;
 					const extra = "source" in input && input.source === "shared";
-					if (extra && !shared) throw new Error("SANDBOX_PATH_DENIED");
 					return {
 						content: [
 							{
 								type: "text" as const,
 								text: await access.record(child ? `reviewer.${name}` : name, input, async (attribute) => {
+									if (extra && !shared) throw new Error("SANDBOX_PATH_DENIED");
 									if (extra && shared)
 										return name === "inspect_read" ? shared.read(path) : JSON.stringify(await shared.list(path));
 									return run(path, attribute);

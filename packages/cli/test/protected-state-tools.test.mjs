@@ -209,6 +209,9 @@ test("sandbox reviewer gets only project reads, no parent history or extra grant
 	assert.deepEqual(requests[0].names, ["inspect_list", "inspect_read"]);
 	for (const tool of requests[0].tools) assert.equal(tool.function.parameters.properties.source, undefined);
 	assert.match(results.get("call_2"), /SANDBOX_PATH_DENIED/);
+	const audit = join(f.paths.stateDir, "sandbox", "audit");
+	const receipts = readdirSync(audit).map((name) => JSON.parse(readFileSync(join(audit, name), "utf8")));
+	assert.equal(receipts.filter((r) => r.tool === "reviewer.inspect_read" && r.outcome === "denied").length, 2);
 	assert.doesNotMatch(JSON.stringify(requests), /parent-only context|private notes/);
 	assert.match(JSON.stringify(requests[1].messages), /before/);
 	assert.match(results.get("call_1"), /SANDBOX_PATH_DENIED/);

@@ -85,6 +85,82 @@ test("saved grants require matching execution settings but remain revocable", li
 		await assert.rejects(p.read(file), /SANDBOX_PATH_DENIED/);
 	}
 });
+test("grant, read and revocation receipts share attribution without recording file data", linux, async (t) => {
+	const { view, paths, file } = await setup(t);
+	let now = 1000;
+	const p = permissions(view, paths, () => now++);
+	const dir = join(paths.stateDir, "sandbox", "audit");
+	for (const scope of ["session", "project"]) {
+		const grant = await p.grant(scope, file);
+		await p.record("inspect_read", { path: file }, (attribute) => p.read(file, attribute));
+		p.revoke(grant.id);
+		await assert.rejects(p.read(file));
+		const data = readdirSync(dir)
+			.sort()
+			.map((name) => readFileSync(join(dir, name), "utf8"));
+		assert.doesNotMatch(data.join(""), /private sentinel|manual.txt|jz-grants/);
+		const matching = data.map((text) => JSON.parse(text)).filter((r) => r.grantId === grant.id);
+		assert.deepEqual(
+			matching.map((r) => r.tool),
+			["grant_read", "inspect_read", "revoke_read"],
+		);
+		assert.ok(matching.every((r) => r.source === scope && r.outcome === "success"));
+	}
+	const saved = await p.grant("project", file);
+	renameSync(dir, `${dir}-saved`);
+	writeFileSync(dir, "blocked");
+	p.revoke(saved.id);
+	await assert.rejects(p.read(file));
+	await assert.rejects(p.grant("project", file));
+	assert.deepEqual(p.rules(), []);
+});
+test("a failed final receipt rolls back new read permissions", linux, async (t) => {
+	const { view, paths, file } = await setup(t);
+	const audit = join(paths.stateDir, "sandbox", "audit");
+	for (const scope of ["session", "project"]) {
+		let tick = 0;
+		const p = permissions(view, paths, () => {
+			if (++tick === 3) {
+				renameSync(audit, `${audit}-${scope}`);
+				writeFileSync(audit, "blocked");
+			}
+			return 1000;
+		});
+		await assert.rejects(p.grant(scope, file), /SANDBOX_RECEIPT_FAILED_EFFECTS_UNKNOWN/);
+		assert.deepEqual(p.rules(), []);
+		await assert.rejects(p.read(file), /SANDBOX_PATH_DENIED/);
+		rmSync(audit);
+	}
+});
+test("audit retention evicts oldest receipts, keeps unrelated files and omits command output", linux, async (t) => {
+	const { view, paths } = await setup(t);
+	let now = 999;
+	const p = permissions(view, paths, () => now++);
+	await p.record("inspect_list", {}, async () => true);
+	const dir = join(paths.stateDir, "sandbox", "audit");
+	const [first] = readdirSync(dir);
+	writeFileSync(join(dir, "unrelated"), "preserve");
+	for (let i = 0; i < 499; i++) writeFileSync(join(dir, `${1001 + i}-${first.slice(4)}`), "{}");
+	now = 2000;
+	await assert.rejects(
+		p.record("workspace_shell", { command: "private command" }, async () => {
+			throw new Error("SANDBOX_EXIT_7: private output");
+		}),
+	);
+	const names = readdirSync(dir);
+	assert.equal(names.length, 501);
+	assert.ok(names.includes("unrelated"));
+	assert.ok(!names.includes(first));
+	const text = readFileSync(
+		join(
+			dir,
+			names.find((name) => name.startsWith("2000-")),
+		),
+		"utf8",
+	);
+	assert.doesNotMatch(text, /private/);
+	assert.equal(JSON.parse(text).exitCode, 7);
+});
 test("tool receipts omit paths and contents and record denied calls", linux, async (t) => {
 	const { view, paths, root, file } = await setup(t);
 	writeFileSync(join(root, "source"), "private sentinel");

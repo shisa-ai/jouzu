@@ -67,9 +67,10 @@ export function permissions(
 				throw denied();
 			const entry: Grant = JSON.parse(readFileSync(path, "utf8"));
 			if (
+				typeof entry.id !== "string" ||
 				!idPattern.test(entry.id) ||
+				(entry.scope !== "global" && entry.scope !== "project") ||
 				`${entry.id}.json` !== name ||
-				!["project", "global"].includes(entry.scope) ||
 				typeof entry.file !== "string" ||
 				!Number.isSafeInteger(entry.expires)
 			)
@@ -90,27 +91,49 @@ export function permissions(
 		}
 	}
 	async function grant(scope: string, file: string) {
-		const kind = scopes.find((value) => scope === value);
-		if (!kind) throw denied();
-		const content = digest(await external(file));
-		const entry: Grant = {
-			id: randomUUID(),
-			scope: kind,
-			file,
-			content,
-			project: kind === "global" ? "*" : project,
-			profile,
-			settings,
-			expires: clock() + (kind === "once" ? 600000 : kind === "session" ? 86400000 : 2592000000),
-		};
-		if (kind === "once" || kind === "session") temporary.set(entry.id, entry);
-		else writeFilePrivateExclusive(join(grants, `${entry.id}.json`), JSON.stringify(entry), paths.stateDir);
+		const finish = begin("grant_read", { scope, file });
+		let entry: Grant;
+		try {
+			const kind = scopes.find((value) => scope === value);
+			if (!kind) throw denied();
+			const content = digest(await external(file));
+			entry = {
+				id: randomUUID(),
+				scope: kind,
+				file,
+				content,
+				project: kind === "global" ? "*" : project,
+				profile,
+				settings,
+				expires: clock() + (kind === "once" ? 600000 : kind === "session" ? 86400000 : 2592000000),
+			};
+			if (kind === "once" || kind === "session") temporary.set(entry.id, entry);
+			else writeFilePrivateExclusive(join(grants, `${entry.id}.json`), JSON.stringify(entry), paths.stateDir);
+		} catch (error) {
+			finish("failed", undefined, undefined, error);
+			throw error;
+		}
+		try {
+			finish("success", entry, digest(entry));
+		} catch (error) {
+			remove(entry);
+			throw error;
+		}
 		return describe(entry);
 	}
+	function remove(entry: Grant) {
+		if (!temporary.delete(entry.id)) unlinkSync(join(grants, `${entry.id}.json`));
+	}
 	function revoke(id: string) {
-		if (temporary.delete(id)) return;
-		if (!idPattern.test(id) || !saved().some((rule) => rule.id === id)) throw denied();
-		unlinkSync(join(grants, `${id}.json`));
+		const entry = temporary.get(id) ?? (idPattern.test(id) ? saved().find((rule) => rule.id === id) : undefined);
+		if (!entry) throw denied();
+		remove(entry);
+		// Revocation must remain available even when the audit directory is full or inaccessible.
+		try {
+			begin("revoke_read", { id })("success", entry);
+		} catch {
+			/* Access has already been removed. */
+		}
 	}
 	async function read(path: string, attribution?: (rule: Grant) => void) {
 		const file = resolve(view.root, path);
@@ -125,11 +148,11 @@ export function permissions(
 		attribution?.(grant);
 		return value;
 	}
-	async function record<T>(tool: string, input: unknown, execute: (attribute: (grant: Grant) => void) => Promise<T>) {
+	function begin(tool: string, input: unknown) {
 		ensurePrivateDirectory(paths.stateDir, audit);
 		const previous = readdirSync(audit)
 			.filter((name) => /^\d+-[a-f0-9-]{36}\.json$/.test(name))
-			.sort();
+			.sort((a, b) => Number.parseInt(a, 10) - Number.parseInt(b, 10) || a.localeCompare(b));
 		for (const name of previous.slice(0, -499)) {
 			try {
 				unlinkSync(join(audit, name));
@@ -150,37 +173,47 @@ export function permissions(
 			backend: profile === "inspect" ? "linux-dirfd" : "linux-bubblewrap",
 		};
 		writeFilePrivateExclusive(path, JSON.stringify({ ...base, outcome: "pending" }), paths.stateDir);
-		let source = "profile",
-			grantId: string | undefined,
-			outcome = "failed",
-			result: string | undefined;
-		let value: T;
-		try {
-			value = await execute((rule) => {
-				source = rule.scope;
-				grantId = rule.id;
-			});
-			outcome = "success";
-			result = digest(value);
-		} catch (error) {
-			if (error instanceof Error && error.message === "SANDBOX_PATH_DENIED") outcome = "denied";
-			if (error instanceof Error && error.message === "SANDBOX_CANCELLED") outcome = "cancelled";
-			finish();
-			throw error;
-		}
-		finish();
-		return value;
-		function finish() {
+		return (outcome: string, rule?: Grant, result?: string, error?: unknown) => {
+			const source = rule?.scope ?? "profile",
+				grantId = rule?.id;
+			const message = error instanceof Error ? error.message : "";
+			if (message === "SANDBOX_PATH_DENIED") outcome = "denied";
+			if (message === "SANDBOX_CANCELLED") outcome = "cancelled";
+			const code = /^SANDBOX_EXIT_(\d{1,3}):/.exec(message);
+			const exitCode = code ? Number(code[1]) : undefined;
+			const reason = [
+				"SANDBOX_PATH_DENIED",
+				"SANDBOX_CANCELLED",
+				"SANDBOX_TIMEOUT",
+				"SANDBOX_OUTPUT_LIMIT",
+				"SANDBOX_BACKEND_UNAVAILABLE",
+			].includes(message)
+				? message
+				: undefined;
 			try {
 				writeFilePrivateAtomic(
 					path,
-					JSON.stringify({ ...base, source, grantId, outcome, result, ended: clock() }),
+					JSON.stringify({ ...base, source, grantId, outcome, result, reason, exitCode, ended: clock() }),
 					paths.stateDir,
 				);
 			} catch {
 				throw new Error("SANDBOX_RECEIPT_FAILED_EFFECTS_UNKNOWN");
 			}
+		};
+	}
+	async function record<T>(tool: string, input: unknown, execute: (attribute: (grant: Grant) => void) => Promise<T>) {
+		const finish = begin(tool, input);
+		let grant: Grant | undefined, value: T;
+		try {
+			value = await execute((rule) => {
+				grant = rule;
+			});
+		} catch (error) {
+			finish("failed", grant, undefined, error);
+			throw error;
 		}
+		finish("success", grant, digest(value));
+		return value;
 	}
 	return { rules, grant, revoke, read, record, policy, reviewer };
 }
