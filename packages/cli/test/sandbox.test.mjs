@@ -19,8 +19,10 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { resolveCatalog } from "../dist/locale-catalog.js";
 import { resolveJouzuPaths } from "../dist/paths.js";
 import { openInspection, openWorkspace } from "../dist/sandbox/inspect.js";
+import { runSandbox } from "../dist/sandbox/launch.js";
 import { sandboxSession } from "../dist/sandbox/pi.js";
 import { sandboxRpc } from "../dist/sandbox/rpc.js";
 
@@ -217,6 +219,28 @@ test("sandbox RPC abort waits for cancellation and rejects malformed or oversize
 	await assert.rejects(sandboxRpc(session, large, output), /SANDBOX_RPC_FRAME_LIMIT/);
 });
 
+test("unsupported platform diagnostics name the required host before opening a project", async (t) => {
+	const { paths } = fixture(t);
+	const original = Object.getOwnPropertyDescriptor(process, "platform");
+	t.after(() => Object.defineProperty(process, "platform", original));
+	for (const [locale, hint] of [
+		["en", /Run .*Linux/],
+		["ja", /Linux .*実行/],
+	]) {
+		const catalog = resolveCatalog(locale).bundle;
+		for (const platform of ["win32", "darwin"]) {
+			Object.defineProperty(process, "platform", { value: platform });
+			for (const profile of ["inspect", "restricted", "workspace"]) {
+				await assert.rejects(runSandbox(profile, ["--sandbox-status"], paths, catalog), (error) => {
+					assert.match(error.message, /^SANDBOX_BACKEND_UNAVAILABLE:/);
+					assert.match(error.message, hint);
+					return true;
+				});
+			}
+		}
+	}
+});
+
 test("sandbox launch never falls through to the ordinary CLI", (t) => {
 	const { root, paths, base } = fixture(t);
 	const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
@@ -239,7 +263,14 @@ test("sandbox launch never falls through to the ordinary CLI", (t) => {
 		assert.match(result.stderr, /SANDBOX/);
 		assert.equal(result.stdout, "");
 	}
-	if (process.platform === "linux") {
+	if (process.platform !== "linux") {
+		for (const profile of ["inspect", "restricted", "workspace"]) {
+			const result = run(profile, "--sandbox-status");
+			assert.equal(result.status, 1, result.stderr);
+			assert.match(result.stderr, /SANDBOX_BACKEND_UNAVAILABLE: .*Linux/);
+			assert.equal(result.stdout, "");
+		}
+	} else {
 		const result = run("inspect", "--sandbox-status");
 		assert.equal(result.status, 0, result.stderr);
 		assert.equal(JSON.parse(result.stdout).root, root);

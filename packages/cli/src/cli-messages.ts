@@ -29,6 +29,7 @@ export const CatalogMessageId = {
 	helpUsageHeading: "jouzu.cli.help.usageHeading",
 	helpCommandsHeading: "jouzu.cli.help.commandsHeading",
 	helpCommandAcp: "jouzu.cli.help.command.acp",
+	sandboxLinux: "jouzu.cli.sandbox.linux",
 	sandboxIntro: "jouzu.cli.sandbox.intro",
 	sandboxHint: "jouzu.cli.sandbox.hint",
 	sandboxConfirm: "jouzu.cli.sandbox.confirm",

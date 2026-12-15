@@ -1,3 +1,4 @@
+jouzu-cli-sandbox-linux = 请在 Linux 上运行此沙箱配置。未启动会话。
 jouzu-cli-sandbox-intro = 沙箱：{ $profile }。Shell 网络：{ $network }。
 jouzu-cli-sandbox-hint = 输入提示、/grants、/revoke ID 或 /exit。使用 /read SCOPE /绝对路径 共享文件。范围：once、session、project、global。
 jouzu-cli-sandbox-confirm = 允许模型读取此文件吗？内容可能会发送给提供商。输入验证码以批准，留空则取消。

@@ -1,3 +1,4 @@
+import { CatalogMessageId, catalogText } from "../cli-messages.js";
 import type { CatalogBundle } from "../locale-catalog.js";
 import { loadMetadata } from "../metadata.js";
 import type { JouzuPaths } from "../paths.js";
@@ -13,6 +14,8 @@ function inputRoots(view: Inspection | Restricted) {
 export async function runSandbox(profile: string, args: string[], paths: JouzuPaths, catalog: CatalogBundle) {
 	if (profile !== "inspect" && profile !== "restricted" && profile !== "workspace")
 		throw new Error("SANDBOX_UNKNOWN_PROFILE: JOUZU_SANDBOX=inspect | restricted | workspace | off");
+	if (process.platform !== "linux")
+		throw new Error(`SANDBOX_BACKEND_UNAVAILABLE: ${catalogText(catalog, CatalogMessageId.sandboxLinux)}`);
 	const status = args.length === 1 && args[0] === "--sandbox-status";
 	const save = args.length === 3 && args[0] === "--sandbox-grant-read" && ["project", "global"].includes(args[1]);
 	const revoke = args.length === 2 && args[0] === "--sandbox-revoke";
