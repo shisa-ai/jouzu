@@ -232,6 +232,38 @@ test("a failed final receipt rolls back new read permissions", linux, async (t) 
 		rmSync(audit);
 	}
 });
+test(
+	"audit rotation preserves recent pending receipts across sessions but ages out abandoned ones",
+	linux,
+	async (t) => {
+		const { view, paths } = await setup(t);
+		const dir = join(paths.stateDir, "sandbox", "audit");
+		const first = permissions(view, paths, () => 1000);
+		let now = 2000;
+		const other = permissions(view, paths, () => now++);
+		await first.record("workspace_shell", {}, async () => {
+			const [name] = readdirSync(dir);
+			const path = join(dir, name);
+			const abandoned = join(dir, `1001-${name.slice(5)}`);
+			writeFileSync(abandoned, readFileSync(path));
+			for (let i = 0; i < 499; i++) writeFileSync(join(dir, `${1002 + i}-${name.slice(5)}`), "{}");
+			await other.record("inspect_list", {}, async () => true);
+			for (const receipt of [path, abandoned])
+				assert.equal(JSON.parse(readFileSync(receipt, "utf8")).outcome, "pending");
+			return true;
+		});
+		const completed = readdirSync(dir).find((name) => name.startsWith("1000-"));
+		assert.equal(JSON.parse(readFileSync(join(dir, completed), "utf8")).outcome, "success");
+		now += 86400000;
+		await other.record("inspect_list", {}, async () => true);
+		assert.equal(readdirSync(dir).length, 500);
+		assert.equal(
+			readdirSync(dir).some((name) => name.startsWith("1001-")),
+			false,
+		);
+	},
+);
+
 test("audit retention evicts oldest receipts, keeps unrelated files and omits command output", linux, async (t) => {
 	const { view, paths } = await setup(t);
 	let now = 999;

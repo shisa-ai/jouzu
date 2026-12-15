@@ -182,14 +182,29 @@ export function permissions(
 		const previous = readdirSync(audit)
 			.filter((name) => /^\d+-[a-f0-9-]{36}\.json$/.test(name))
 			.sort((a, b) => Number.parseInt(a, 10) - Number.parseInt(b, 10) || a.localeCompare(b));
+		const started = clock();
 		for (const name of previous.slice(0, -499)) {
+			const receipt = join(audit, name);
 			try {
-				unlinkSync(join(audit, name));
+				// Another session can still be running. Bound the grace period for crashed sessions.
+				const age = started - Number.parseInt(name, 10);
+				if (age >= 0 && age < 86400000) {
+					const info = lstatSync(receipt);
+					if (info.isFile() && info.nlink === 1 && info.size <= 32768) {
+						const text = readFileSync(receipt, "utf8");
+						try {
+							if (JSON.parse(text)?.outcome === "pending") continue;
+						} catch {
+							// The exclusive initial write may not have finished yet.
+							continue;
+						}
+					}
+				}
+				unlinkSync(receipt);
 			} catch (error) {
 				if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 			}
 		}
-		const started = clock();
 		const path = join(audit, `${started}-${randomUUID()}.json`);
 		const base = {
 			version: 1,
