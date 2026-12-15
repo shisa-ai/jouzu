@@ -158,6 +158,8 @@ async function execute(operation: Operation, signal?: AbortSignal): Promise<stri
 	];
 	return new Promise((resolve, reject) => {
 		const child = spawn("/usr/bin/bwrap", args, {
+			// A startup helper can still be waiting on the launcher before --die-with-parent takes effect.
+			detached: true,
 			cwd: "/",
 			env: {},
 			stdio: [
@@ -171,8 +173,14 @@ async function execute(operation: Operation, signal?: AbortSignal): Promise<stri
 		const chunks: Buffer[] = [];
 		let length = 0;
 		const stop = (reason: string) => {
-			failure ??= reason;
-			child.kill("SIGKILL");
+			if (failure) return;
+			failure = reason;
+			if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
+			try {
+				process.kill(-child.pid, "SIGKILL");
+			} catch {
+				child.kill("SIGKILL");
+			}
 		};
 		const abort = () => stop("SANDBOX_CANCELLED");
 		const timer = setTimeout(() => stop("SANDBOX_TIMEOUT"), 120000);

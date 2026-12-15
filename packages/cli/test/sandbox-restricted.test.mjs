@@ -81,6 +81,27 @@ test("optional public proxy rejects loopback through the real sandbox bridge", {
 		else process.env.JOUZU_SANDBOX_NETWORK = initial;
 	}
 });
+test("cancellation stops startup helpers holding launcher pipes before namespace setup", {
+	skip: !linux || probe.status !== 0,
+	timeout: 10000,
+}, async (t) => {
+	const { view } = await setup(t);
+	const spawn = childProcess.spawn;
+	const controller = new AbortController();
+	const stub = t.mock.method(childProcess, "spawn", (_exe, _args, options) => {
+		assert.equal(options.detached, true);
+		const child = spawn("/bin/bash", ["-c", "sleep 20 & echo ready; wait"], options);
+		child.stdout.once("data", () => controller.abort());
+		return child;
+	});
+	syncBuiltinESMExports();
+	try {
+		await assert.rejects(view.shell("true", controller.signal), /SANDBOX_CANCELLED/);
+	} finally {
+		stub.mock.restore();
+		syncBuiltinESMExports();
+	}
+});
 test("closing a restricted session cancels running shells and drains staging before returning", {
 	skip: !linux || probe.status !== 0,
 	timeout: 10000,
