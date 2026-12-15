@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import childProcess, { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
 	existsSync,
 	linkSync,
@@ -10,10 +11,12 @@ import {
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
+import { open } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
 import { resolveJouzuPaths } from "../dist/paths.js";
+import { stageTracked } from "../dist/sandbox/git-stage.js";
 import { sandboxSession } from "../dist/sandbox/pi.js";
 import { openRestricted } from "../dist/sandbox/restricted.js";
 
@@ -183,6 +186,30 @@ test("Git review uses literal files and ignores repository configuration", {
 	for (const path of ["folder", ".env", ".git/config", "../outside", "link/outside", "alias", "."])
 		await assert.rejects(diff(path), /SANDBOX/);
 	assert.equal(await review.shell("test ! -e .git && test ! -e /repo"), "");
+});
+test("staging rejects oversized output before publishing the object or index", { skip: !linux }, async (t) => {
+	const root = mkdtempSync("/tmp/jz-index-");
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	mkdirSync(join(root, "objects"));
+	writeFileSync(join(root, "index"), "original");
+	writeFileSync(join(root, "file"), "edit");
+	const after = createHash("sha1").update("blob 4\0edit").digest("hex");
+	const body = Buffer.alloc(768 * 1024 + 1 - 20);
+	body.write("DIRC");
+	const output = Buffer.concat([body, createHash("sha1").update(body).digest()]).toString("base64");
+	const handles = [];
+	try {
+		for (const path of [".", "index", "objects", "file"]) handles.push(await open(join(root, path), "r"));
+		await assert.rejects(
+			stageTracked(...handles, { before: "1".repeat(40), after }, async () => output),
+			/SANDBOX_PATH_DENIED/,
+		);
+		assert.equal(readFileSync(join(root, "index"), "utf8"), "original");
+		assert.equal(existsSync(join(root, "index.lock")), false);
+		assert.equal(existsSync(join(root, "objects", after.slice(0, 2))), false);
+	} finally {
+		await Promise.all(handles.map((handle) => handle.close()));
+	}
 });
 test("staging requires reviewed file and index revisions and respects Git locks", {
 	skip: !linux || probe.status !== 0,

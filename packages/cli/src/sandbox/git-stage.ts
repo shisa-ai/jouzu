@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { type FileHandle, link, lstat, mkdir, open, rename, unlink, writeFile } from "node:fs/promises";
 import { deflateSync, inflateSync } from "node:zlib";
 
+const maxIndexBytes = 768 * 1024;
 const fd = (handle: FileHandle) => `/proc/self/fd/${handle.fd}`;
 const hash = (data: Buffer) => createHash("sha1").update(data).digest("hex");
 const denied = () => new Error("SANDBOX_PATH_DENIED");
@@ -29,7 +30,7 @@ export async function stageTracked(
 	let published = false;
 	try {
 		const current = await lstat(`${fd(git)}/index`, { bigint: true });
-		if (info.dev !== current.dev || info.ino !== current.ino || info.size > 768n * 1024n) throw denied();
+		if (info.dev !== current.dev || info.ino !== current.ino || info.size > BigInt(maxIndexBytes)) throw denied();
 		const size = (await file.stat()).size;
 		if (size > 4 * 1024 * 1024) throw denied();
 		const bytes = Buffer.alloc(size);
@@ -39,6 +40,7 @@ export async function stageTracked(
 		const updated = Buffer.from(await build(), "base64");
 		if (
 			updated.length < 32 ||
+			updated.length > maxIndexBytes ||
 			updated.toString("ascii", 0, 4) !== "DIRC" ||
 			hash(updated.subarray(0, -20)) !== updated.subarray(-20).toString("hex")
 		)
