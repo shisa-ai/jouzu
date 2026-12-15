@@ -14,7 +14,8 @@ function inputRoots(view: Inspection | Restricted) {
 export async function runSandbox(profile: string, args: string[], paths: JouzuPaths, catalog: CatalogBundle) {
 	if (profile !== "inspect" && profile !== "restricted" && profile !== "workspace")
 		throw new Error("SANDBOX_UNKNOWN_PROFILE: JOUZU_SANDBOX=inspect | restricted | workspace | off");
-	if (process.platform !== "linux")
+	const nativeInspect = profile === "inspect" && (process.platform === "win32" || process.platform === "darwin");
+	if (process.platform !== "linux" && !nativeInspect)
 		throw new Error(`SANDBOX_BACKEND_UNAVAILABLE: ${catalogText(catalog, CatalogMessageId.sandboxLinux)}`);
 	const status = args.length === 1 && args[0] === "--sandbox-status";
 	const save = args.length === 3 && args[0] === "--sandbox-grant-read" && ["project", "global"].includes(args[1]);
@@ -27,6 +28,10 @@ export async function runSandbox(profile: string, args: string[], paths: JouzuPa
 	const interactive = request.length === 1 && request[0] === "--interactive";
 	if (interactive && (!process.stdin.isTTY || !process.stdout.isTTY || process.env.TERM === "dumb"))
 		throw new Error("SANDBOX_TERMINAL_REQUIRED");
+	if (nativeInspect && (save || temporary || revoke || interactive || acp))
+		throw new Error(
+			'SANDBOX_PROJECT_ONLY: jz --sandbox-status | jz --model provider/id -p "prompt" | jz --model provider/id --mode rpc',
+		);
 	const rpc = request.length === 2 && request[0] === "--mode" && request[1] === "rpc";
 	if (
 		!status &&
@@ -89,7 +94,7 @@ export async function runSandbox(profile: string, args: string[], paths: JouzuPa
 					grants: access.rules(),
 					root: view.root,
 					...inputRoots(view),
-					backend: profile === "inspect" ? "linux-dirfd" : "linux-bubblewrap",
+					backend: access.backend,
 					shell: profile !== "inspect",
 					limits: "limits" in view ? view.limits : undefined,
 					...("omittedDirectories" in view ? { omittedDirectories: view.omittedDirectories } : {}),

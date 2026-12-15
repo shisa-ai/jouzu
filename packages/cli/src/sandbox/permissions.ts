@@ -38,6 +38,7 @@ export function permissions(
 ) {
 	if (reviewer !== "off" && reviewer !== "read") throw new Error("SANDBOX_INVALID_REVIEWER");
 	const session = randomUUID();
+	const projectOnly = process.platform !== "linux";
 	const profile: Profile = "shell" in view ? (view.profile ?? "restricted") : "inspect";
 	// Derive authority from settings, independently of the operations the adapter implements.
 	const reads = ["inspect_list", "inspect_read"];
@@ -70,11 +71,14 @@ export function permissions(
 		...(reviewer === "read" ? ["reviewer:read"] : []),
 	]);
 	const policy = digest([settings, project]);
+	const backend =
+		profile === "inspect" ? (projectOnly ? `${process.platform}-handle` : "linux-dirfd") : "linux-bubblewrap";
 	const describe = (rule: Grant) => ({ ...rule, active: rule.settings === settings });
 	const temporary = new Map<string, Grant>();
 	const grants = join(paths.stateDir, "sandbox", "grants"),
 		audit = join(paths.stateDir, "sandbox", "audit");
 	function saved(onlyId?: string, targetProfile: Profile = profile) {
+		if (projectOnly) return [];
 		ensurePrivateDirectory(paths.stateDir, grants);
 		const records: Grant[] = [];
 		for (const name of onlyId ? [`${onlyId}.json`] : readdirSync(grants)) {
@@ -107,7 +111,12 @@ export function permissions(
 	}
 	const rules = () => [...temporary.values(), ...saved()].filter((rule) => rule.expires > clock()).map(describe);
 	async function external(file: string) {
-		if (!file.startsWith("/") || resolve(file) !== file || (await realpath(file).catch(() => null)) !== file)
+		if (
+			projectOnly ||
+			!file.startsWith("/") ||
+			resolve(file) !== file ||
+			(await realpath(file).catch(() => null)) !== file
+		)
 			throw denied();
 		const other = await openInspection(dirname(file), paths);
 		try {
@@ -165,6 +174,7 @@ export function permissions(
 		}
 	}
 	async function read(path: string, attribution?: (rule: Grant) => void) {
+		if (projectOnly) return view.read(path);
 		const file = resolve(view.root, path);
 		if (file === view.root || file.startsWith(`${view.root}/`)) return view.read(path);
 		const candidates = rules().filter((entry) => entry.active && entry.file === file);
@@ -228,7 +238,7 @@ export function permissions(
 						: view.network
 					: undefined,
 			started,
-			backend: profile === "inspect" ? "linux-dirfd" : "linux-bubblewrap",
+			backend,
 		};
 		writeFilePrivateExclusive(path, JSON.stringify({ ...base, outcome: "pending" }), paths.stateDir);
 		return (outcome: string, rule?: Grant, result?: string, error?: unknown) => {
@@ -273,5 +283,5 @@ export function permissions(
 		finish("success", grant, digest(value));
 		return value;
 	}
-	return { rules, revision, grant, revoke, read, record, policy, reviewer, tools, reviewerTools };
+	return { rules, revision, grant, revoke, read, record, policy, backend, reviewer, tools, reviewerTools };
 }

@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import fs from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
@@ -27,7 +27,7 @@ import { sandboxSession } from "../dist/sandbox/pi.js";
 import { sandboxRpc } from "../dist/sandbox/rpc.js";
 
 function fixture(t) {
-	const base = mkdtempSync(join(tmpdir(), "jz-inspect-"));
+	const base = mkdtempSync(join(process.platform === "win32" ? homedir() : tmpdir(), "jz-inspect-"));
 	t.after(() => rmSync(base, { recursive: true, force: true }));
 	const root = join(base, "project");
 	mkdirSync(root);
@@ -230,7 +230,7 @@ test("unsupported platform diagnostics name the required host before opening a p
 		const catalog = resolveCatalog(locale).bundle;
 		for (const platform of ["win32", "darwin"]) {
 			Object.defineProperty(process, "platform", { value: platform });
-			for (const profile of ["inspect", "restricted", "workspace"]) {
+			for (const profile of ["restricted", "workspace"]) {
 				await assert.rejects(runSandbox(profile, ["--sandbox-status"], paths, catalog), (error) => {
 					assert.match(error.message, /^SANDBOX_BACKEND_UNAVAILABLE:/);
 					assert.match(error.message, hint);
@@ -264,7 +264,17 @@ test("sandbox launch never falls through to the ordinary CLI", (t) => {
 		assert.equal(result.stdout, "");
 	}
 	if (process.platform !== "linux") {
-		for (const profile of ["inspect", "restricted", "workspace"]) {
+		if (["darwin", "win32"].includes(process.platform)) {
+			const status = run("inspect", "--sandbox-status");
+			assert.equal(status.status, 0, status.stderr);
+			const report = JSON.parse(status.stdout);
+			assert.equal(report.backend, `${process.platform}-handle`);
+			assert.deepEqual(report.tools, ["inspect_list", "inspect_read"]);
+			assert.equal(report.shell, false);
+			assert.equal(report.writes, "none");
+			assert.equal(report.network, false);
+		}
+		for (const profile of ["restricted", "workspace"]) {
 			const result = run(profile, "--sandbox-status");
 			assert.equal(result.status, 1, result.stderr);
 			assert.match(result.stderr, /SANDBOX_BACKEND_UNAVAILABLE: .*Linux/);

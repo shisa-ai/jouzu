@@ -1,14 +1,42 @@
-# Choose a sandbox profile on Linux
+# Choose a sandbox profile
 
-Sandboxing is an **opt-in preview for Linux only**. Leave `JOUZU_SANDBOX` unset or set it to `off` for an ordinary launch. If you request a profile on a system that cannot enforce it, Jouzu stops rather than starting an ordinary session.
+Sandboxing is an **opt-in preview**. Leave `JOUZU_SANDBOX` unset or set it to `off` for an ordinary launch. If you request a profile on a system that cannot enforce it, Jouzu stops rather than starting an ordinary session.
 
-Choose a profile before starting a session:
+Choose a profile before starting a session. `inspect` provides read-only project tools. The `restricted` and `workspace` execution profiles require Linux.
 
 | `JOUZU_SANDBOX` | Main agent file access by default | Shell network by default |
 | --- | --- | --- |
 | `inspect` | Read the project | No shell |
 | `restricted` | Read and edit the project | Off |
 | `workspace` | Read the project and its parent directory tree; edit only the project | Public IPv4 via a port 443 proxy |
+
+## Inspect a project on Windows or macOS
+
+On Windows or macOS, `inspect` is limited to the project directory. Start in a local project on an x64 or Arm64 system. Check the reported `root`, `backend` and `tools` before sending a prompt. Use the exact spelling and case of file names.
+
+Windows PowerShell:
+
+```powershell
+$previous = $env:JOUZU_SANDBOX
+$env:JOUZU_SANDBOX = 'inspect'
+try {
+    jz --sandbox-status
+    if ($LASTEXITCODE -eq 0) { jz --model provider/id -p 'Summarize the project' }
+} finally {
+    $env:JOUZU_SANDBOX = $previous
+}
+```
+
+macOS:
+
+```sh
+JOUZU_SANDBOX=inspect jz --sandbox-status
+JOUZU_SANDBOX=inspect jz --model provider/id -p 'Summarize the project'
+```
+
+Replace `provider/id` with a configured model. Print and text RPC sessions use a bundled helper to check file handles before returning text. The backend is `win32-handle` or `darwin-handle`. Choose a project separate from Jouzu storage and outside `AppData` or `Library`. The model cannot write files, run shell commands or request extra file grants. The host still runs the provider client and writes audit receipts. File contents can go to the provider. This limits the model’s tools, not the host process.
+
+The remaining sections describe Linux profiles.
 
 ## Work across related projects
 

@@ -89,6 +89,11 @@ async function gitControl(directory: string) {
 
 /** Pin every component. Never reopen a validated pathname through the host working directory. */
 export async function openInspection(directory: string, paths: JouzuPaths, implicitParent = false) {
+	if (process.platform === "win32" || process.platform === "darwin") {
+		if (implicitParent) throw denied();
+		const { nativeInspection } = await import("./native-inspect.js");
+		return nativeInspection(directory, paths, privateName, gitControl);
+	}
 	const { root, identity, close, read, list } = await openWorkspace(directory, paths, implicitParent);
 	return { root, identity, close, read, list };
 }

@@ -29,6 +29,7 @@ const global = [
 	/^packages\/[^/]+\/tsconfig\.json$/,
 	/^tsconfig\.base\.json$/,
 	/^upstream\//,
+	/^packages\/cli\/native\//,
 	/^scripts\/(apply-|install-|prepare-|copy-|configure-|build-|check-dist-fresh|run-tests)/,
 	/^scripts\/fixtures\//,
 ];

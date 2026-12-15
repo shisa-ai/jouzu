@@ -33,6 +33,7 @@ test("dependency, build, and shared fixture changes select every test", () => {
 		"package-lock.json",
 		"packages/cli/package.json",
 		"scripts/build-textguard.mjs",
+		"packages/cli/native/inspect/handle_windows.go",
 		"upstream/pi.lock.json",
 	])
 		assert.deepEqual(affectedTests([file], graph), {

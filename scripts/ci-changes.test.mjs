@@ -16,6 +16,8 @@ test("packaging, update, dependency, and workflow changes need full qualificatio
 		"package-lock.json",
 		"packages/cli/package.json",
 		"packages/cli/src/updater.ts",
+		"packages/cli/native/inspect/handle_darwin.go",
+		"packages/cli/src/sandbox/native-inspect.ts",
 		"packaging/launcher/runtime-source.mjs",
 		"python/jouzu/pyproject.toml",
 		"upstream/pi.lock.json",

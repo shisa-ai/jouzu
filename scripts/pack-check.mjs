@@ -316,6 +316,12 @@ for (const directory of executedDirectly ? packageDirectories : []) {
 			}
 		}
 		if (!packed.files.some((file) => file.path === "LICENSE")) throw new Error("jouzu tarball is missing LICENSE");
+		for (const target of ["darwin-arm64", "darwin-x64", "win32-arm64.exe", "win32-x64.exe"]) {
+			const path = `dist/sandbox/inspect-${target}`;
+			const helper = packed.files.find((file) => file.path === path);
+			if (!helper?.size || (process.platform !== "win32" && target.startsWith("darwin") && !(helper.mode & 0o111)))
+				throw new Error(`jouzu tarball is missing a usable ${path}`);
+		}
 		const cliEntry = packed.files.find((file) => file.path === "dist/cli.js");
 		if (!cliEntry) throw new Error("jouzu tarball is missing dist/cli.js");
 		if (process.platform !== "win32" && (cliEntry.mode & 0o111) === 0) {

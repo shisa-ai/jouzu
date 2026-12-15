@@ -31,7 +31,7 @@ A push or pull request runs:
 - `python (ubuntu-latest)`; and
 - `endurance` when the change touches flow control.
 
-It runs full qualification instead when it changes dependencies, packaging, installation, updates, the bundled Python package, `upstream/`, workflows, or release and packaging scripts. A pull request with the `full-ci` label also runs full qualification, and so does a push whose changed files cannot be listed completely. `scripts/ci-changes.mjs` classifies the changed files in the `changes` job. A release commit changes the package versions, so its push runs full qualification.
+It runs full qualification instead when it changes dependencies, packaging, installation, updates, native inspection helpers or their adapter, the bundled Python package, `upstream/`, workflows, or release and packaging scripts. A pull request with the `full-ci` label also runs full qualification, and so does a push whose changed files cannot be listed completely. `scripts/ci-changes.mjs` classifies the changed files in the `changes` job. A release commit changes the package versions, so its push runs full qualification.
 
 `ci-result` is the check for branch protection. It passes when every job passed or was skipped by the required tier or Windows-only diagnostics. Publication requires a full-qualification run on the release commit. To run one on any commit:
 

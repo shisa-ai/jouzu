@@ -9,6 +9,7 @@ const full = [
 	/^package(-lock)?\.json$/,
 	/^packages\/[^/]+\/package(-lock)?\.json$/,
 	/^packages\/cli\/camoufox-runtime\//,
+	/^packages\/cli\/(native\/|src\/sandbox\/native-inspect\.ts$)/,
 	/^packages\/cli\/release-extensions\.json$/,
 	/^packages\/cli\/src\/(updater|camoufox-adapter|release-extensions)\.ts$/,
 	/^packaging\//,
