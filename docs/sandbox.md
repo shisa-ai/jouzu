@@ -37,6 +37,18 @@ This requires `/usr/bin/bwrap` with user namespaces and `--disable-userns`, Bash
 
 To keep large checkouts within the copy limits, the shell skips directories named `node_modules`, `dist`, `target`, `coverage`, `.venv` and `__pycache__`. This applies at any depth, including tracked directories with those names. Set `JOUZU_SANDBOX_INCLUDE=node_modules,dist` to include those two directories, for example. Check `omittedDirectories` with `--sandbox-status`. Inclusion does not restore links or protected files. If `SANDBOX_COPY_BYTE_LIMIT`, `SANDBOX_COPY_ENTRY_LIMIT` or `SANDBOX_COPY_DEPTH_LIMIT` appears, start in a smaller project directory or remove includes.
 
+## Use a local MCP server
+
+Set `JOUZU_SANDBOX_MCP` to a Bash command that starts a Model Context Protocol (MCP) server over standard input and output. For example, if your project contains `tools/server.py` and the sandbox has Python:
+
+```sh
+JOUZU_SANDBOX=restricted JOUZU_SANDBOX_MCP='python3 tools/server.py' jz --model provider/id -p 'List the local MCP tools.'
+```
+
+`workspace_mcp` starts a fresh server for each tool listing or call. It uses the same filtered copy, network policy, environment and process limits as `workspace_shell`. Files written by the server disappear after the request. Server output is untrusted and may be sent to the model provider. If you allow network access, a server can send project data or make lasting remote changes. Check for side effects before retrying a failed request.
+
+Leave the variable unset to disable this tool. `--sandbox-status` shows the command digest, not the command itself. Changing the command changes which saved grants apply. The digest identifies the command text, not the contents of project scripts. Do not put credentials in the command.
+
 ## Review unstaged changes
 
 Set `JOUZU_SANDBOX_GIT=diff` with `JOUZU_SANDBOX=restricted` to enable `workspace_diff`. Run at the root of a standard Git checkout with a `.git` directory, a self-contained index and local objects. The tool compares one existing tracked regular file against its index entry. The model can see removed text as well as additions, so use this only when the indexed content can be shared with the provider.

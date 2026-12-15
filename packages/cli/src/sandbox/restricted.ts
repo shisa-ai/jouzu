@@ -1,8 +1,10 @@
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { JouzuPaths } from "../paths.js";
 import { generatedDirectories, openWorkspace } from "./inspect.js";
+import { type McpAction, requestMcp, type ServerPipe } from "./mcp.js";
 import { openProxy } from "./network.js";
 
 // A literal Git pathspec can still match a directory. Require one exact regular index entry.
@@ -53,10 +55,11 @@ const reviewScript = [
 
 // Shell commands see only a filtered export. Review runs a fixed offline command with read-only descriptors.
 type Operation =
-	| { source: string; command: string; proxy?: string }
+	| { source: string; command: string; proxy?: string; pipe?: ServerPipe }
 	| { name: string; file: number; index: number; objects: number; stage?: [string, string] | [string, string, string] };
 async function execute(operation: Operation, signal?: AbortSignal): Promise<string> {
 	const proxy = "proxy" in operation ? operation.proxy : undefined;
+	const pipe = "pipe" in operation ? operation.pipe : undefined;
 	if (signal?.aborted) throw new Error("SANDBOX_CANCELLED");
 	const args = [
 		"--unshare-all",
@@ -187,7 +190,7 @@ async function execute(operation: Operation, signal?: AbortSignal): Promise<stri
 			cwd: "/",
 			env: {},
 			stdio: [
-				"ignore",
+				pipe ? "pipe" : "ignore",
 				"pipe",
 				"pipe",
 				...("file" in operation ? [operation.file, operation.index, operation.objects] : []),
@@ -209,13 +212,30 @@ async function execute(operation: Operation, signal?: AbortSignal): Promise<stri
 		const abort = () => stop("SANDBOX_CANCELLED");
 		const timer = setTimeout(() => stop("SANDBOX_TIMEOUT"), 120000);
 		signal?.addEventListener("abort", abort, { once: true });
-		const collect = (data: Buffer) => {
+		const collect = (data: Buffer, stderr = false) => {
+			if (stderr && "file" in operation) return;
 			length += data.length;
 			if (length > 1024 * 1024) stop("SANDBOX_OUTPUT_LIMIT");
-			else chunks.push(data);
+			else if (pipe) {
+				if (stderr) pipe.onStderr(data);
+				else pipe.onStdout(data);
+			} else chunks.push(data);
 		};
-		child.stdout?.on("data", collect);
-		child.stderr?.on("data", "file" in operation ? () => {} : collect);
+		child.stdout?.on("data", (data) => collect(data));
+		child.stderr?.on("data", (data) => collect(data, true));
+		if (pipe && !child.stdin) stop("SANDBOX_BACKEND_UNAVAILABLE");
+		if (pipe && child.stdin) {
+			const stdin = child.stdin;
+			stdin.on("error", () => stop("SANDBOX_MCP_FAILED"));
+			pipe.ready({
+				write: (data) => {
+					stdin.write(data);
+				},
+				closeStdin: () => stdin.end(),
+				close: () => stop("SANDBOX_MCP_CLOSED"),
+				exited: new Promise<void>((done) => child.once("close", () => done())),
+			});
+		}
 		child.once("error", () => {
 			failure ??= "SANDBOX_BACKEND_UNAVAILABLE";
 		});
@@ -253,8 +273,11 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 		return { branch, author: `${name.trim()} <${email}>` };
 	}
 	const commitIdentity = git === "commit" ? identity() : undefined;
+	const server = process.env.JOUZU_SANDBOX_MCP;
+	if (server !== undefined && (!server.trim() || Buffer.byteLength(server) > 8192))
+		throw new Error("SANDBOX_MCP_INVALID");
 	const workspace = await openWorkspace(directory, paths);
-	async function shell(command: string, signal?: AbortSignal, probe = false) {
+	async function shell(command: string, signal?: AbortSignal, probe = false, pipe?: ServerPipe) {
 		const staging = await mkdtemp("/tmp/jz-source-");
 		const source = join(staging, "project");
 		let proxy: Awaited<ReturnType<typeof openProxy>> | undefined;
@@ -266,7 +289,7 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 					throw error;
 				});
 			if (network === "public-443") proxy = await openProxy(staging);
-			return await execute({ source, command, proxy: proxy?.path }, signal);
+			return await execute({ source, command, proxy: proxy?.path, pipe }, signal);
 		} finally {
 			proxy?.close();
 			await rm(staging, { recursive: true, force: true });
@@ -302,6 +325,14 @@ export async function openRestricted(directory: string, paths: JouzuPaths) {
 		omittedDirectories: [...omit],
 		network,
 		git,
+		mcpDigest: server ? createHash("sha256").update(server).digest("hex") : undefined,
+		mcp: server
+			? (input: McpAction, abort?: AbortSignal) =>
+					run(() => {
+						const signal = abort ? AbortSignal.any([abort, lifetime.signal]) : lifetime.signal;
+						return requestMcp(input, signal, (pipe) => shell(server, signal, false, pipe));
+					})
+			: undefined,
 		commitIdentity,
 		gitCommit: commitIdentity
 			? (

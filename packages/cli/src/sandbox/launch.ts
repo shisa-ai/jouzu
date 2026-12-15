@@ -77,6 +77,7 @@ export async function runSandbox(profile: string, args: string[], paths: JouzuPa
 					network: "network" in view && view.network !== "off" ? view.network : false,
 					git: "git" in view ? view.git : "off",
 					...("commitIdentity" in view && view.commitIdentity ? { commitIdentity: view.commitIdentity } : {}),
+					mcp: "mcpDigest" in view && view.mcpDigest ? { commandDigest: view.mcpDigest } : false,
 					provider: "host",
 					extensions: false,
 				}),

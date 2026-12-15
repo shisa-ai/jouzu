@@ -367,6 +367,86 @@ test("commit mode publishes only the reviewed staged change on the selected bran
 	await assert.rejects(commit(), /SANDBOX/);
 	git("fsck", "--full");
 });
+test("local MCP discovery and calls use fresh restricted processes and drain on close", {
+	skip: !linux || probe.status !== 0 || !existsSync("/usr/bin/python3"),
+	timeout: 15000,
+}, async (t) => {
+	const { root, paths, view: ordinary } = await setup(t);
+	assert.equal(ordinary.mcp, undefined);
+	const server = `import json,sys,os
+for line in sys.stdin:
+ r=json.loads(line)
+ if 'id' not in r: continue
+ m=r['method']
+ if m=='initialize': result=dict(protocolVersion=r['params']['protocolVersion'],serverInfo=dict(name='fixture',version='1'),capabilities=dict(tools={}))
+ elif m=='tools/list':
+  open('scratch','w').write('temporary')
+  result=dict(tools=[dict(name='check',inputSchema=dict(type='object'))])
+ elif m=='tools/call':
+  if r['params']['name']=='wait':
+   print('waiting',file=sys.stderr,flush=True)
+   import time; time.sleep(30)
+  if r['params']['name']=='loud': print('x'*1100000,file=sys.stderr,flush=True)
+  if r['params']['name']=='fail': raise Exception('private diagnostic')
+  assert not any(os.path.exists(x) for x in ['scratch','.env','.git','link','alias','../outside'])
+  assert 'JOUZU_SANDBOX_MCP' not in os.environ and 'SSH_AUTH_SOCK' not in os.environ
+  print('private diagnostic',file=sys.stderr)
+  result=dict(content=[dict(type='text',text=open('visible').read()+r['params']['arguments']['text'])])
+ else: raise Exception('unknown')
+ print(json.dumps(dict(jsonrpc='2.0',id=r['id'],result=result)),flush=True)
+`;
+	writeFileSync(join(root, "server.py"), server);
+	writeFileSync(join(root, "visible"), "read");
+	const prior = process.env.JOUZU_SANDBOX_MCP;
+	let view;
+	try {
+		process.env.JOUZU_SANDBOX_MCP = "python3 server.py";
+		view = await openRestricted(root, paths);
+	} finally {
+		if (prior === undefined) delete process.env.JOUZU_SANDBOX_MCP;
+		else process.env.JOUZU_SANDBOX_MCP = prior;
+	}
+	t.after(() => view.close());
+	const session = await sandboxSession(view, paths);
+	t.after(() => session.dispose());
+	const call = async (input) =>
+		JSON.parse(
+			(await session.agent.state.tools.find((tool) => tool.name === "workspace_mcp").execute("mcp", input)).content[0]
+				.text,
+		);
+	const tools = await call({ action: "list" });
+	assert.equal(tools[0].name, "check");
+	assert.equal(existsSync(join(root, "scratch")), false);
+	const result = await call({ action: "call", name: "check", arguments: { text: " ok" } });
+	assert.equal(result.content[0].text, "read ok");
+	assert.doesNotMatch(JSON.stringify(result), /private diagnostic/);
+	await assert.rejects(call({ action: "call" }), /SANDBOX_MCP_INVALID/);
+	await assert.rejects(call({ action: "call", name: "loud" }), /SANDBOX_OUTPUT_LIMIT/);
+	await assert.rejects(call({ action: "call", name: "fail" }), { message: "SANDBOX_MCP_FAILED" });
+	const spawn = childProcess.spawn;
+	let ready;
+	const started = new Promise((resolve) => {
+		ready = resolve;
+	});
+	const stub = t.mock.method(childProcess, "spawn", (...args) => {
+		const child = spawn(...args);
+		child.stderr.on("data", (chunk) => {
+			if (chunk.toString().includes("waiting")) ready();
+		});
+		return child;
+	});
+	syncBuiltinESMExports();
+	try {
+		const waiting = assert.rejects(call({ action: "call", name: "wait" }), /SANDBOX_CANCELLED/);
+		await started;
+		await view.close();
+		await waiting;
+	} finally {
+		stub.mock.restore();
+		syncBuiltinESMExports();
+	}
+});
+
 test("restricted jobs share shell limits, support cancellation and cannot cross sessions", {
 	skip: !linux || probe.status !== 0,
 }, async (t) => {

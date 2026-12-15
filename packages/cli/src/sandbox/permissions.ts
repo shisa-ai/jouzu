@@ -41,6 +41,7 @@ export function permissions(
 		"network" in view ? view.network : "off",
 		"git" in view ? view.git : "off",
 		...("commitIdentity" in view && view.commitIdentity ? [view.commitIdentity] : []),
+		...("mcpDigest" in view && view.mcpDigest ? [view.mcpDigest] : []),
 		...(reviewer === "read" ? ["reviewer:read"] : []),
 	]);
 	const policy = digest([settings, project]);
