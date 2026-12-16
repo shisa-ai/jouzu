@@ -859,7 +859,7 @@ export class FlowNativeRequestStore {
 				const received = new Set(
 					records.flatMap((request) =>
 						(request.sourceCapture?.members ?? [])
-							.filter((source) => nativeSourceDelivered(request, source.index))
+							.filter((source, offset) => nativeSourceDelivered(request, source.index, offset))
 							.map(nativeSourceKey),
 					),
 				);
@@ -953,7 +953,8 @@ export class FlowNativeRequestStore {
 			// adapter received. A cancelled input must not have reached it, and required content must.
 			if (
 				record.sourceCapture?.members.some(
-					(source) => cancelled.has(sourceIdentity(source)) && nativeSourceDelivered(record, source.index),
+					(source, offset) =>
+						cancelled.has(sourceIdentity(source)) && nativeSourceDelivered(record, source.index, offset),
 				)
 			)
 				throw new FlowLedgerError("identity", "Cancelled native input reached the provider adapter.");

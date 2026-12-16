@@ -342,6 +342,26 @@ test("history retirement bounds settled outcomes while preserving live and incom
 	assert.deepEqual(await f.store.snapshot(), before);
 });
 
+test("retention checks aligned model evidence without searching from the start for each source", () => {
+	const operations = Array.from({ length: 128 }, (_, i) => `input-${i}`);
+	const first = successful("first", operations);
+	const later = successful("later", operations);
+	let reads = 0;
+	for (const member of first.sourceCapture.members) {
+		const index = member.index;
+		Object.defineProperty(member, "index", {
+			get() {
+				reads++;
+				return index;
+			},
+		});
+	}
+	assert.deepEqual(supersededNativeRequests([first, later]), ["first"]);
+	assert.ok(reads <= operations.length * 3, `${reads} index reads`);
+	first.sourceCapture.model.members[1].sourceIndex = 0;
+	assert.deepEqual(supersededNativeRequests([first, later]), []);
+});
+
 test("retention preserves distinct input identities, unique observations, failures, and retry chains", () => {
 	const a = successful("a", ["first"]),
 		b = successful("b", ["second"]),

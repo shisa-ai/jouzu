@@ -21,9 +21,12 @@ const projectionOffset = (request: NativeRequest, sourceIndex: number): number =
 	request.projectionCapture?.members.findIndex((member) => member.index === sourceIndex) ?? -1;
 
 /** Whether a retained source reached the provider adapter in the content the controller retained. */
-export function nativeSourceDelivered(request: NativeRequest, sourceIndex: number): boolean {
-	const offset = sourceOffset(request, sourceIndex);
-	if (offset < 0) return false;
+export function nativeSourceDelivered(
+	request: NativeRequest,
+	sourceIndex: number,
+	offset = sourceOffset(request, sourceIndex),
+): boolean {
+	if (request.sourceCapture?.members[offset]?.index !== sourceIndex) return false;
 	const model = request.sourceCapture?.model?.members[offset];
 	return !!model && model.sourceIndex === sourceIndex && deliveredSource.has(model.status);
 }
@@ -33,9 +36,12 @@ export function nativeSourceDelivered(request: NativeRequest, sourceIndex: numbe
  * rather than retained from a submission, so `intact` is not among their statuses: they are always
  * converted from a custom message into model input.
  */
-export function nativeProjectionDelivered(request: NativeRequest, sourceIndex: number): boolean {
-	const offset = projectionOffset(request, sourceIndex);
-	if (offset < 0) return false;
+export function nativeProjectionDelivered(
+	request: NativeRequest,
+	sourceIndex: number,
+	offset = projectionOffset(request, sourceIndex),
+): boolean {
+	if (request.projectionCapture?.members[offset]?.index !== sourceIndex) return false;
 	const model = request.projectionCapture?.model?.members[offset];
 	return !!model && model.sourceIndex === sourceIndex && model.status === "converted";
 }

@@ -80,7 +80,7 @@ export class BackgroundResultProducer implements FlowProducer {
 					request.projectionCapture?.members.some(
 						(projection, offset) =>
 							matches({ index: offset, ...flowObservationOf(projection.message) }, receipt) &&
-							nativeProjectionDelivered(request, projection.index),
+							nativeProjectionDelivered(request, projection.index, offset),
 					),
 			);
 			if (observed) this.api.acknowledgeObservation(receipt.id, receipt.revision);

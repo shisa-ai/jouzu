@@ -86,12 +86,17 @@ async function deliveredNativeDecisions(
 				request.outcome !== "success"
 					? []
 					: (request.sourceCapture?.members ?? [])
-							.filter((source) => source.prompt && nativeSourceDelivered(request, source.index))
+							.filter((source, offset) => source.prompt && nativeSourceDelivered(request, source.index, offset))
 							.map((source) => source.operationId),
 			),
 		),
 	];
 	const submissions = operations.length ? await evidence.submissions.forOperations(operations) : [];
+	const byOperation = new Map<string, (typeof submissions)[number]>();
+	for (const submission of submissions) {
+		const operation = submission.dispatch?.operationId;
+		if (operation && !byOperation.has(operation)) byOperation.set(operation, submission);
+	}
 	const acknowledge = (message: { customType?: unknown; content?: unknown } | undefined) => {
 		if (message?.customType !== "jouzu-wait-context" || typeof message.content !== "string") return;
 		let items: unknown;
@@ -114,8 +119,8 @@ async function deliveredNativeDecisions(
 	};
 	for (const request of requests) {
 		if (request.outcome !== "success") continue;
-		for (const projection of request.projectionCapture?.members ?? []) {
-			if (nativeProjectionDelivered(request, projection.index)) {
+		for (const [offset, projection] of (request.projectionCapture?.members ?? []).entries()) {
+			if (nativeProjectionDelivered(request, projection.index, offset)) {
 				if (projection.message.role === "toolResult") {
 					const receipt = observedWaitToolReceipt(projection.message, toolReceipts);
 					const wait = receipt && waits.find((wait) => wait.token === receipt.token);
@@ -124,9 +129,9 @@ async function deliveredNativeDecisions(
 				} else acknowledge(projection.message);
 			}
 		}
-		for (const source of request.sourceCapture?.members ?? []) {
-			if (!source.prompt || !nativeSourceDelivered(request, source.index)) continue;
-			const submission = submissions.find((item) => item.dispatch?.operationId === source.operationId);
+		for (const [offset, source] of (request.sourceCapture?.members ?? []).entries()) {
+			if (!source.prompt || !nativeSourceDelivered(request, source.index, offset)) continue;
+			const submission = byOperation.get(source.operationId);
 			const input = submission?.dispatch?.inputs?.[source.prompt.inputIndex];
 			if (input?.kind !== "context" || source.prompt.messageIndex !== 0) continue;
 			const message = input.args[0] as { customType?: unknown; content?: unknown } | undefined;

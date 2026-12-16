@@ -97,13 +97,13 @@ export function createSubagentObservationExtension(options: { ingress(): PiSessi
 						const receipts: SubagentReadReceipt[] = [];
 						for (const native of requests) {
 							if (native.outcome !== "success") continue;
-							for (const projection of native.projectionCapture?.members ?? []) {
+							for (const [offset, projection] of (native.projectionCapture?.members ?? []).entries()) {
 								const message = projection.message;
 								if (
 									message.role !== "toolResult" ||
 									message.toolName !== "subagent" ||
 									message.isError ||
-									!nativeProjectionDelivered(native, projection.index)
+									!nativeProjectionDelivered(native, projection.index, offset)
 								)
 									continue;
 								const marker = (message as unknown as { details?: { terminalRead?: unknown } }).details?.terminalRead;

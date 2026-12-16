@@ -14,7 +14,7 @@ function observations(request: NativeRequest): string[] | undefined {
 	for (const [offset, source] of request.sourceCapture.members.entries()) {
 		const context = request.sourceCapture.context?.members[offset];
 		const model = request.sourceCapture.model?.members[offset];
-		if (context?.status !== "intact" || !model || !nativeSourceDelivered(request, source.index)) return;
+		if (context?.status !== "intact" || !model || !nativeSourceDelivered(request, source.index, offset)) return;
 		keys.push(
 			JSON.stringify([
 				"source",
@@ -34,7 +34,7 @@ function observations(request: NativeRequest): string[] | undefined {
 	}
 	for (const [offset, source] of (request.projectionCapture?.members ?? []).entries()) {
 		const model = request.projectionCapture?.model?.members[offset];
-		if (!model || !nativeProjectionDelivered(request, source.index)) return;
+		if (!model || !nativeProjectionDelivered(request, source.index, offset)) return;
 		keys.push(JSON.stringify(["projection", route, source.messageHash, model.status, model.messageHash]));
 	}
 	return keys.length ? keys : undefined;
@@ -158,6 +158,8 @@ export function retirableNativeRequests(
 			.filter((group) => group.every((record) => oldest.has(record.id)))
 			.flatMap((group) => group.map((record) => record.id)),
 	);
+	if (maxBytes === Number.POSITIVE_INFINITY)
+		return ordered.filter((record) => retiring.has(record.id)).map((record) => record.id);
 	// A few large observation snapshots can fill the byte budget before the count window.
 	// Apply the same eligibility rules under byte pressure, and keep retry chains indivisible.
 	let remainingBytes =
