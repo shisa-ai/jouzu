@@ -27,14 +27,18 @@ export async function sandboxTerminal(
 	};
 	rl.on("SIGINT", () => rl.close());
 	rl.on("close", stop);
-	function ask(label: string) {
+	function ask(label: string, signal?: AbortSignal) {
 		return new Promise<string | undefined>((resolve) => {
-			if (closed) return resolve(undefined);
-			waiting = resolve;
-			rl.question(label, (line) => {
+			if (closed || signal?.aborted || waiting) return resolve(undefined);
+			const cancel = () => finish();
+			function finish(line?: string) {
+				signal?.removeEventListener("abort", cancel);
 				waiting = undefined;
 				resolve(line);
-			});
+			}
+			waiting = finish;
+			rl.question(label, { signal }, finish);
+			signal?.addEventListener("abort", cancel, { once: true });
 		});
 	}
 	const width = () => Math.max(12, output.columns ?? 80);
@@ -58,15 +62,69 @@ export async function sandboxTerminal(
 		}
 		output.write(`${line}\n`);
 	}
+	// The isolated line prompt has no Pi keybinding router. Only a fresh
+	// response on this local input stream can authorize the pending call.
+	if (profile === "project")
+		access.setApproval(async (request, signal) => {
+			if (closed || waiting || signal.aborted) return undefined;
+			const read = request.action === "read";
+			const id = read
+				? ids.sandboxRequestRead
+				: request.action === "list"
+					? ids.sandboxRequestList
+					: ids.sandboxRequestWrite;
+			// Preserve the exact values while preventing control or bidi sequences
+			// in model-supplied text from changing the presentation of the prompt.
+			show(
+				JSON.stringify({ actor: "main", ...request }).replace(
+					/[\p{Cf}\p{Zl}\p{Zp}\u007f-\u009f]/gu,
+					(c) => `\\u{${c.codePointAt(0)?.toString(16)}}`,
+				),
+				"| ",
+			);
+			message(id);
+			const code = String(randomInt(100000, 1000000));
+			const answer = await ask(`${code}> `, signal);
+			if (!closed && !signal.aborted) {
+				if (answer === code) return "once";
+				if (read)
+					for (const scope of ["session", "project", "global"] as const)
+						if (answer === `${code} ${scope}`) return scope;
+			}
+			message(ids.sandboxCancel);
+			return undefined;
+		});
 	try {
 		message(ids.sandboxIntro, { profile, network });
 		message(ids.sandboxHint);
+		if (profile === "project") {
+			message(ids.sandboxProject);
+			show(JSON.stringify({ root: access.root }));
+		}
 		while (!closed) {
 			const line = await ask("> ");
 			if (closed || line === undefined || line === "/exit") break;
 			if (!line.trim()) continue;
 			if (line.startsWith("/")) {
 				try {
+					if (profile === "project" && line === "/permissions") {
+						message(ids.sandboxProject);
+						show(
+							JSON.stringify(
+								{
+									profile,
+									root: access.root,
+									backend: access.backend,
+									network,
+									tools: access.tools,
+									grants: access.rules(),
+								},
+								null,
+								2,
+							),
+						);
+						continue;
+					}
 					if (line === "/grants") {
 						show(JSON.stringify(access.rules(), null, 2));
 						continue;
@@ -77,7 +135,7 @@ export async function sandboxTerminal(
 						show(JSON.stringify({ revoked: id }));
 						continue;
 					}
-					const match = /^\/read (once|session|project|global) (\/.*)$/u.exec(line);
+					const match = /^\/read (once|session|project|global) ((?:\/|[A-Za-z]:\\).*)$/u.exec(line);
 					if (!match) {
 						message(ids.sandboxHint);
 						continue;
@@ -113,6 +171,7 @@ export async function sandboxTerminal(
 			}
 		}
 	} finally {
+		if (profile === "project") access.setApproval(undefined);
 		rl.off("close", stop);
 		rl.close();
 		await stopping;

@@ -55,10 +55,10 @@ const privateNames = new Set([
 	"credentials.toml",
 ]);
 const privatePattern = /^(?:\.env(?:\.[\s\S]*)?|id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?|[\s\S]*\.(?:pem|key|p12|pfx))$/i;
-function privateName(name: string) {
+export function privateName(name: string) {
 	return privateNames.has(name.toLowerCase()) || privatePattern.test(name);
 }
-const readOnlyName =
+export const readOnlyName =
 	/^(?:\.bash.*|\.zsh.*|\.profile|\.git.*|\.vscode|\.idea|\.claude|\.cursor|AGENTS\.md|CLAUDE\.md|SKILL\.md|\.envrc)$/i;
 const denied = () => new Error("SANDBOX_PATH_DENIED");
 class SnapshotLimit extends Error {}

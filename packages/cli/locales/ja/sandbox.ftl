@@ -1,4 +1,8 @@
 jouzu-cli-sandbox-linux = このサンドボックスプロファイルは Linux で実行してください。セッションは開始されませんでした。
+jouzu-cli-sandbox-project = エージェントはプロジェクト内のファイルを読み取り、編集できます。外部へのアクセスは読み取り許可がない限り確認を求めます。/permissions で確認できます。
+jouzu-cli-sandbox-request-read = 外部ファイルの読み取りを許可しますか？内容がプロバイダーに送信される場合があります。1 回だけならコードを入力します。同じ版を再利用するには空白と session、project、global のいずれかを追加します。空欄で拒否します。
+jouzu-cli-sandbox-request-list = 外部ディレクトリ内の名前を一度だけモデルに共有しますか？コードを入力すると許可し、空欄で拒否します。
+jouzu-cli-sandbox-request-write = この外部ファイルの変更を一度だけ適用しますか？パスと変更前後の内容を確認してください。コードを入力すると許可し、空欄で拒否します。
 jouzu-cli-sandbox-intro = サンドボックス: { $profile }。シェルのネットワーク: { $network }。
 jouzu-cli-sandbox-hint = メッセージ、/grants、/revoke ID または /exit を入力してください。ファイルの共有には /read SCOPE /絶対パス を使います。範囲: once、session、project、global。
 jouzu-cli-sandbox-confirm = モデルにこのファイルの読み取りを許可しますか？内容はプロバイダーに送信される場合があります。許可するにはコードを入力してください。空欄のまま確定するとキャンセルします。

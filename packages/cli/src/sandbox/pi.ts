@@ -17,6 +17,7 @@ import type { Inspection } from "./inspect.js";
 import { turnJobs } from "./jobs.js";
 import type { NativeCommand } from "./native-command.js";
 import { permissions } from "./permissions.js";
+import type { Project } from "./project.js";
 import type { Restricted } from "./restricted.js";
 
 // Keep the SDK's path resolution and mutation queue independent of the host project.
@@ -56,18 +57,22 @@ function isolatedResources(): ResourceLoader {
 	};
 }
 export async function sandboxSession(
-	view: Inspection | Restricted | NativeCommand,
+	view: Inspection | Restricted | NativeCommand | Project,
 	paths: JouzuPaths,
 	selection?: string,
 	access: ReturnType<typeof permissions> = permissions(view, paths),
 ) {
+	const project = "projectMode" in view;
 	type Tools = import("@earendil-works/pi-coding-agent").ToolDefinition[];
 	function inspectionTools(child: boolean): Tools {
 		const shared = !child && "shared" in view ? view.shared : undefined;
 		const roots = !child && "readRoots" in view ? view.readRoots : [];
-		const hint = roots.length
-			? ` Additional read-only directories (use absolute paths): ${JSON.stringify(roots.map((input) => input.root))}.`
-			: "";
+		const hint =
+			project && !child
+				? " Use canonical absolute paths outside the project. Access requires user approval."
+				: roots.length
+					? ` Additional read-only directories (use absolute paths): ${JSON.stringify(roots.map((input) => input.root))}.`
+					: "";
 		return [
 			{
 				name: "inspect_read",
@@ -98,7 +103,7 @@ export async function sandboxSession(
 							}
 						: {}),
 				}),
-				async execute(_id, input) {
+				async execute(_id, input, signal) {
 					const { path } = input;
 					const extra = "source" in input && input.source === "shared";
 					return {
@@ -106,6 +111,10 @@ export async function sandboxSession(
 							{
 								type: "text" as const,
 								text: await access.record(child ? `reviewer.${name}` : name, input, async (attribute) => {
+									if (project && !child)
+										return name === "inspect_read"
+											? access.read(path, attribute, signal)
+											: JSON.stringify(await access.list(path, signal));
 									if (extra && !shared) throw new Error("SANDBOX_PATH_DENIED");
 									if (extra && shared)
 										return name === "inspect_read" ? shared.read(path) : JSON.stringify(await shared.list(path));
@@ -265,11 +274,12 @@ export async function sandboxSession(
 					},
 				}),
 			);
-		// Pi resolves queue keys on the host. Never give its queue a model-supplied path.
-		const queue = "/dev/null/jouzu-workspace";
+	}
+	// Pi resolves queue keys on the host. Never give its queue a model-supplied path.
+	const queue = "/dev/null/jouzu-workspace";
+	if (project || "shell" in view) {
 		const edit = "workspace_edit";
 		const write = "workspace_write";
-		const shell = "workspace_shell";
 		tools.push(
 			defineTool({
 				name: edit,
@@ -281,7 +291,9 @@ export async function sandboxSession(
 					const { path, edits } = input;
 					await access.record(edit, input, () =>
 						withFileMutationQueue(queue, async () => {
-							await view.edit(path, (original) => applyEdits(id, original, edits, signal), signal);
+							const transform = (original: Buffer) => applyEdits(id, original, edits, signal);
+							if (project) await access.change(path, transform, signal);
+							else await view.edit(path, transform, signal);
 							return true;
 						}),
 					);
@@ -291,20 +303,26 @@ export async function sandboxSession(
 			defineTool({
 				name: write,
 				label: write,
-				description:
-					"Create or replace a project text file, creating missing parent directories. Changes persist on the host.",
+				description: project
+					? "Create or replace one text file in an existing directory. Use an absolute path for an external change and wait for local approval."
+					: "Create or replace a project text file, creating missing parent directories. Changes persist on the host.",
 				parameters: Type.Object({ path: Type.String(), content: Type.String() }),
 				async execute(_id, { path, content }, signal) {
 					await access.record(write, { path, content }, async () => {
 						await withFileMutationQueue(queue, () => {
 							if (signal?.aborted) throw new Error("SANDBOX_CANCELLED");
-							return view.write(path, content);
+							return project ? access.change(path, content, signal) : view.write(path, content);
 						});
 						return true;
 					});
 					return { content: [{ type: "text", text: JSON.stringify({ written: path }) }], details: undefined };
 				},
 			}),
+		);
+	}
+	if ("shell" in view) {
+		const shell = "workspace_shell";
+		tools.push(
 			defineTool({
 				name: shell,
 				label: shell,

@@ -2,13 +2,33 @@
 
 Sandboxing is an **opt-in preview**. Leave `JOUZU_SANDBOX` unset or set it to `off` for an ordinary launch. If you request a profile on a system that cannot enforce it, Jouzu stops rather than starting an ordinary session.
 
-Choose a profile before starting a session. `inspect` provides read-only project tools. `restricted` adds offline commands on Linux, macOS and Windows. Persistent edits and `workspace` require Linux.
+Choose a profile before starting a session. `inspect` provides read-only project tools. `restricted` adds offline commands on Linux, macOS and Windows. Choose `project` for persistent edits on all three systems and interactive approval outside the launch directory. `workspace` requires Linux.
 
 | `JOUZU_SANDBOX` | Main agent file access by default | Shell network by default |
 | --- | --- | --- |
 | `inspect` | Read the project | No shell |
 | `restricted` | Read the project; run commands in disposable storage; edit the project on Linux only | Off |
+| `project` | Read and edit the launch directory; ask before external file operations | Off |
 | `workspace` | Read the project and its parent directory tree; edit only the project | Public IPv4 via a port 443 proxy |
+
+## Ask before accessing files outside the project
+
+Start in the directory you want the agent to edit. Jouzu uses that directory, not the enclosing Git repository. On Linux or macOS:
+
+```sh
+JOUZU_SANDBOX=project jz --sandbox-status
+JOUZU_SANDBOX=project jz --model provider/id --interactive
+```
+
+In Windows PowerShell, set `$env:JOUZU_SANDBOX = 'project'` and run the same `jz` commands without the prefix. Use `Remove-Item Env:JOUZU_SANDBOX` afterward to return to the default. Replace `provider/id` with your model. Check `root` before sending a prompt. Use `/permissions` to review the tools and read grants.
+
+The main agent can read and edit eligible project text files without prompting. File changes persist. Use existing parent directories. For a file elsewhere, give its exact absolute path without links or `..`. The terminal shows the requested action and path. Leave the answer blank to deny it. A wrong answer, cancellation or two minutes without approval also denies access.
+
+- **Read:** Type the displayed code to allow one read. To reuse that version, type the code, a space and `session`, `project` or `global`. See [read grant scopes](#grant-one-additional-file). File contents can reach the model provider.
+- **List:** The code shares names in one directory once. It does not grant access to the files.
+- **Write or edit:** Replacing an existing file requires read permission first. Check the path and the complete `before` and `after` text, then type the new code to apply just that change. `null` means a new file. Jouzu refuses external previews over 32 KiB of encoded text. Replacement can change permissions and metadata. Avoid concurrent edits: revision checks are not a lock against other processes.
+
+Print, RPC and editor sessions cannot approve requests. Preapprove exact reads or expect denial. Protected paths remain blocked. The reviewer cannot ask. The offline shell uses the `restricted` command backend for your system, without extra roots, shared inputs, Git integration or MCP servers. File grants do not mount paths in the shell. The model can still copy text it has already read into a command or message. The policy governs model tools, not Jouzu's own configuration, provider requests or private state.
 
 ## Inspect a project on Windows or macOS
 

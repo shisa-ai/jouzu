@@ -5,13 +5,14 @@ import { dirname, join, resolve } from "node:path";
 import type { JouzuPaths } from "../paths.js";
 import { ensurePrivateDirectory, writeFilePrivateAtomic, writeFilePrivateExclusive } from "../private-fs.js";
 import { type Inspection, openInspection } from "./inspect.js";
+import { type Approval, type Change, fileVersion, pinned, projectPolicy, target } from "./project.js";
 
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 // Older lossy decoders could produce U+FFFD from invalid bytes. Keep unambiguous approvals valid.
 const textDigest = (text: string) => digest(text.includes("\uFFFD") ? ["utf8", text] : text);
 const scopes = ["once", "session", "project", "global"] as const;
 type Scope = (typeof scopes)[number];
-type Profile = "inspect" | "restricted" | "workspace";
+type Profile = "inspect" | "restricted" | "workspace" | "project";
 interface Grant {
 	id: string;
 	scope: Scope;
@@ -29,6 +30,8 @@ const idPattern = /^[0-9a-f-]{36}$/;
 export function permissions(
 	view: Inspection & {
 		profile?: "restricted" | "workspace";
+		projectMode?: true;
+		lifetime?: AbortSignal;
 		shared?: Pick<Inspection, "root" | "identity">;
 		readRoots?: readonly Pick<Inspection, "root" | "identity">[];
 	},
@@ -38,15 +41,22 @@ export function permissions(
 ) {
 	if (reviewer !== "off" && reviewer !== "read") throw new Error("SANDBOX_INVALID_REVIEWER");
 	const session = randomUUID();
-	const projectOnly = process.platform !== "linux";
+	const boundary = view.projectMode && view.lifetime ? projectPolicy(view, paths, view.lifetime) : undefined;
+	const projectOnly = process.platform !== "linux" && !boundary;
 	const native = "nativeCommand" in view && "backend" in view;
-	const profile: Profile = native || "shell" in view ? (view.profile ?? "restricted") : "inspect";
+	const profile: Profile = boundary
+		? "project"
+		: native || "shell" in view
+			? (view.profile ?? "restricted")
+			: "inspect";
 	// Derive authority from settings, independently of the operations the adapter implements.
 	const reads = ["inspect_list", "inspect_read"];
 	const reviewerTools = Object.freeze(reviewer === "read" ? [...reads] : []);
 	const allowed = [...reads];
-	if (native) allowed.push("workspace_shell");
-	else if (profile !== "inspect") {
+	if (native) {
+		allowed.push("workspace_shell");
+		if (boundary) allowed.push("workspace_edit", "workspace_write");
+	} else if (profile !== "inspect") {
 		allowed.push("workspace_edit", "workspace_job", "workspace_shell", "workspace_write");
 		const git = "git" in view ? view.git : "off";
 		if (git === "diff" || git === "stage" || git === "commit") allowed.push("workspace_diff");
@@ -98,8 +108,7 @@ export function permissions(
 				!info.isFile() ||
 				info.nlink !== 1 ||
 				info.size > 32768 ||
-				info.uid !== process.getuid?.() ||
-				(info.mode & 0o077) !== 0
+				(process.platform !== "win32" && (info.uid !== process.getuid?.() || (info.mode & 0o077) !== 0))
 			)
 				throw denied();
 			const entry: Grant = JSON.parse(readFileSync(path, "utf8"));
@@ -121,12 +130,12 @@ export function permissions(
 	async function external(file: string) {
 		if (
 			projectOnly ||
-			!file.startsWith("/") ||
+			(boundary ? !target(view.root, file).external : !file.startsWith("/")) ||
 			resolve(file) !== file ||
 			(await realpath(file).catch(() => null)) !== file
 		)
 			throw denied();
-		const other = await openInspection(dirname(file), paths);
+		const other = boundary ? await pinned(dirname(file), paths) : await openInspection(dirname(file), paths);
 		try {
 			return await other.read(file);
 		} finally {
@@ -134,14 +143,15 @@ export function permissions(
 		}
 	}
 	const revision = async (file: string) => textDigest(await external(file));
-	async function grant(scope: string, file: string, expectedRevision?: string) {
+	async function grant(scope: string, file: string, expectedRevision?: string, signal?: AbortSignal) {
 		const finish = begin("grant_read", { scope, file });
 		let entry: Grant;
 		try {
 			const kind = scopes.find((value) => scope === value);
 			if (!kind) throw denied();
 			const content = await revision(file);
-			if (expectedRevision !== undefined && content !== expectedRevision) throw denied();
+			if (signal?.aborted || view.lifetime?.aborted || (expectedRevision !== undefined && content !== expectedRevision))
+				throw denied();
 			entry = {
 				id: randomUUID(),
 				scope: kind,
@@ -181,18 +191,35 @@ export function permissions(
 			/* Access has already been removed. */
 		}
 	}
-	async function read(path: string, attribution?: (rule: Grant) => void) {
-		if (projectOnly) return view.read(path);
+	async function read(path: string, attribution?: (rule: Grant) => void, signal?: AbortSignal) {
+		if (projectOnly || (boundary && !target(view.root, path).external)) return view.read(path);
 		const file = resolve(view.root, path);
 		if (file === view.root || file.startsWith(`${view.root}/`)) return view.read(path);
 		const candidates = rules().filter((entry) => entry.active && entry.file === file);
-		if (!candidates.length) throw denied();
-		const value = await external(file);
-		const content = textDigest(value);
-		const grant = candidates.find((entry) => entry.content === content);
-		if (!grant || !rules().some((rule) => rule.id === grant.id && digest(rule) === digest(grant))) throw denied();
-		if (grant.scope === "once" && !temporary.delete(grant.id)) throw denied();
-		attribution?.(grant);
+		const value = candidates.length ? await external(file) : undefined;
+		const matched = value === undefined ? undefined : candidates.find((entry) => entry.content === textDigest(value));
+		if (!matched || value === undefined) {
+			if (!boundary?.canAsk()) throw denied();
+			const parent = await pinned(dirname(file), paths);
+			try {
+				if ((await realpath(file).catch(() => null)) !== file) throw denied();
+				const version = await fileVersion(file);
+				if (version === null) throw denied();
+				const scope = await boundary.ask({ action: "read", path: file }, signal);
+				const value = await parent.read(file);
+				if ((await fileVersion(file)) !== version) throw denied();
+				if (signal?.aborted || view.lifetime?.aborted) throw denied();
+				const rule = await grant(scope, file, textDigest(value), signal);
+				if (scope === "once") temporary.delete(rule.id);
+				attribution?.(rule);
+				return value;
+			} finally {
+				await parent.close();
+			}
+		}
+		if (!rules().some((rule) => rule.id === matched.id && digest(rule) === digest(matched))) throw denied();
+		if (matched.scope === "once" && !temporary.delete(matched.id)) throw denied();
+		attribution?.(matched);
 		return value;
 	}
 	function begin(tool: string, input: unknown, revoked?: Grant) {
@@ -291,5 +318,37 @@ export function permissions(
 		finish("success", grant, digest(value));
 		return value;
 	}
-	return { rules, revision, grant, revoke, read, record, policy, backend, reviewer, tools, reviewerTools };
+	function setApproval(channel?: Approval) {
+		boundary?.setApproval(
+			channel
+				? (request, signal) =>
+						record(`approve_${request.action}`, request, async () => {
+							const decision = await channel(request, signal);
+							if (signal.aborted || !decision || (request.action !== "read" && decision !== "once")) throw denied();
+							return decision;
+						})
+				: undefined,
+		);
+	}
+	async function change(path: string, change: Change, signal?: AbortSignal) {
+		if (!boundary) throw denied();
+		return boundary.change(path, change, (file) => read(file, undefined, signal), signal);
+	}
+	return {
+		rules,
+		revision,
+		grant,
+		revoke,
+		read,
+		record,
+		policy,
+		backend,
+		reviewer,
+		tools,
+		reviewerTools,
+		setApproval,
+		change,
+		list: boundary?.list ?? view.list,
+		root: view.root,
+	};
 }

@@ -1,4 +1,8 @@
 jouzu-cli-sandbox-linux = 請在 Linux 上執行此沙箱設定檔。未啟動工作階段。
+jouzu-cli-sandbox-project = 代理可以讀取和編輯專案檔案。存取專案外的內容需要確認，已授權的讀取除外。使用 /permissions 查看權限。
+jouzu-cli-sandbox-request-read = 允許讀取外部檔案嗎？內容可能傳送給提供者。輸入驗證碼允許讀取一次，或在其後加空格和 session、project 或 global 以重複讀取此版本。留空拒絕。
+jouzu-cli-sandbox-request-list = 允許模型查看一次外部目錄中的名稱嗎？輸入驗證碼允許，留空拒絕。
+jouzu-cli-sandbox-request-write = 僅套用這一次外部變更嗎？請檢查路徑和變更前後的文字。輸入驗證碼允許，留空拒絕。
 jouzu-cli-sandbox-intro = 沙箱：{ $profile }。Shell 網路：{ $network }。
 jouzu-cli-sandbox-hint = 輸入提示、/grants、/revoke ID 或 /exit。使用 /read SCOPE /絕對路徑 共用檔案。範圍：once、session、project、global。
 jouzu-cli-sandbox-confirm = 允許模型讀取此檔案嗎？內容可能會傳送給提供者。輸入驗證碼以核准，留空則取消。

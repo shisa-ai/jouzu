@@ -1,4 +1,4 @@
-// Read-only handle broker. The host applies the name and protected-root policy;
+// File handle broker. The host applies the name and protected-root policy;
 // this process verifies the filesystem object before returning any data.
 package main
 
@@ -15,7 +15,7 @@ import (
 
 var denied = errors.New("denied")
 
-type request struct{ Root, Identity, Op, Path string }
+type request struct{ Root, Identity, Op, Path, Expected, Content string }
 type response struct {
 	Identity string   `json:"identity,omitempty"`
 	Text     string   `json:"text"`
@@ -77,7 +77,7 @@ func run(q request) (response, error) {
 		out.Identity = identity
 		return out, nil
 	}
-	if q.Identity != identity || !fs.ValidPath(q.Path) || (q.Op != "list" && q.Op != "read") {
+	if q.Identity != identity || !fs.ValidPath(q.Path) || (q.Op != "list" && q.Op != "read" && q.Op != "publish") {
 		return out, denied
 	}
 	path := q.Root
@@ -91,6 +91,9 @@ func run(q request) (response, error) {
 				return out, denied
 			}
 			path = filepath.Join(path, name)
+			if q.Op == "publish" && i == len(parts)-1 {
+				return out, publish(root, dir, path, name, q, anchor.volume)
+			}
 			if q.Op == "read" && i == len(parts)-1 {
 				f, obj, err := checked(root, name, path, false, anchor.volume)
 				if err != nil {
@@ -174,7 +177,7 @@ func run(q request) (response, error) {
 
 func main() {
 	var q request
-	if json.NewDecoder(io.LimitReader(os.Stdin, 128<<10)).Decode(&q) != nil {
+	if json.NewDecoder(io.LimitReader(os.Stdin, 26<<20)).Decode(&q) != nil {
 		os.Exit(1)
 	}
 	out, err := run(q)

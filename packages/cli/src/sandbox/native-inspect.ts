@@ -23,7 +23,13 @@ interface Reply {
 	entries: string[];
 }
 // Never use a shell, PATH lookup, project cwd or provider environment for the broker.
-function request(root: string, op: string, identity?: string, path?: string) {
+function request(
+	root: string,
+	op: string,
+	identity?: string,
+	path?: string,
+	change?: { expected: string; content: string },
+) {
 	return new Promise<Reply>((accept, reject) => {
 		const child = execFile(
 			helper,
@@ -46,8 +52,15 @@ function request(root: string, op: string, identity?: string, path?: string) {
 			},
 		);
 		child.stdin?.on("error", () => reject(unavailable()));
-		child.stdin?.end(JSON.stringify({ root, op, identity, path }));
+		child.stdin?.end(JSON.stringify({ root, op, identity, path, ...change }));
 	});
+}
+
+export const nativePrivateName = (name: string) =>
+	/^(?:appdata|library|system volume information|\$recycle\.bin|ntuser\.dat|desktop\.ini)$/i.test(name);
+
+export async function publishNative(root: string, identity: string, path: string, expected: string, content: string) {
+	await request(root, "publish", identity, path, { expected, content });
 }
 
 export async function nativeInspection(
@@ -59,9 +72,7 @@ export async function nativeInspection(
 	const root = await realpath(directory);
 	const home = await realpath(homedir());
 	const volume = parse(root).root;
-	const hidden = (name: string) =>
-		privateName(name) ||
-		/^(?:appdata|library|system volume information|\$recycle\.bin|ntuser\.dat|desktop\.ini)$/i.test(name);
+	const hidden = (name: string) => privateName(name) || nativePrivateName(name);
 	if (windows && !/^[a-z]:\\$/i.test(volume)) throw denied();
 	if (contains(root, home) || root.split(sep).some(hidden) || dirname(root) === volume) throw denied();
 	const system = windows

@@ -30,6 +30,27 @@
 	{
 		"file": "packages/cli/src/sandbox/pi.ts",
 		"kind": "conditional-branch",
+		"text": " Use canonical absolute paths outside the project. Access requires user approval.",
+		"category": "model-facing",
+		"reason": "Explains external paths to the model in project file tool descriptions."
+	},
+	{
+		"file": "packages/cli/src/sandbox/pi.ts",
+		"kind": "conditional-branch",
+		"text": "Create or replace one text file in an existing directory. Use an absolute path for an external change and wait for local approval.",
+		"category": "model-facing",
+		"reason": "Describes the project write tool to the model."
+	},
+	{
+		"file": "packages/cli/src/sandbox/pi.ts",
+		"kind": "conditional-branch",
+		"text": "Create or replace a project text file, creating missing parent directories. Changes persist on the host.",
+		"category": "model-facing",
+		"reason": "Describes the Linux workspace write tool to the model."
+	},
+	{
+		"file": "packages/cli/src/sandbox/pi.ts",
+		"kind": "conditional-branch",
 		"text": " Additional read-only directories (use absolute paths): {…}.",
 		"category": "model-facing",
 		"reason": "Lists user-selected absolute paths in the main model's file tool descriptions, not an interface label."

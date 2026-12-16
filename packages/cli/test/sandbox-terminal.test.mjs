@@ -65,6 +65,52 @@ for (const locale of ["en", "ja"])
 		assert.match(text, /\| \/read global \/tmp\/untrusted/);
 		for (const line of text.split("\n")) assert.ok(terminalTextWidth(line) <= 48, line);
 	});
+for (const locale of ["en", "ja", "zh-Hans", "zh-Hant"])
+	test(`project prompt isolates local approval and handles abort: ${locale}`, async () => {
+		const input = new PassThrough(),
+			output = new PassThrough();
+		output.columns = 38;
+		let text = "",
+			approve,
+			step = 0;
+		const controller = new AbortController();
+		const access = {
+			root: "/work/日本語",
+			rules: () => [],
+			setApproval(fn) {
+				approve = fn;
+			},
+		};
+		const session = {
+			state: { messages: [] },
+			async prompt(line) {
+				assert.equal(line, "request");
+				const request = { root: access.root, path: "/other/日本語", action: "read" };
+				assert.equal(await approve(request, controller.signal), "session");
+				assert.equal(
+					await approve({ ...request, action: "write", after: "\x1b[2J\u202e" }, controller.signal),
+					undefined,
+				);
+				assert.equal(await approve({ ...request, action: "list" }, controller.signal), undefined);
+				this.state.messages.push({ role: "assistant", stopReason: "stop", content: [] });
+			},
+		};
+		output.on("data", (chunk) => {
+			text += chunk;
+			if (!chunk.toString().endsWith("> ")) return;
+			const code = text.match(/(\d{6})> $/u)?.[1];
+			const reply = ["/permissions", "request", `${code} session`, "", null, "/exit"][step++];
+			text += "\n";
+			setImmediate(() => (reply === null ? controller.abort() : input.write(`${reply}\n`)));
+		});
+		await sandboxTerminal(session, access, resolveCatalog(locale).bundle, "project", "off", input, output);
+		assert.equal(step, 6);
+		assert.equal(approve, undefined);
+		assert.equal(text.includes("\x1b") || text.includes("\u202e"), false);
+		assert.match(text, /日本語/u);
+		for (const line of text.split("\n")) assert.ok(terminalTextWidth(line) <= 38, line);
+	});
+
 test("closing input during confirmation does not grant access", async () => {
 	const input = new PassThrough(),
 		output = new PassThrough();

@@ -1,4 +1,8 @@
 jouzu-cli-sandbox-linux = Run this sandbox profile on Linux. No session started.
+jouzu-cli-sandbox-project = The agent can read and edit project files. Outside the project, it must ask unless a read grant applies. Use /permissions to review access.
+jouzu-cli-sandbox-request-read = Allow this external read? Contents may go to the provider. Enter the code for one read, or add a space and session, project or global to reuse this revision. Blank denies.
+jouzu-cli-sandbox-request-list = Share these external directory names with the model once? Enter the code to allow or leave blank to deny.
+jouzu-cli-sandbox-request-write = Apply this exact external change once? Check the path and before and after text. Enter the code to allow or leave blank to deny.
 jouzu-cli-sandbox-intro = Sandbox: { $profile }. Shell network: { $network }.
 jouzu-cli-sandbox-hint = Enter a prompt, /grants, /revoke ID or /exit. To share a file, use /read SCOPE /absolute/path. Scopes: once, session, project, global.
 jouzu-cli-sandbox-confirm = Allow the model to read this file? Its contents can go to the provider. Type the code to approve or leave blank to cancel.
