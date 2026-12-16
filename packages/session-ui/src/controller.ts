@@ -91,6 +91,9 @@ export class SessionStatusController {
 		if (!this.refreshPromise) {
 			this.refreshPromise = this.runRefreshLoop().finally(() => {
 				this.refreshPromise = undefined;
+				// A listener can queue another refresh between the last loop check and this microtask.
+				const pending = this.pendingRefresh;
+				if (pending) return this.queueRefresh(pending.ctx, pending.git, pending.runtime);
 			});
 		}
 		return this.refreshPromise;

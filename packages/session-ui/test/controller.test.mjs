@@ -81,6 +81,29 @@ test("coalesces project refreshes and publishes only typed source outcomes", asy
 	assert.deepEqual(runtimeCalls, ["/first", "/second"]);
 });
 
+test("a refresh queued by a snapshot microtask is not lost during loop cleanup", async () => {
+	const calls = [];
+	const controller = new SessionStatusController({
+		readGit: async (cwd) => {
+			calls.push(cwd);
+			return undefined;
+		},
+	});
+	let queued;
+	controller.subscribe(() => {
+		if (calls.length === 1) {
+			queueMicrotask(() => {
+				queued = controller.refreshGit(context("/second"));
+			});
+		}
+	});
+	await controller.refreshGit(context("/first"));
+	await queued;
+	assert.deepEqual(calls, ["/first", "/second"]);
+	assert.equal(controller.getSnapshot().workspace.label, "second");
+	controller.dispose();
+});
+
 test("aborts source work and suppresses updates after disposal", async () => {
 	let observedSignal;
 	const controller = new SessionStatusController({
