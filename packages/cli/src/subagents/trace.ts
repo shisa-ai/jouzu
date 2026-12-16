@@ -157,7 +157,8 @@ export async function readSessionTrace(
 		let position = offset;
 		let lineStart = offset;
 		let bytes = 0;
-		let pending = Buffer.alloc(0);
+		// Keep fragments until the newline so long records are scanned and joined only once.
+		const pending: Buffer[] = [];
 		const page = (nextOffset: number | null, notice?: string): TracePage => ({
 			records,
 			nextOffset,
@@ -169,11 +170,13 @@ export async function readSessionTrace(
 			const { bytesRead } = await file.read(chunk, 0, chunk.length, position);
 			if (!bytesRead) break;
 			position += bytesRead;
-			pending = Buffer.concat([pending, chunk.subarray(0, bytesRead)]);
+			const data = chunk.subarray(0, bytesRead);
 			let start = 0;
-			for (let end = pending.indexOf(10, start); end !== -1; end = pending.indexOf(10, start)) {
-				const line = pending.subarray(start, end).toString("utf8");
-				const nextLine = lineStart + end - start + 1;
+			for (let end = data.indexOf(10, start); end !== -1; end = data.indexOf(10, start)) {
+				const fragment = data.subarray(start, end);
+				const line = (pending.length ? Buffer.concat([...pending, fragment]) : fragment).toString("utf8");
+				pending.length = 0;
+				const nextLine = position - bytesRead + end + 1;
 				let parsed: unknown;
 				try {
 					parsed = JSON.parse(line);
@@ -194,7 +197,7 @@ export async function readSessionTrace(
 				lineStart = nextLine;
 				start = end + 1;
 			}
-			pending = pending.subarray(start);
+			if (start < bytesRead) pending.push(data.subarray(start));
 		}
 		if (position < stat.size) {
 			if (lineStart === offset) throw new Error(msg(CatalogMessageId.subagentTraceEntryTooLarge));

@@ -147,6 +147,24 @@ test("trace bounds large outputs, reports partial lines, and rejects malformed c
 	});
 });
 
+test("a multi-chunk trace entry is assembled once and resumes at the next byte boundary", async (t) => {
+	const large = message("large", { role: "user", content: "日".repeat(400000) });
+	await fixture([large, entries[0]], async (path, content) => {
+		const concat = Buffer.concat;
+		let copied = 0;
+		const spy = t.mock.method(Buffer, "concat", (...args) => {
+			const result = concat(...args);
+			copied += result.length;
+			return result;
+		});
+		const page = await readSessionTrace(path, { limit: 1 });
+		spy.mock.restore();
+		assert.ok(copied <= Buffer.byteLength(content), `${copied} bytes copied`);
+		assert.equal(page.records[0].truncated, true);
+		assert.equal((await readSessionTrace(path, { offset: page.nextOffset })).records[0].entryId, "u");
+	});
+});
+
 test("trace bounds serialized previews containing JSON escapes", async () => {
 	await fixture(
 		Array.from({ length: 10 }, (_, i) => message(String(i), { role: "user", content: '"\\\n'.repeat(30000) })),
