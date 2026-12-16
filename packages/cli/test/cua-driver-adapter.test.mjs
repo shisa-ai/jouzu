@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { createToolSearchExtension } from "@earendil-works/pi-coding-agent";
 import { StdioTransport } from "@earendil-works/pi-mcp";
+import { Text, visibleWidth } from "@earendil-works/pi-tui";
 import {
 	assistantToolCalls,
 	createQualifiedFlowSession,
@@ -12,6 +13,7 @@ import {
 } from "../../../scripts/fixtures/pi-flow-session.mjs";
 import { defaultCatalog } from "../dist/cli-messages.js";
 import { attachCuaDriver, CUA_TOOLS, cuaLaunchOptions, cuaPolicy, cuaRelay } from "../dist/cua-driver-adapter.js";
+import { loadCatalog } from "../dist/locale-catalog.js";
 import { createDeferredMcpExtension } from "../dist/mcp.js";
 
 const target = { bundle_id: "com.apple.TextEdit" };
@@ -20,13 +22,17 @@ function fixture(t, overrides = {}) {
 	t.after(() => rmSync(stateDir, { recursive: true, force: true }));
 	const events = {};
 	const servers = new Map();
-	let tool;
+	let tool, permissions;
 	const counts = { installs: 0, prompts: 0 };
 	const pi = {
 		on: (name, callback) => {
 			events[name] = callback;
 		},
 		getAllTools: () => [{ name: "tool_search", reachesTools: () => "all" }],
+		registerCommand(name, command) {
+			assert.equal(name, "cua-permissions");
+			permissions = command.handler;
+		},
 		registerTool(definition) {
 			tool = definition;
 		},
@@ -40,6 +46,7 @@ function fixture(t, overrides = {}) {
 		isProjectTrusted: () => true,
 		ui: {
 			select: async (title, choices) => {
+				if (title.includes("CuaDriver.app")) return choices.at(-1);
 				counts.prompts++;
 				assert.match(title, /com.apple.TextEdit/);
 				assert.match(title, /provider/);
@@ -64,13 +71,17 @@ function fixture(t, overrides = {}) {
 	events.input({ source: "interactive", text: "test" }, ctx);
 	events.before_agent_start({ messageType: "user", prompt: "test" }, ctx);
 	const run = (args = target, signal) => tool.execute("id", args, signal, undefined, ctx);
-	return { events, servers, counts, run, ctx, transport, stateDir, pi };
+	return { events, servers, counts, run, ctx, transport, stateDir, pi, permissions: () => permissions("", ctx) };
 }
 test("Cua coalesces approvals and registration, respects disable, and ends the grant on shutdown", async (t) => {
 	const { events, servers, counts, run, ctx } = fixture(t);
 	assert.equal(servers.size, 0);
 	await Promise.all([run(), run()]);
 	const config = servers.get("jouzu_cua");
+	assert.equal(config.command, "Cua Driver 0.76.3 · com.apple.TextEdit");
+	assert.equal(config.args, undefined);
+	assert.equal(config.cwd, "/dev/null");
+	assert.equal(config.env.PATH, "/dev/null");
 	assert.equal(config.exposure, "hidden");
 	assert.equal(config.toolExposure.get_window_state, "deferred");
 	assert.equal(config.toolExposure.run_script, undefined);
@@ -131,6 +142,34 @@ test("Cua rechecks each connection and refuses expired registrations without tak
 	f.events.session_shutdown();
 	assert.throws(() => f.transport(entry));
 });
+test("reload, resume and tree navigation invalidate old grants and require new consent", async (t) => {
+	const f = fixture(t, { inspect: () => ({ status: "ready" }), launch: () => true });
+	for (const action of ["reload", "resume", "tree"]) {
+		await f.run();
+		const old = { scope: "extension", name: "jouzu_cua", config: f.servers.get("jouzu_cua") };
+		if (action === "tree") f.events.session_tree();
+		else {
+			f.events.session_shutdown({ reason: action });
+			f.events.session_start({ reason: action });
+		}
+		assert.equal(f.servers.size, 0);
+		assert.throws(() => f.transport(old));
+		await assert.rejects(f.run());
+		f.events.input({ source: "interactive", text: "test" });
+		f.events.before_agent_start({ messageType: "user", prompt: "test" });
+		await f.run();
+		assert.throws(() => f.transport(old));
+	}
+	assert.equal(f.counts.prompts, 4);
+});
+test("permission help before installation only explains how to start", async (t) => {
+	const f = fixture(t, { inspect: () => ({ status: "absent" }) });
+	let note;
+	f.ctx.ui.notify = (value) => (note = value);
+	await f.permissions();
+	assert.match(note, /download/);
+	assert.deepEqual(f.counts, { installs: 0, prompts: 0 });
+});
 test("Cua relay passes JSON over private pipes and closes on EOF", {
 	skip: process.platform === "win32",
 	timeout: 6000,
@@ -148,6 +187,66 @@ test("Cua relay passes JSON over private pipes and closes on EOF", {
 	await transport.send(request);
 	assert.deepEqual(await response, request);
 	await transport.close();
+});
+test("first installation offers both privacy panes before registration and cancellation leaves no grant", async (t) => {
+	const opened = [];
+	const f = fixture(t, { openSettings: (_root, pane) => opened.push(pane) });
+	const choices = [1, 1, 2, undefined];
+	f.ctx.ui.select = async (_title, items) => {
+		assert.equal(items[0], "Cancel");
+		assert.equal(f.servers.size, 0);
+		return items[choices.shift()];
+	};
+	await assert.rejects(f.run());
+	assert.equal(f.counts.installs, 1);
+	assert.deepEqual(opened, ["Privacy_Accessibility", "Privacy_ScreenCapture"]);
+	assert.equal(f.servers.size, 0);
+});
+test("permission help opens no driver, handles errors and respects terminal and session boundaries", async (t) => {
+	const f = fixture(t, {
+		inspect: () => ({ status: "ready" }),
+		openSettings: () => {
+			throw Error("private error");
+		},
+	});
+	const notes = [];
+	f.ctx.ui.notify = (...n) => notes.push(n);
+	let dialogs = 0;
+	f.ctx.ui.select = async (title, items) => {
+		dialogs++;
+		assert.match(title, /CuaDriver.app/);
+		assert.equal(items.length, 3);
+		return items[1];
+	};
+	f.ctx.mode = "rpc";
+	await f.permissions();
+	assert.equal(dialogs, 0);
+	f.ctx.mode = "tui";
+	await f.permissions();
+	assert.equal(notes[0][1], "error");
+	assert.doesNotMatch(notes[0][0], /private error/);
+	assert.equal(f.counts.installs, 0);
+	assert.equal(f.servers.size, 0);
+	f.ctx.ui.select = async (_, items) => {
+		f.events.session_shutdown();
+		return items[1];
+	};
+	await f.permissions();
+	assert.equal(notes.length, 1);
+});
+test("permission setup labels and wrapped instructions fit 48 columns in each catalog", async (t) => {
+	for (const locale of ["en", "ja", "zh-Hans", "zh-Hant"]) {
+		const f = fixture(t, { catalog: loadCatalog(locale), inspect: () => ({ status: "ready" }) });
+		let seen = false;
+		f.ctx.ui.select = async (title, items) => {
+			seen = true;
+			assert.match(title, /CuaDriver.app/);
+			assert.ok(new Text(title, 1, 0).render(48).every((line) => visibleWidth(line) <= 48));
+			assert.ok(items.every((item) => visibleWidth(item) <= 42));
+		};
+		await f.permissions();
+		assert.ok(seen);
+	}
 });
 test("Cua cannot register after cancellation while a download finishes", async (t) => {
 	let resolve;
@@ -198,7 +297,7 @@ test("MCP bootstrap activates discovery and delivers an image in the same prompt
 			mode: "tui",
 			hasUI: true,
 			isProjectTrusted: () => true,
-			ui: { select: async (_, choices) => choices[1] },
+			ui: { select: async (_, choices) => (choices.length === 4 ? choices[3] : choices[1]) },
 		});
 		const adapted = {
 			...pi,

@@ -58,7 +58,11 @@ On macOS 13 or later, start `JOUZU_CUA=1 jouzu` in a trusted project in an inter
 
 The `computer_use` tool asks before the first download or desktop access. Check the app identifier before approving. Jouzu downloads [Cua Driver 0.76.3](https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.76.3) from GitHub, verifies the archive and signed app, and keeps the app under `cua-driver-runtime` in the state directory. Later sessions can use the verified copy offline but need fresh approval. `jouzu doctor` checks the local files without launching the driver.
 
-Approval allows app and window discovery, launching the selected app, reading and capturing its windows, and mouse and keyboard input. Close sensitive windows first. Text and images can reach your model provider and stay in session history. [TextGuard](textguard.md) cannot inspect pixels. If macOS requests Accessibility or Screen Recording, check that the request is for Cua Driver, not your terminal. Manage these permissions in System Settings → Privacy & Security.
+Approval allows app and window discovery, launching the selected app, reading and capturing its windows, and mouse and keyboard input. Close sensitive windows first. Text and images can reach your model provider and stay in session history. [TextGuard](textguard.md) cannot inspect pixels.
+
+After the first download, Jouzu offers to open **Accessibility** and **Screen Recording** in System Settings. Choose each in turn. Jouzu selects `CuaDriver.app` in Finder so you can drag it into the list if needed. Enable the switches for **Cua Driver**, not your terminal, then return to Jouzu and choose **Continue to desktop control**. Cancel leaves the download in place without starting desktop control.
+
+Run `/cua-permissions` to reopen either setting later. Reconnect `jouzu_cua` in `/mcp` after changing permissions. The server details show the driver version and approved bundle ID.
 
 Use `/mcp` to check, reconnect or disable `jouzu_cua`. Jouzu registers it for this session without editing `mcp.json`. Start a new session to choose another app. Disconnecting does not erase history or revoke macOS permissions. If a response is missing, check the window before asking Jouzu to retry an action.
 

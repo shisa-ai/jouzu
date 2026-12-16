@@ -14,6 +14,7 @@
 | Background jobs | `/bg`, `/bg watch <task>`, `Alt+Shift+H` |
 | Automatic session names | `/labels` |
 | MCP connections | `/mcp` |
+| macOS desktop control (`JOUZU_CUA=1`) | `/cua-permissions` opens setup for the installed Cua Driver. Use `/mcp` to reconnect or disable `jouzu_cua`. |
 | Side question without interrupting work | `/btw` |
 | Child runs | `/subagents`; `show` or `hide` toggles the dashboard |
 | Help and shortcuts | `/help`, `/hotkeys`, `Ctrl+/` |
