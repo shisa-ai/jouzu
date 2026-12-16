@@ -228,9 +228,9 @@ test("unsupported platform diagnostics name the required host before opening a p
 		["ja", /Linux .*実行/],
 	]) {
 		const catalog = resolveCatalog(locale).bundle;
-		for (const platform of ["win32", "darwin"]) {
+		for (const platform of ["win32", "darwin", "freebsd"]) {
 			Object.defineProperty(process, "platform", { value: platform });
-			for (const profile of ["restricted", "workspace"]) {
+			for (const profile of platform === "freebsd" ? ["restricted", "workspace"] : ["workspace"]) {
 				await assert.rejects(runSandbox(profile, ["--sandbox-status"], paths, catalog), (error) => {
 					assert.match(error.message, /^SANDBOX_BACKEND_UNAVAILABLE:/);
 					assert.match(error.message, hint);
@@ -273,8 +273,20 @@ test("sandbox launch never falls through to the ordinary CLI", (t) => {
 			assert.equal(report.shell, false);
 			assert.equal(report.writes, "none");
 			assert.equal(report.network, false);
+			const command = run("restricted", "--sandbox-status");
+			assert.equal(command.status, 0, command.stderr);
+			const restricted = JSON.parse(command.stdout);
+			assert.equal(restricted.backend, process.platform === "win32" ? "win32-appcontainer" : "darwin-seatbelt");
+			assert.deepEqual(restricted.tools, ["inspect_list", "inspect_read", "workspace_shell"]);
+			assert.equal(restricted.shell, true);
+			assert.equal(restricted.writes, "none");
+			assert.equal(restricted.targetedEdits, false);
+			assert.equal(restricted.network, false);
+			assert.deepEqual(restricted.grants, []);
 		}
-		for (const profile of ["restricted", "workspace"]) {
+		for (const profile of ["win32", "darwin"].includes(process.platform)
+			? ["workspace"]
+			: ["restricted", "workspace"]) {
 			const result = run(profile, "--sandbox-status");
 			assert.equal(result.status, 1, result.stderr);
 			assert.match(result.stderr, /SANDBOX_BACKEND_UNAVAILABLE: .*Linux/);

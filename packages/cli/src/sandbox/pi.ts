@@ -15,6 +15,7 @@ import { Type } from "typebox";
 import type { JouzuPaths } from "../paths.js";
 import type { Inspection } from "./inspect.js";
 import { turnJobs } from "./jobs.js";
+import type { NativeCommand } from "./native-command.js";
 import { permissions } from "./permissions.js";
 import type { Restricted } from "./restricted.js";
 
@@ -55,7 +56,7 @@ function isolatedResources(): ResourceLoader {
 	};
 }
 export async function sandboxSession(
-	view: Inspection | Restricted,
+	view: Inspection | Restricted | NativeCommand,
 	paths: JouzuPaths,
 	selection?: string,
 	access: ReturnType<typeof permissions> = permissions(view, paths),
@@ -126,6 +127,31 @@ export async function sandboxSession(
 		);
 	}
 	const tools = inspectionTools(false);
+	if ("nativeCommand" in view) {
+		const name = "workspace_shell";
+		tools.push(
+			defineTool({
+				name,
+				label: name,
+				description: `Run ${view.interpreter} offline in a fresh empty directory. Supply project-relative text files in files (forward slashes, up to 64 files and 4 MiB total). Changes are discarded. Combined stdout and stderr up to 1 MiB. Deadline: ${view.limits.timeoutSeconds}s.`,
+				parameters: Type.Object(
+					{
+						command: Type.String({ minLength: 1, maxLength: 8192 }),
+						files: Type.Optional(
+							Type.Array(Type.String({ minLength: 1, maxLength: 512 }), { maxItems: 64, uniqueItems: true }),
+						),
+					},
+					{ additionalProperties: false },
+				),
+				async execute(_id, input, signal) {
+					const text = await access.record(name, input, () =>
+						view.nativeCommand(input.command, input.files ?? [], signal),
+					);
+					return { content: [{ type: "text", text }], details: undefined };
+				},
+			}),
+		);
+	}
 	const network = Type.Optional(
 		Type.Literal("off", {
 			description: "Disable network access for this command only. Omit to inherit the launch policy.",

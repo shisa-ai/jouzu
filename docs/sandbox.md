@@ -2,12 +2,12 @@
 
 Sandboxing is an **opt-in preview**. Leave `JOUZU_SANDBOX` unset or set it to `off` for an ordinary launch. If you request a profile on a system that cannot enforce it, Jouzu stops rather than starting an ordinary session.
 
-Choose a profile before starting a session. `inspect` provides read-only project tools. The `restricted` and `workspace` execution profiles require Linux.
+Choose a profile before starting a session. `inspect` provides read-only project tools. `restricted` adds offline commands on Linux, macOS and Windows. Persistent edits and `workspace` require Linux.
 
 | `JOUZU_SANDBOX` | Main agent file access by default | Shell network by default |
 | --- | --- | --- |
 | `inspect` | Read the project | No shell |
-| `restricted` | Read and edit the project | Off |
+| `restricted` | Read the project; run commands in disposable storage; edit the project on Linux only | Off |
 | `workspace` | Read the project and its parent directory tree; edit only the project | Public IPv4 via a port 443 proxy |
 
 ## Inspect a project on Windows or macOS
@@ -35,6 +35,14 @@ JOUZU_SANDBOX=inspect jz --model provider/id -p 'Summarize the project'
 ```
 
 Replace `provider/id` with a configured model. Print and text RPC sessions use a bundled helper to check file handles before returning text. The backend is `win32-handle` or `darwin-handle`. Choose a project separate from Jouzu storage and outside `AppData` or `Library`. The model cannot write files, run shell commands or request extra file grants. The host still runs the provider client and writes audit receipts. File contents can go to the provider. This limits the model’s tools, not the host process.
+
+## Run offline commands on Windows or macOS
+
+Use `restricted` in place of `inspect` in the examples above. Check `--sandbox-status` first. Jouzu runs a test command without project files and reports `darwin-seatbelt` (Bash) or `win32-appcontainer` (`cmd.exe` batch). If the helper cannot start, Jouzu stops without using a host shell. Windows creates and deletes a temporary per-user AppContainer profile for each command, including the launch check. Use an installed environment where this is acceptable, not a portable setup that must leave no user-profile state.
+
+`workspace_shell` starts in an empty directory. Ask the model to include the project-relative text files it needs. For example, to read `src/note.txt`, supply `files: ["src/note.txt"]` and run `cat src/note.txt` on macOS or `type src\note.txt` on Windows. Use forward slashes in `files`. Jouzu checks each input with the same file permissions as `inspect_read`. Commands can change their copies, but Jouzu discards those changes. The tool returns combined standard output and error, not generated files.
+
+Each command accepts up to 64 files totaling 4 MiB and returns up to 1 MiB of UTF-8 output. The default deadline is 120 seconds. Set `JOUZU_SANDBOX_TIMEOUT` to a whole number from 1 to 300 to change it. Use print or text RPC mode. Shell network access is off; the provider still runs on the host. Extra read roots, Git operations, background jobs, persistent writes and local MCP servers are not part of this profile. System utilities can have different permissions or fail inside the sandbox. This preview does not isolate the entire host or protect against resource exhaustion.
 
 The remaining sections describe Linux profiles.
 

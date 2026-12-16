@@ -1,5 +1,33 @@
 [
 	{
+		"file": "packages/cli/src/sandbox/native-command.ts",
+		"kind": "conditional-branch",
+		"text": "echo jouzu-ready",
+		"category": "protected-values",
+		"reason": "Exact cmd.exe launch probe; its output must match the broker readiness token."
+	},
+	{
+		"file": "packages/cli/src/sandbox/native-command.ts",
+		"kind": "conditional-branch",
+		"text": "printf jouzu-ready",
+		"category": "protected-values",
+		"reason": "Exact Bash launch probe; its output must match the broker readiness token."
+	},
+	{
+		"file": "packages/cli/src/sandbox/native-command.ts",
+		"kind": "conditional-branch",
+		"text": "cmd.exe batch",
+		"category": "model-facing",
+		"reason": "Command language for the workspace_shell tool description and interpreter field in sandbox status JSON."
+	},
+	{
+		"file": "packages/cli/src/sandbox/native-command.ts",
+		"kind": "conditional-branch",
+		"text": "Bash",
+		"category": "model-facing",
+		"reason": "Command language for the workspace_shell tool description and interpreter field in sandbox status JSON."
+	},
+	{
 		"file": "packages/cli/src/sandbox/pi.ts",
 		"kind": "conditional-branch",
 		"text": " Additional read-only directories (use absolute paths): {…}.",

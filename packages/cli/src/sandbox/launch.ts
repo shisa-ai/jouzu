@@ -4,6 +4,7 @@ import { loadMetadata } from "../metadata.js";
 import type { JouzuPaths } from "../paths.js";
 import { configurePiProcess } from "../runtime.js";
 import { type Inspection, openInspection } from "./inspect.js";
+import type { NativeCommand } from "./native-command.js";
 import { permissions } from "./permissions.js";
 import type { Restricted } from "./restricted.js";
 
@@ -14,8 +15,8 @@ function inputRoots(view: Inspection | Restricted) {
 export async function runSandbox(profile: string, args: string[], paths: JouzuPaths, catalog: CatalogBundle) {
 	if (profile !== "inspect" && profile !== "restricted" && profile !== "workspace")
 		throw new Error("SANDBOX_UNKNOWN_PROFILE: JOUZU_SANDBOX=inspect | restricted | workspace | off");
-	const nativeInspect = profile === "inspect" && (process.platform === "win32" || process.platform === "darwin");
-	if (process.platform !== "linux" && !nativeInspect)
+	const native = process.platform === "win32" || process.platform === "darwin";
+	if (process.platform !== "linux" && (!native || profile === "workspace"))
 		throw new Error(`SANDBOX_BACKEND_UNAVAILABLE: ${catalogText(catalog, CatalogMessageId.sandboxLinux)}`);
 	const status = args.length === 1 && args[0] === "--sandbox-status";
 	const save = args.length === 3 && args[0] === "--sandbox-grant-read" && ["project", "global"].includes(args[1]);
@@ -28,7 +29,7 @@ export async function runSandbox(profile: string, args: string[], paths: JouzuPa
 	const interactive = request.length === 1 && request[0] === "--interactive";
 	if (interactive && (!process.stdin.isTTY || !process.stdout.isTTY || process.env.TERM === "dumb"))
 		throw new Error("SANDBOX_TERMINAL_REQUIRED");
-	if (nativeInspect && (save || temporary || revoke || interactive || acp))
+	if (native && (save || temporary || revoke || interactive || acp))
 		throw new Error(
 			'SANDBOX_PROJECT_ONLY: jz --sandbox-status | jz --model provider/id -p "prompt" | jz --model provider/id --mode rpc',
 		);
@@ -57,10 +58,12 @@ export async function runSandbox(profile: string, args: string[], paths: JouzuPa
 		}
 		return;
 	}
-	const view: Inspection | Restricted =
+	const view: Inspection | Restricted | NativeCommand =
 		profile === "inspect"
 			? await openInspection(process.cwd(), paths)
-			: await (await import("./restricted.js")).openRestricted(process.cwd(), paths, profile);
+			: native
+				? await (await import("./native-command.js")).openNativeCommand(process.cwd(), paths)
+				: await (await import("./restricted.js")).openRestricted(process.cwd(), paths, profile);
 	try {
 		const access = permissions(view, paths);
 		const expected = process.env.JOUZU_SANDBOX_EXPECTED_POLICY;
@@ -98,8 +101,9 @@ export async function runSandbox(profile: string, args: string[], paths: JouzuPa
 					shell: profile !== "inspect",
 					limits: "limits" in view ? view.limits : undefined,
 					...("omittedDirectories" in view ? { omittedDirectories: view.omittedDirectories } : {}),
-					writes: profile !== "inspect" ? "workspace_write" : "none",
-					targetedEdits: profile !== "inspect",
+					writes: "write" in view ? "workspace_write" : "none",
+					targetedEdits: "edit" in view,
+					...("interpreter" in view ? { interpreter: view.interpreter, inputs: "explicit-files" } : {}),
 					network: "network" in view && view.network !== "off" ? view.network : false,
 					hosts: "hosts" in view ? view.hosts : undefined,
 					git: "git" in view ? view.git : "off",

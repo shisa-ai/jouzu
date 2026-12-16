@@ -37,6 +37,10 @@ The inbound ACP adapter uses the SDK's stable v1 interface and Zod schema valida
 
 The CLI renders its own interface text from the Fluent catalogs in `dist/locales/`. `@fluent/syntax` is a build and CI dependency only and is not distributed.
 
+## Native sandbox helpers
+
+`dist/sandbox/` includes Go executables for macOS and Windows. The command broker uses `golang.org/x/sys` v0.49.0. The Go runtime license and the license shared by `golang.org/x/sys` and `golang.org/x/net` are in `dist/textguard/licenses/GO-LICENSE.txt` and `dist/textguard/licenses/X-NET-LICENSE.txt`, respectively.
+
 ## Native TextGuard helper
 
 `dist/textguard/` contains Linux, Windows, and macOS executables for x64 and

@@ -39,12 +39,14 @@ export function permissions(
 	if (reviewer !== "off" && reviewer !== "read") throw new Error("SANDBOX_INVALID_REVIEWER");
 	const session = randomUUID();
 	const projectOnly = process.platform !== "linux";
-	const profile: Profile = "shell" in view ? (view.profile ?? "restricted") : "inspect";
+	const native = "nativeCommand" in view && "backend" in view;
+	const profile: Profile = native || "shell" in view ? (view.profile ?? "restricted") : "inspect";
 	// Derive authority from settings, independently of the operations the adapter implements.
 	const reads = ["inspect_list", "inspect_read"];
 	const reviewerTools = Object.freeze(reviewer === "read" ? [...reads] : []);
 	const allowed = [...reads];
-	if (profile !== "inspect") {
+	if (native) allowed.push("workspace_shell");
+	else if (profile !== "inspect") {
 		allowed.push("workspace_edit", "workspace_job", "workspace_shell", "workspace_write");
 		const git = "git" in view ? view.git : "off";
 		if (git === "diff" || git === "stage" || git === "commit") allowed.push("workspace_diff");
@@ -59,6 +61,7 @@ export function permissions(
 	const settings = digest([
 		1,
 		profile,
+		...(native ? [view.backend] : []),
 		"omittedDirectories" in view ? view.omittedDirectories : [],
 		"network" in view ? view.network : "off",
 		"git" in view ? view.git : "off",
@@ -71,8 +74,13 @@ export function permissions(
 		...(reviewer === "read" ? ["reviewer:read"] : []),
 	]);
 	const policy = digest([settings, project]);
-	const backend =
-		profile === "inspect" ? (projectOnly ? `${process.platform}-handle` : "linux-dirfd") : "linux-bubblewrap";
+	const backend = native
+		? view.backend
+		: profile === "inspect"
+			? projectOnly
+				? `${process.platform}-handle`
+				: "linux-dirfd"
+			: "linux-bubblewrap";
 	const describe = (rule: Grant) => ({ ...rule, active: rule.settings === settings });
 	const temporary = new Map<string, Grant>();
 	const grants = join(paths.stateDir, "sandbox", "grants"),
