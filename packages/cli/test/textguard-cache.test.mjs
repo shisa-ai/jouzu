@@ -115,6 +115,60 @@ test("cache input validation prevents surrogate hash aliases and respects cancel
 	}
 });
 
+test("a byte-limited flush encodes each verdict at most once and keeps the newest suffix", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "jouzu-verdict-large-"));
+	const path = join(directory, "verdicts.json");
+	const identity = "検査".repeat(32);
+	const scanner = counting(identity, {
+		status: "findings",
+		findings: Array.from({ length: 64 }, (_, offset) => ({
+			kind: "fixture",
+			severity: "warn",
+			offset,
+			codepoint: "U+200B",
+		})),
+		findingCount: 64,
+		severityCounts: { info: 0, warn: 64, error: 0 },
+		decodeReasons: [],
+	});
+	const cache = new CachedTextGuard(scanner, path);
+	try {
+		await Promise.all(Array.from({ length: 127 }, (_, i) => cache.scan(`case ${i}`)));
+		await cache.writes;
+		const entries = [...cache.records.values()];
+		let visits = 0;
+		for (const entry of entries) {
+			Object.defineProperty(entry, "toJSON", {
+				value: () => {
+					visits++;
+					return entry;
+				},
+			});
+		}
+		await cache.scan("last");
+		await cache.close();
+		assert.ok(visits <= entries.length, `${visits} repeated record encodings`);
+		const saved = await readFile(path);
+		const parsed = JSON.parse(saved);
+		const retained = parsed.records.length;
+		assert.ok(retained > 1 && retained < 128);
+		assert.ok(saved.length <= 262144);
+		assert.deepEqual(parsed.records.slice(0, -1), entries.slice(1 - retained));
+		parsed.records.unshift(entries.at(-retained));
+		assert.ok(Buffer.byteLength(JSON.stringify(parsed)) > 262144);
+		const restarted = new CachedTextGuard(counting(identity), path);
+		try {
+			assert.equal((await restarted.scan("last")).status, "findings");
+			assert.equal((await restarted.scan("case 0")).status, "clear");
+		} finally {
+			await restarted.close();
+		}
+	} finally {
+		await cache.close();
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
 test("persisted verdict count and bytes stay bounded", async () => {
 	const directory = await mkdtemp(join(tmpdir(), "jouzu-verdict-test-"));
 	const path = join(directory, "verdicts.json");

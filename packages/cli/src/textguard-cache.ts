@@ -149,12 +149,18 @@ export class CachedTextGuard implements TextScanner {
 	private async flush(cachePath: string): Promise<void> {
 		while (this.dirty) {
 			this.dirty = false;
-			const records = [...this.records.values()];
-			let text = JSON.stringify({ version: 1, identity: this.scannerIdentity, records });
-			while (Buffer.byteLength(text) > MAX_CACHE_BYTES && records.length) {
-				records.shift();
-				text = JSON.stringify({ version: 1, identity: this.scannerIdentity, records });
+			// Walk newest first, counting the envelope and commas without re-encoding older suffixes.
+			const prefix = `{"version":1,"identity":${JSON.stringify(this.scannerIdentity)},"records":[`;
+			const suffix = "]}";
+			let remaining = MAX_CACHE_BYTES - Buffer.byteLength(prefix) - suffix.length;
+			const encoded: string[] = [];
+			for (const record of [...this.records.values()].reverse()) {
+				const entry = JSON.stringify(record);
+				remaining -= Buffer.byteLength(entry) + (encoded.length ? 1 : 0);
+				if (remaining < 0) break;
+				encoded.push(entry);
 			}
+			const text = prefix + encoded.reverse().join(",") + suffix;
 			const temporary = `${cachePath}.${randomUUID()}.tmp`;
 			try {
 				await mkdir(dirname(cachePath), { recursive: true, mode: 0o700 });
