@@ -164,6 +164,31 @@ test("catalog projection requires complete limits and an unambiguous provider ro
 	assert.equal(ambiguousResult.skipped[0].reason, "no-provider-route");
 });
 
+test("projection indexes the first duplicate and reads provider metadata in linear work", () => {
+	const document = fixture();
+	const first = document.modelOfferings[0];
+	const count = 256;
+	let reads = 0;
+	const models = Array.from({ length: count }, (_, index) => {
+		const base = model(index < 2 ? first.modelId : `local-${index}`);
+		return new Proxy(base, {
+			get(target, key) {
+				if (key === "id" || key === "api" || key === "compat") reads++;
+				return target[key];
+			},
+		});
+	});
+	for (let i = 0; i < count; i++) {
+		document.modelOfferings.push({ ...first, id: `${first.providerId}/new-${i}`, modelId: `new-${i}` });
+	}
+	const { providers, skipped } = projectCatalogProviders(models, [activeCatalog(document)]);
+	assert.deepEqual(skipped, []);
+	assert.equal(providers[0].models[0].name, first.name);
+	assert.equal(providers[0].models[1].name, `Local ${first.modelId}`);
+	assert.equal(providers[0].addedModelIds.length, count);
+	assert.ok(reads < count * 20, `${reads} metadata reads for ${count} models`);
+});
+
 test("catalog projection composes through Pi without rewriting models.json", async () => {
 	const root = mkdtempSync(join(tmpdir(), "jouzu-catalog-pi-composition-"));
 	try {

@@ -160,21 +160,23 @@ function sameRoute(left: PiModel, right: PiModel): boolean {
 	return left.api === right.api && left.baseUrl === right.baseUrl;
 }
 
-function routeMatchesCatalogApi(model: PiModel, catalogApi: string | undefined): boolean {
-	if (!catalogApi) return true;
-	if (model.api === catalogApi) return true;
-	if (catalogApi === "openai-chat-completions") return model.api === "openai-completions";
-	if (catalogApi === "openai-responses") {
-		return model.api === "openai-responses" || model.api === "openai-codex-responses";
+function providerTemplates(models: readonly PiModel[]) {
+	// An absent API matches all routes. Keep ambiguous keys marked even if a later model matches the first.
+	const routes = new Map<string | undefined, PiModel | undefined>();
+	function include(api: string | undefined, model: PiModel): void {
+		if (!routes.has(api)) routes.set(api, model);
+		else {
+			const first = routes.get(api);
+			if (first && !sameRoute(first, model)) routes.set(api, undefined);
+		}
 	}
-	return false;
-}
-
-function providerTemplate(models: readonly PiModel[], catalogApi: string | undefined): PiModel | undefined {
-	const matching = models.filter((model) => routeMatchesCatalogApi(model, catalogApi));
-	const candidates = matching.length > 0 ? matching : catalogApi ? [] : [...models];
-	const first = candidates[0];
-	return first && candidates.every((candidate) => sameRoute(first, candidate)) ? first : undefined;
+	for (const model of models) {
+		include(undefined, model);
+		include(model.api, model);
+		if (model.api === "openai-completions") include("openai-chat-completions", model);
+		if (model.api === "openai-codex-responses") include("openai-responses", model);
+	}
+	return { routes, compat: commonCompat(models) };
 }
 
 function commonCompat(models: readonly PiModel[]): PiModel["compat"] | undefined {
@@ -187,15 +189,15 @@ function commonCompat(models: readonly PiModel[]): PiModel["compat"] | undefined
 function createCatalogModel(
 	providerId: string,
 	projection: CatalogOfferingProjection,
-	providerModels: readonly PiModel[],
+	templates: ReturnType<typeof providerTemplates>,
 ): PiModel | undefined {
 	const { offering, patch } = projection;
 	// The same three fields `missingCatalogRegistrationFields` names, read here so the optional
 	// patch types narrow to the definition Pi requires.
 	if (!patch.input || patch.contextWindow === undefined || patch.maxTokens === undefined) return undefined;
-	const template = providerTemplate(providerModels, offering.api);
+	const template = templates.routes.get(offering.api || undefined);
 	if (!template) return undefined;
-	const compat = commonCompat(providerModels);
+	const { compat } = templates;
 	return {
 		id: offering.modelId,
 		name: patch.name ?? offering.modelId,
@@ -269,11 +271,17 @@ export function projectCatalogProviders(
 		}
 
 		const projectedModels = [...baseProviderModels];
+		// Selected offerings are unique by provider and ID, so additions never need indexing.
+		const firstIndex = new Map<string, number>();
+		for (const [index, model] of baseProviderModels.entries()) {
+			if (!firstIndex.has(model.id)) firstIndex.set(model.id, index);
+		}
+		let templates: ReturnType<typeof providerTemplates> | undefined;
 		const addedModelIds: string[] = [];
 		const overriddenModelIds: string[] = [];
 		for (const projection of projections) {
-			const index = projectedModels.findIndex((model) => model.id === projection.offering.modelId);
-			if (index >= 0) {
+			const index = firstIndex.get(projection.offering.modelId);
+			if (index !== undefined) {
 				const base = projectedModels[index];
 				if (!base) continue;
 				const projected = { ...base, ...projection.patch };
@@ -287,7 +295,8 @@ export function projectCatalogProviders(
 				continue;
 			}
 
-			const added = createCatalogModel(providerId, projection, baseProviderModels);
+			templates ??= providerTemplates(baseProviderModels);
+			const added = createCatalogModel(providerId, projection, templates);
 			if (!added) {
 				skipped.push({
 					providerId,
