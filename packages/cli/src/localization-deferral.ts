@@ -103,8 +103,6 @@ const DEFERRAL_REASON_IDS: Readonly<Record<LocalizationDeferralCondition, string
 
 /** The catalog ID for the deferred-change notice, which takes the reason as `$reason`. */
 const DEFERRAL_NOTICE_ID = "jouzu.cli.localization.deferral.notice";
-/** The catalog ID for the fixed-display-language notice. */
-export const DEFERRAL_FIXED_ID = "jouzu.cli.localization.deferral.fixed";
 /** The catalog ID for the re-approval notice, which takes `$confirm` and `$cancel`. */
 const DEFERRAL_REAPPROVAL_ID = "jouzu.cli.localization.deferral.reapproval";
 /** The catalog ID for the upstream switch condition. */
@@ -177,11 +175,6 @@ export function deferralNotice(
 ): string | undefined {
 	if (!deferral.deferred || deferral.reason === undefined) return undefined;
 	return catalogText(catalog, DEFERRAL_NOTICE_ID, { reason: deferral.reason });
-}
-
-/** The notice that the display language stays fixed while a confirmation is open. */
-export function fixedLanguageNotice(catalog: CatalogBundle = defaultCatalog()): string {
-	return catalogText(catalog, DEFERRAL_FIXED_ID);
 }
 
 /**

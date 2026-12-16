@@ -507,7 +507,7 @@ export function applyProfileMigration(
 		return { changed: false, plan, transactionId, persisted: true, targets: [] };
 	}
 
-	const backupDir = join(paths.backupDir, PROFILE_MIGRATION_BACKUP_DIRECTORY, transactionId);
+	const backupDir = profileMigrationBackupDirectory(paths, transactionId);
 	ensurePrivateDirectory(paths.backupDir, backupDir);
 	const targets: string[] = [];
 	if (settingsChanged) {
@@ -565,8 +565,7 @@ export function rollbackProfileMigration(
 	receipt: Pick<ProfileMigrationReceipt, "transactionId" | "backupDir" | "targets">,
 ): ProfileMigrationRollbackResult {
 	if (receipt.targets.length === 0) return { restored: false, transactionId: receipt.transactionId };
-	const backupDir =
-		receipt.backupDir ?? join(paths.backupDir, PROFILE_MIGRATION_BACKUP_DIRECTORY, receipt.transactionId);
+	const backupDir = receipt.backupDir ?? profileMigrationBackupDirectory(paths, receipt.transactionId);
 	let restored = false;
 	for (const target of receipt.targets) {
 		const destination =

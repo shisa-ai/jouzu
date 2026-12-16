@@ -37,11 +37,6 @@ export interface HumanMessage {
 /** The locale set the display context carries. Only the `en` table ships today. */
 export type HumanLocale = "en" | "ja" | "zh-Hans" | "zh-Hant";
 
-/** Construct a protected value of any kind. Prefer the kind-specific helpers. */
-export function protectedValue(kind: ProtectedValueKind, value: string): ProtectedValue {
-	return { kind, value };
-}
-
 /** A command, subcommand, option, or token name. */
 export function protectedCommand(value: string): ProtectedValue {
 	return { kind: "command", value };
