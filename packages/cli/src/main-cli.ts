@@ -590,7 +590,8 @@ export async function runMainCli(args: string[]): Promise<void> {
 	let dashboardMode = loadDashboardPolicy(paths).mode;
 	// New sessions resolve their model the same way whether a person or an RPC client drives them.
 	// Pi decides the mode: a later --mode wins, and text after -- or another option's value is not one.
-	const sessionModelStartup = interactiveStartup || pi.parseArgs([...parsed.args]).mode === "rpc";
+	const flags = pi.parseArgs([...parsed.args]);
+	const sessionModelStartup = interactiveStartup || flags.mode === "rpc";
 	const modelPicker = createJouzuModelPicker(paths, {
 		onUiLocaleChanged: (locale) => {
 			const resolved = resolveCatalog(locale);
@@ -797,6 +798,18 @@ export async function runMainCli(args: string[]): Promise<void> {
 					...(flow ? { inUseLabel: (sessionId: string) => flow.resume.inUseLabel(sessionId) } : {}),
 				})
 			: undefined;
+	const cua =
+		interactiveStartup &&
+		process.platform === "darwin" &&
+		process.env.JOUZU_CUA === "1" &&
+		!flags.noExtensions &&
+		!flags.noMcp &&
+		!flags.noTools &&
+		!flags.tools &&
+		!flags.excludeTools &&
+		!flags.noBuiltinTools
+			? await import("./cua-driver-adapter.js")
+			: undefined;
 	const startPi = () =>
 		pi.main(piArgs, {
 			sessionInfoFooter: runtimeDiagnostics.summary,
@@ -807,7 +820,13 @@ export async function runMainCli(args: string[]): Promise<void> {
 			flowIngressFactory: async (context) =>
 				modelPicker.wrapSessionIngress(scrollbackSession.wrap(await flow?.flowIngressFactory(context))),
 			extensionFactories: [
-				...classicHostBuiltinOverrides(),
+				...classicHostBuiltinOverrides(
+					cua?.createCuaAttachment({
+						stateDir: paths.stateDir,
+						catalog: preRuntime.catalog.bundle,
+						offline: flags.offline || process.env.PI_OFFLINE === "1",
+					}),
+				),
 				createDirectToolPolicyExtension(),
 				// First argument handler, so later handlers and the tool see normalized input.
 				createToolArgumentExtension(),

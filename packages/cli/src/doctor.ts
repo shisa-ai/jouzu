@@ -17,6 +17,7 @@ import {
 	defaultCatalog,
 } from "./cli-messages.js";
 import { CommandReport, commandReportKey, pluralize } from "./command-report.js";
+import { inspectCuaRuntime } from "./cua-driver-runtime.js";
 import type { HumanMessageValue } from "./human-messages.js";
 import type { KeybindingPlan } from "./keybindings.js";
 import { keybindingPolicyMessage, keybindingStatusMessage } from "./keybindings.js";
@@ -526,6 +527,7 @@ export function createDoctorReport(context: DoctorContext): DoctorResult {
 	const providerEnvironment = PROVIDER_ENVIRONMENT_KEYS.some((key) => Boolean(env[key]));
 	const nodeSupported = nodeIsSupported(nodeVersion);
 	const camoufoxRuntime = inspectJouzuCamoufoxRuntime(context.paths.stateDir);
+	const cua = inspectCuaRuntime(context.paths.stateDir, platform, architecture);
 
 	if (!nodeSupported) {
 		problem("node.unsupported", CatalogMessageId.doctorProblemNodeUnsupported, { version: nodeVersion });
@@ -652,6 +654,8 @@ export function createDoctorReport(context: DoctorContext): DoctorResult {
 			);
 		}
 	}
+	if (cua.status === "invalid")
+		problem("cua.runtimeInvalid", CatalogMessageId.doctorProblemCua, { path: cua.directory });
 	if (camoufoxRuntime.status === "invalid") {
 		problem("camoufox.runtimeInvalid", CatalogMessageId.doctorProblemCamoufoxRuntimeInvalid, {
 			path: camoufoxRuntime.installRoot,
@@ -741,6 +745,13 @@ export function createDoctorReport(context: DoctorContext): DoctorResult {
 				? catalogMessage(CatalogMessageId.doctorValueInvalid)
 				: catalogMessage(CatalogMessageId.doctorValueReady),
 	);
+	const cuaStatus = {
+		unsupported: CatalogMessageId.doctorCuaUnsupported,
+		absent: CatalogMessageId.doctorValueAbsent,
+		invalid: CatalogMessageId.doctorValueInvalid,
+		ready: CatalogMessageId.doctorValueReady,
+	};
+	field("runtime", "cua.runtime", doctorFieldLabel("cua.runtime"), catalogMessage(cuaStatus[cua.status]));
 	field(
 		"runtime",
 		"update.installChannel",

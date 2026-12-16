@@ -1,0 +1,14 @@
+jouzu-cli-doctor-field-cua-runtime = 選用的 Cua Driver
+jouzu-cli-cua-label = 桌面控制
+jouzu-cli-cua-prompt = 允許本次工作階段使用 Cua Driver { $version } 嗎？{ $source } 它可以列出應用程式和視窗，啟動 { $app }，讀取其視窗內容、擷取畫面、點擊和輸入文字。文字和圖片可能會傳送給模型供應商並保留在工作階段記錄中。在 /mcp 中停用 jouzu_cua 即可停止。
+jouzu-cli-cua-cached = 使用已驗證的本機副本。
+jouzu-cli-cua-download = 從 github.com/trycua/cua 下載 { $bytes } 位元組。
+jouzu-cli-cua-allow = 允許本次工作階段使用
+jouzu-cli-cua-cancel = 取消
+jouzu-cli-cua-denied = 桌面控制需要在受信任的互動式工作階段中取得核准。
+jouzu-cli-cua-conflict = 請確認 tool_search 可用且尚未設定 jouzu_cua。
+jouzu-cli-cua-offline = 請在線上啟動以下載 Cua Driver。
+jouzu-cli-cua-failed = 無法安裝或驗證 Cua Driver。請執行 jouzu doctor 並檢查網路連線。
+jouzu-cli-cua-different = 請啟動新的工作階段以控制其他應用程式。
+jouzu-cli-doctor-value-cuaUnsupported = 不支援
+jouzu-cli-doctor-problem-cua = Cua Driver 驗證失敗。請將 { $path } 移到其他位置，然後重試桌面控制。

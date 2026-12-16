@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "core",
-  "version": 26,
+  "version": 27,
   "assets": [
     {
       "source": "assets/jouzu-reference-skill.md",
@@ -26,7 +26,7 @@
     {
       "source": "assets/jouzu-reference/saved-files.md",
       "target": "skills/jouzu-reference/references/saved-files.md",
-      "sha256": "a9f906f36f6419dd5f31122b2bac5f9fd69055a4db6ae5083d5aedf8f73f75ef"
+      "sha256": "56be8bc369ac720dcbe278d32bdcb5154f75b5ee884635d3cf69de6853b4a5bb"
     },
     {
       "source": "assets/jouzu-reference/controls.md",

@@ -59,6 +59,10 @@ data retain Unicode 17.0.0 provenance; generated character classes use Unicode
 
 PvRecorder's native binaries and JavaScript binding are distributed unchanged. They load only in the microphone helper process when voice capture or device enumeration is requested.
 
+## Optional Cua Driver
+
+Jouzu downloads [Cua Driver 0.76.3](https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.76.3) (MIT, Cua AI, Inc.) only after approval on macOS. The signed application, `LICENSE` and `THIRD_PARTY_NOTICES.md` are installed together under `cua-driver-runtime` in Jouzu state. The release manifest in `dist/cua-driver-runtime.js` pins the archive and installed files.
+
 ## First-use Camoufox runtime
 
 Jouzu does not distribute or install the following packages by default. The first `tff-fetch_url` or `tff-search_web` call installs them from the npm registry under Jouzu state using the exact versions and SHA-512 integrity values in `camoufox-runtime/package-lock.json`.

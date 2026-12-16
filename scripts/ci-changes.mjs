@@ -11,7 +11,7 @@ const full = [
 	/^packages\/cli\/camoufox-runtime\//,
 	/^packages\/cli\/(native\/|src\/sandbox\/native-inspect\.ts$)/,
 	/^packages\/cli\/release-extensions\.json$/,
-	/^packages\/cli\/src\/(updater|camoufox-adapter|release-extensions)\.ts$/,
+	/^packages\/cli\/src\/(updater|camoufox-adapter|cua-driver-(adapter|runtime)|release-extensions)\.ts$/,
 	/^packaging\//,
 	/^apps\//,
 	/^python\//,

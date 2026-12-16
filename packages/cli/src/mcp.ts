@@ -1,4 +1,10 @@
-import type { InlineExtension, LoadedMcpConfig, McpServerConfig } from "@earendil-works/pi-coding-agent";
+import type {
+	ExtensionAPI,
+	InlineExtension,
+	LoadedMcpConfig,
+	McpServerConfig,
+	McpTransportFactory,
+} from "@earendil-works/pi-coding-agent";
 
 /** Keep script-oriented configurations discoverable through direct tool calls. */
 export function deferredMcpConfig(config: McpServerConfig): McpServerConfig {
@@ -19,7 +25,12 @@ export function deferredMcpConfig(config: McpServerConfig): McpServerConfig {
 }
 
 /** Use Pi's MCP client and configuration loader without changing saved server settings. */
-export function createDeferredMcpExtension(): InlineExtension {
+export function createDeferredMcpExtension(
+	attach?: (
+		pi: ExtensionAPI,
+		configured: () => string[],
+	) => (...args: Parameters<McpTransportFactory>) => ReturnType<McpTransportFactory> | undefined,
+): InlineExtension {
 	return {
 		name: "mcp",
 		builtin: true,
@@ -32,13 +43,24 @@ export function createDeferredMcpExtension(): InlineExtension {
 			)) as {
 				loadMcpConfig(options: { agentDir: string; cwd: string; projectTrusted: boolean }): LoadedMcpConfig;
 			};
+			let names: string[] = [];
+			const managed = attach?.(pi, () => names);
+			const runtime = managed
+				? ((await import(
+						new URL("./extensions/mcp/runtime.js", import.meta.resolve("@earendil-works/pi-coding-agent")).href
+					)) as { createDefaultTransport: McpTransportFactory })
+				: undefined;
 			return createMcpExtension({
+				...(managed && runtime
+					? { createTransport: (...args) => managed(...args) ?? runtime.createDefaultTransport(...args) }
+					: {}),
 				loadConfig: (ctx) => {
 					const loaded = loadMcpConfig({
 						agentDir: getAgentDir(),
 						cwd: ctx.cwd,
 						projectTrusted: ctx.isProjectTrusted(),
 					});
+					names = loaded.servers.map((entry) => entry.name);
 					return {
 						...loaded,
 						autoEnableCodemode: false,

@@ -52,6 +52,16 @@ By default, server tools are **deferred**: the assistant uses `tool_search` to f
 
 Set `exposure` to `direct` to declare a server's tools immediately, or `hidden` to make them unreachable. `toolExposure` overrides this per tool. Jouzu also maps saved `codemode` exposure to `deferred` without rewriting your configuration.
 
+## Desktop control on macOS (experimental)
+
+On macOS 13 or later, start `JOUZU_CUA=1 jouzu` in a trusted project in an interactive terminal. Try a disposable document: “Use desktop control to type `sample` in the blank TextEdit window (`com.apple.TextEdit`), read it back and leave it unsaved.” Use a model that accepts images if you want it to inspect screenshots.
+
+The `computer_use` tool asks before the first download or desktop access. Check the app identifier before approving. Jouzu downloads [Cua Driver 0.76.3](https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.76.3) from GitHub, verifies the archive and signed app, and keeps the app under `cua-driver-runtime` in the state directory. Later sessions can use the verified copy offline but need fresh approval. `jouzu doctor` checks the local files without launching the driver.
+
+Approval allows app and window discovery, launching the selected app, reading and capturing its windows, and mouse and keyboard input. Close sensitive windows first. Text and images can reach your model provider and stay in session history. [TextGuard](textguard.md) cannot inspect pixels. If macOS requests Accessibility or Screen Recording, check that the request is for Cua Driver, not your terminal. Manage these permissions in System Settings → Privacy & Security.
+
+Use `/mcp` to check, reconnect or disable `jouzu_cua`. Jouzu registers it for this session without editing `mcp.json`. Start a new session to choose another app. Disconnecting does not erase history or revoke macOS permissions. If a response is missing, check the window before asking Jouzu to retry an action.
+
 ## Goals and loops
 
 | Command | Effect |

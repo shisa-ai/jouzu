@@ -1,0 +1,14 @@
+jouzu-cli-doctor-field-cua-runtime = Optional Cua Driver
+jouzu-cli-cua-label = Desktop control
+jouzu-cli-cua-prompt = Allow Cua Driver { $version } for this session? { $source } It can list apps and windows, launch { $app }, read and capture its windows, click and type. Text and images may reach your model provider and remain in session history. Disable jouzu_cua in /mcp to stop.
+jouzu-cli-cua-cached = Use the verified local copy.
+jouzu-cli-cua-download = Download { $bytes } bytes from github.com/trycua/cua.
+jouzu-cli-cua-allow = Allow for this session
+jouzu-cli-cua-cancel = Cancel
+jouzu-cli-cua-denied = Desktop access requires approval in a trusted interactive session.
+jouzu-cli-cua-conflict = Check that tool_search is available and jouzu_cua is not already configured.
+jouzu-cli-cua-offline = Start online to download Cua Driver.
+jouzu-cli-cua-failed = Could not install or verify Cua Driver. Run jouzu doctor and check your connection.
+jouzu-cli-cua-different = Start a new session to control a different app.
+jouzu-cli-doctor-value-cuaUnsupported = unsupported
+jouzu-cli-doctor-problem-cua = Cua Driver failed verification. Move { $path } aside and retry desktop control.

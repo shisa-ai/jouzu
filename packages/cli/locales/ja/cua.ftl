@@ -1,0 +1,14 @@
+jouzu-cli-doctor-field-cua-runtime = 任意の Cua Driver
+jouzu-cli-cua-label = デスクトップ操作
+jouzu-cli-cua-prompt = このセッションで Cua Driver { $version } を許可しますか？ { $source } アプリとウインドウの一覧を取得し、{ $app } を起動して、そのウインドウの読み取り、撮影、クリック、文字入力ができます。テキストと画像はモデル提供元に送信され、セッション履歴に残る場合があります。停止するには /mcp で jouzu_cua を無効にしてください。
+jouzu-cli-cua-cached = 検証済みのローカル版を使います。
+jouzu-cli-cua-download = github.com/trycua/cua から { $bytes } バイトをダウンロードします。
+jouzu-cli-cua-allow = このセッションで許可
+jouzu-cli-cua-cancel = キャンセル
+jouzu-cli-cua-denied = デスクトップ操作には信頼済みの対話セッションでの承認が必要です。
+jouzu-cli-cua-conflict = tool_search が利用でき、jouzu_cua が未設定であることを確認してください。
+jouzu-cli-cua-offline = Cua Driver のダウンロードにはオンラインで起動してください。
+jouzu-cli-cua-failed = Cua Driver のインストールまたは検証に失敗しました。jouzu doctor を実行し、接続を確認してください。
+jouzu-cli-cua-different = 別のアプリを操作するには新しいセッションを開始してください。
+jouzu-cli-doctor-value-cuaUnsupported = 非対応
+jouzu-cli-doctor-problem-cua = Cua Driver の検証に失敗しました。{ $path } を別の場所に移動してから、デスクトップ操作を再試行してください。

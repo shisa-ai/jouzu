@@ -49,6 +49,7 @@ function fixture(t) {
 		edit(approvals),
 		write(journal),
 		edit(journal),
+		write(join(paths.stateDir, "cua-driver-runtime", "policy.yaml")),
 		write(pathToFileURL(approvals).href),
 	];
 	const working = [

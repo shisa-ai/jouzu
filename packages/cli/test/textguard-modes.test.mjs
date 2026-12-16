@@ -109,6 +109,21 @@ test("skills stay withheld in the default mode and name the ways out", async (t)
 	assert.match(text(read), /\/textguard off stops scanning for the session/);
 });
 
+test("desktop observations retain visible targets and images with an advisory, not in strict mode", async () => {
+	const observation = search("window_id: 17", "mcp__jouzu_cua__get_window_state");
+	observation.result.content.push({ type: "image", mimeType: "image/png", data: "AQID" });
+	const delivered = await policy().filterToolResult(observation);
+	assert.match(text(delivered), /TextGuard advisory/);
+	assert.match(text(delivered), /window_id: 17/);
+	assert.ok(delivered.content.some((part) => part.type === "image"));
+	assert.deepEqual(delivered.details, {});
+	const strict = policy({ mode: "strict" });
+	const withheld = await strict.filterToolResult(observation);
+	assert.equal(withheld.isError, true);
+	assert.ok(!withheld.content.some((part) => part.type === "image"));
+	assert.equal(strict.reviews().length, 1);
+});
+
 test("strict withholds web results; off admits everything unscanned", async () => {
 	const strict = policy({ mode: "strict" });
 	const withheld = await strict.filterToolResult(search());

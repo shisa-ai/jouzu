@@ -539,6 +539,11 @@ try {
 			false,
 			"ordinary packed startup installed the optional Camoufox runtime",
 		);
+		assert.equal(
+			existsSync(resolve(consumer, "state", "cua-driver-runtime")),
+			false,
+			"packed startup installed Cua Driver",
+		);
 		const jaPlan = JSON.parse(
 			run(process.execPath, [installedCli, "profile", "plan", "--profile", "ja", "--json"], { cwd: temp, env }).stdout,
 		);

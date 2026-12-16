@@ -40,7 +40,9 @@ export function createDirectToolPolicyExtension(): InlineExtension {
 }
 
 /** Qualify llama.cpp chat transport, keep codemode disabled and load MCP with deferred discovery. */
-export function classicHostBuiltinOverrides(): InlineExtension[] {
+export function classicHostBuiltinOverrides(
+	attach?: Parameters<typeof createDeferredMcpExtension>[0],
+): InlineExtension[] {
 	return [
 		createLlamaExtension(),
 		{
@@ -50,6 +52,6 @@ export function classicHostBuiltinOverrides(): InlineExtension[] {
 			// Scripts can issue model requests outside the classic host's request checkpoint.
 			factory() {},
 		},
-		createDeferredMcpExtension(),
+		createDeferredMcpExtension(attach),
 	];
 }

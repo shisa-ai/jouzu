@@ -22,6 +22,7 @@ export const DOCTOR_FIELD_IDS = [
 	"skills.packageOwned",
 	"extensions.compatibilityDependencies",
 	"camoufox.runtime",
+	"cua.runtime",
 	"update.installChannel",
 	"executable",
 	"catalog.sources",

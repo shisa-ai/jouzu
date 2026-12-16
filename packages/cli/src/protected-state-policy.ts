@@ -61,7 +61,11 @@ export function createProtectedStateExtension(options: ProtectedStateOptions): I
 		if (within(options.cacheDir, target)[0] === "textguard") return true;
 		const [folder, , , record] = within(options.stateDir, target);
 		// A child agent keeps its own records beside its conversation: subagents/<parent>/<run>/.
-		return folder === "flow" || (folder === "subagents" && (record === "flow" || record === "textguard-scans.json"));
+		return (
+			folder === "cua-driver-runtime" ||
+			folder === "flow" ||
+			(folder === "subagents" && (record === "flow" || record === "textguard-scans.json"))
+		);
 	};
 	return {
 		name: "jouzu-protected-state",
@@ -81,7 +85,7 @@ export function createProtectedStateExtension(options: ProtectedStateOptions): I
 					return {
 						block: true,
 						reason:
-							"Access denied: write and edit cannot change TextGuard or flow-control records. Ask the user if one must change.",
+							"Access denied: write and edit cannot change Cua Driver files, TextGuard or flow-control records. Ask the user if one must change.",
 					};
 			});
 		},
