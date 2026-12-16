@@ -727,6 +727,7 @@ test("held external input dispatches once admission policy allows", async (t) =>
 	let allow = false;
 	const f = await setup(t, { admit: async () => allow });
 	assert.equal((await f.adapter.submit(input(f))).state, "held");
+	await f.ingress.joinPendingOperations();
 	allow = true;
 	const result = await f.ingress.releaseReady();
 	assert.equal(result.released.length, 1);
@@ -743,6 +744,8 @@ test("a grant revoked while input is held cancels it instead of dispatching", as
 	const held = await f.adapter.submit(input(f));
 	assert.equal(held.state, "held");
 	assert.equal(held.reason.code, "admission-hold");
+	// Finish the automatic release before changing authority: releaseReady joins any in-flight pass.
+	await f.ingress.joinPendingOperations();
 	assert.equal(f.sent.length, 0);
 	await f.revoke();
 	// Admission would now pass, so only the revoked grant can keep the input from the host.
