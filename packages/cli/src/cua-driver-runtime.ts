@@ -120,7 +120,10 @@ interface InstallDependencies {
 }
 
 async function downloadArchive(response: Response, path: string, release: typeof CUA_RELEASE, signal: AbortSignal) {
-	if (!response.ok || !response.body) throw new Error(`Cua download failed: HTTP ${response.status}`);
+	if (!response.ok || !response.body) {
+		await response.body?.cancel().catch(() => {});
+		throw new Error(`Cua download failed: HTTP ${response.status}`);
+	}
 	const hash = createHash("sha256");
 	let size = 0;
 	const body = response.body;

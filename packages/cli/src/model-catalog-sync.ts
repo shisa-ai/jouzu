@@ -670,7 +670,7 @@ export async function refreshCatalogSource(
 		if (activeState?.etag) headers.set("If-None-Match", activeState.etag);
 		const controller = new AbortController();
 		const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? CATALOG_TOTAL_TIMEOUT_MS);
-		let response: Response;
+		let response: Response | undefined;
 		let text: string;
 		try {
 			phase = "network";
@@ -715,6 +715,7 @@ export async function refreshCatalogSource(
 			});
 		} finally {
 			clearTimeout(timeout);
+			if (response?.body && !response.bodyUsed) controller.abort();
 		}
 		options.signal?.throwIfAborted();
 		phase = "filesystem";

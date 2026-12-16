@@ -940,10 +940,11 @@ export async function discoverCatalogEndpoint(
 		const abort = () => controller.abort(options.signal?.reason);
 		options.signal?.addEventListener("abort", abort, { once: true });
 		const timeout = setTimeout(() => controller.abort(), DISCOVERY_TIMEOUT_MS);
+		let response: Response | undefined;
 		try {
 			const headers = new Headers({ Accept: MODEL_CATALOG_MEDIA_TYPE });
 			if (token) headers.set("Authorization", `Bearer ${token}`);
-			const response = await (options.fetch ?? globalThis.fetch)(url, {
+			response = await (options.fetch ?? globalThis.fetch)(url, {
 				method: "GET",
 				headers,
 				redirect: "error",
@@ -991,6 +992,7 @@ export async function discoverCatalogEndpoint(
 		} finally {
 			clearTimeout(timeout);
 			options.signal?.removeEventListener("abort", abort);
+			if (response?.body && !response.bodyUsed) controller.abort();
 		}
 	}
 	if (accessFailureStatus !== undefined) {

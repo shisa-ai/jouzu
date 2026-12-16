@@ -359,6 +359,24 @@ test("all-source refresh activates healthy sources while reporting partial failu
 	}
 });
 
+test("refresh releases a rejected body without replacing the HTTP error", async () => {
+	const temporary = mkdtempSync(join(tmpdir(), "jouzu-catalog-rejected-"));
+	try {
+		let request;
+		const result = await refreshModelCatalog(paths(temporary), {
+			env: env(),
+			fetch: async (_, { signal }) => {
+				request = signal;
+				return new Response(new ReadableStream(), { status: 503 });
+			},
+		});
+		assert.equal(result.code, "http_error");
+		assert.equal(request.aborted, true);
+	} finally {
+		rmSync(temporary, { recursive: true, force: true });
+	}
+});
+
 test("streaming refresh cancels an understated response above the byte limit", async () => {
 	const temporary = mkdtempSync(join(tmpdir(), "jouzu-catalog-bounded-stream-"));
 	try {

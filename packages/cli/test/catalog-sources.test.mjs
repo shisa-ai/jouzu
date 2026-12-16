@@ -299,6 +299,32 @@ test("endpoint discovery tries exact then conventional path with source-scoped b
 	assert.equal(calls[1].redirect, "error");
 });
 
+test("discovery releases rejected responses before requesting the fallback", async () => {
+	for (const [status, type, length] of [
+		[503, "text/plain", 1],
+		[200, "text/plain", 1],
+		[200, "application/vnd.jouzu.model-catalog+json; version=1", MODEL_CATALOG_MAX_BYTES + 1],
+	]) {
+		let firstSignal;
+		let released = false;
+		await discoverCatalogEndpoint("https://catalog.example/custom", {
+			auth: { type: "none" },
+			fetch: async (_, { signal }) => {
+				if (firstSignal) {
+					released = firstSignal.aborted;
+					return response();
+				}
+				firstSignal = signal;
+				return new Response(new ReadableStream(), {
+					status,
+					headers: { "Content-Type": type, "Content-Length": String(length) },
+				});
+			},
+		});
+		assert.equal(released, true, `${status} ${type} ${length}`);
+	}
+});
+
 test("endpoint discovery cancels an oversized stream before trying the conventional path", async () => {
 	let calls = 0;
 	let pulls = 0;

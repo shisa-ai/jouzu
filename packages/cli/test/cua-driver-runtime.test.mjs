@@ -58,6 +58,20 @@ test("Cua inspection is offline and supports only the reviewed Mac targets", (t)
 	assert.ok(!cuaSupported("win32", "x64"));
 	assert.ok(!cuaSupported("darwin", "ia32"));
 });
+test("failed Cua downloads release the response body and preserve the HTTP status", async (t) => {
+	const { install, counts } = fixture(t);
+	let cancelled = false;
+	const body = new ReadableStream({
+		cancel() {
+			cancelled = true;
+			throw new Error("cleanup failed");
+		},
+	});
+	await assert.rejects(install({ download: async () => new Response(body, { status: 503 }) }), /HTTP 503/);
+	assert.equal(cancelled, true);
+	assert.equal(counts.extracts, 0);
+});
+
 test("concurrent callers publish once; warm use rechecks cached bytes", async (t) => {
 	const { install, inspect, counts } = fixture(t);
 	await assert.rejects(install({}, undefined, false));
