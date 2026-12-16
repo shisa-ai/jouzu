@@ -60,6 +60,25 @@ test("release and contributor gates run each command once", () => {
 	}
 });
 
+test("the check and test gates include every repository script suite", () => {
+	const directory = join(root, "scripts");
+	const suites = readdirSync(directory).filter((file) => file.endsWith(".test.mjs"));
+	const reached = new Set();
+	for (const leaf of expand("npm run check && npm test")) {
+		if (!leaf.startsWith(".: node scripts/run-tests.mjs ")) continue;
+		for (const match of leaf.matchAll(/ scripts\/([^/ ]+\.test\.mjs)(?= |$)/g)) reached.add(match[1]);
+	}
+	// Some entry points group related suites with side-effect imports.
+	for (const file of reached) {
+		const source = readFileSync(join(directory, file), "utf8");
+		for (const match of source.matchAll(/^import ["']\.\/([^/"']+\.test\.mjs)["'];/gm)) reached.add(match[1]);
+	}
+	assert.deepEqual(
+		suites.filter((file) => !reached.has(file)),
+		[],
+	);
+});
+
 test("each CI job runs each command once", () => {
 	const jobs = workflowJobs("ci.yml");
 	assert.ok(jobs.some((job) => job.name === "node"));

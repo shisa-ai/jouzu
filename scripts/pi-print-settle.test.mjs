@@ -22,7 +22,8 @@ function run(mode, behavior = "complete") {
 			_flowBinding: { settlePrint: async (signal) => {
 				if (${JSON.stringify(behavior)} === "signal") {
 					const keepAlive = setInterval(() => {}, 1000);
-					setTimeout(() => process.kill(process.pid, "SIGTERM"), 20);
+					// Windows terminates the process immediately on kill; exercise the registered handler there.
+					setTimeout(() => process.platform === "win32" ? process.emit("SIGTERM") : process.kill(process.pid, "SIGTERM"), 20);
 					await new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), {once:true}));
 				}
 				await new Promise(resolve => setTimeout(resolve, 20));
