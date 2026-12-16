@@ -140,6 +140,16 @@ jobs:
         timeout-minutes: 10
       - run: npm run test:runner
         timeout-minutes: 5
+      - name: Install Linux sandbox test prerequisites
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: |
+          # The sandbox sees /usr/bin, not setup-node's hosted tool cache.
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends bubblewrap nodejs npm socat ca-certificates
+          /usr/bin/node --version
+          PATH=/usr/bin /usr/bin/npm --version
+          test -x /usr/bin/socat && test -s /etc/ssl/certs/ca-certificates.crt
       - run: npm test --workspaces --if-present
         timeout-minutes: 20
         env:
