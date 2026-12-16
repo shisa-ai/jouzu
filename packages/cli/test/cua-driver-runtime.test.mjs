@@ -115,6 +115,23 @@ test("stale installation lock recovers; unexpected files invalidate the bundle",
 	writeFileSync(join(directory, "unexpected"), "");
 	assert.equal(inspect().status, "invalid");
 });
+test("Finder metadata beside a cached app is harmless, not inside it or via a symlink", async (t) => {
+	const { install, inspect } = fixture(t);
+	const directory = await install();
+	const metadata = join(directory, ".DS_Store");
+	writeFileSync(metadata, "Finder");
+	assert.equal(inspect().status, "ready");
+	assert.equal(await install({}, undefined, false), directory);
+	const nested = join(directory, "CuaDriver.app", ".DS_Store");
+	writeFileSync(nested, "unknown");
+	assert.equal(inspect().status, "invalid");
+	if (process.platform !== "win32") {
+		rmSync(nested);
+		rmSync(metadata);
+		symlinkSync("/dev/null", metadata);
+		assert.equal(inspect().status, "invalid");
+	}
+});
 test("Cua refuses replaced directories and non-executable drivers", {
 	skip: process.platform === "win32",
 }, async (t) => {

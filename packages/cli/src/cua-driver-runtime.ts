@@ -32,13 +32,15 @@ export function cuaSupported(platform: NodeJS.Platform = process.platform, arch:
 	return platform === "darwin" && (arch === "arm64" || arch === "x64");
 }
 
-function validFiles(directory: string, release: typeof CUA_RELEASE) {
+function validFiles(directory: string, release: typeof CUA_RELEASE, cached = false) {
 	const expected = new Set(Object.keys(release.files));
 	function visit(prefix: string): boolean {
 		for (const name of readdirSync(join(directory, prefix))) {
 			const key = prefix + name;
 			const file = join(directory, key);
 			const stat = lstatSync(file);
+			// Finder creates this beside the app when users locate it in Privacy & Security.
+			if (cached && key === ".DS_Store" && stat.isFile() && stat.nlink === 1) continue;
 			if (stat.isDirectory()) {
 				if (!Object.keys(release.files).some((k) => k.startsWith(`${key}/`)) || !visit(`${key}/`)) return false;
 			} else if (
@@ -70,7 +72,7 @@ export function inspectCuaRuntime(
 		validatePrivateDirectory(parent);
 		validatePrivateDirectory(directory);
 		if (!lstatSync(directory, { throwIfNoEntry: false })) return { directory, status: "absent" } as const;
-		if (validFiles(directory, release)) return { directory, status: "ready" } as const;
+		if (validFiles(directory, release, true)) return { directory, status: "ready" } as const;
 	} catch {
 		/* Unreadable installations are not eligible for execution. */
 	}
