@@ -74,7 +74,8 @@ test("Cua coalesces approvals and registration, respects disable, and ends the g
 	assert.equal(config.exposure, "hidden");
 	assert.equal(config.toolExposure.get_window_state, "deferred");
 	assert.equal(config.toolExposure.run_script, undefined);
-	await run();
+	const result = await run();
+	assert.match(result.content[0].text, /type_text.*pid.*element_token/);
 	assert.deepEqual(counts, { installs: 1, prompts: 1 });
 	assert.equal(servers.get("jouzu_cua"), config);
 	const call = { toolName: "mcp__jouzu_cua__click", input: {} };
