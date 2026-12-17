@@ -22,14 +22,13 @@
  */
 
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { installSmokeCli, scrubbedHarnessEnv, smokeRunner } from "./live-harness.mjs";
 import { seedModelCatalog } from "./live-model-catalog.mjs";
-import { packedTarballEntry } from "./pack-output.mjs";
 
 /**
  * The saved localization settings for one run. The CLI accepts only the nested
@@ -235,28 +234,7 @@ export function analyzeLocaleRun({ locale, events, files }) {
 
 const root = resolve(import.meta.dirname, "..");
 
-function run(command, args, options = {}) {
-	const result = spawnSync(command, args, {
-		cwd: root,
-		encoding: "utf8",
-		timeout: 300_000,
-		maxBuffer: 16 * 1024 * 1024,
-		...options,
-	});
-	if (result.error) throw result.error;
-	assert.equal(result.signal, null, `${command} terminated by ${result.signal}`);
-	assert.equal(result.status, 0, `${command} exited ${result.status}: ${result.stderr || result.stdout}`);
-	return result;
-}
-
-function scrubbedHarnessEnv() {
-	const env = {};
-	for (const [key, value] of Object.entries(process.env)) {
-		if (key === "AI_AGENT" || /^JOUZU_/u.test(key) || /^PI_CODING_AGENT(?:_|$)/u.test(key)) continue;
-		env[key] = value;
-	}
-	return env;
-}
+const run = smokeRunner(300_000);
 
 function jouzuVersion() {
 	return JSON.parse(readFileSync(resolve(root, "packages", "cli", "package.json"), "utf8")).version;
@@ -274,26 +252,7 @@ async function runLocaleSmoke({ provider, model, budget, locale, route }) {
 			resolve(jouzuHome, "localization.json"),
 			`${JSON.stringify(localizationSettings(locale), null, 2)}\n`,
 		);
-		let tarball = process.env.JOUZU_PACKED_TARBALL;
-		if (!tarball) {
-			run("npm", ["run", "build"]);
-			const packed = packedTarballEntry(
-				run("npm", ["pack", "--workspace", "jouzu", "--ignore-scripts", "--json", "--pack-destination", temp]).stdout,
-			);
-			tarball = resolve(temp, packed.filename);
-		}
-		tarball = resolve(tarball);
-		const artifactIntegrity = `sha512-${createHash("sha512").update(readFileSync(tarball)).digest("base64")}`;
-		run("npm", [
-			"install",
-			"--prefix",
-			resolve(temp, "consumer"),
-			"--ignore-scripts",
-			"--no-audit",
-			"--no-fund",
-			tarball,
-		]);
-		const cli = resolve(temp, "consumer", "node_modules", "jouzu", "dist", "cli.js");
+		const { cli, artifactIntegrity } = installSmokeCli(temp, run);
 		// The provider id names a catalog-backed provider, and a fresh home has no
 		// catalog. Refresh it into the run's home before the run.
 		seedModelCatalog({ cli, home: jouzuHome, env: { ...scrubbedHarnessEnv(), JOUZU_NO_UPDATE: "1" }, run });

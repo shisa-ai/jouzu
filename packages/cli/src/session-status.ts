@@ -8,6 +8,7 @@ import type { FlowTask } from "./flow-control/task-producer.js";
 import type { CatalogBundle } from "./locale-catalog.js";
 import { catalogRuntimeIdentity } from "./model-catalog-projection.js";
 import {
+	compactCount,
 	createSessionStatusSnapshot,
 	type GitStatusSnapshot,
 	type SessionStatusSnapshot,
@@ -89,12 +90,7 @@ export interface SessionWorkSummary {
 	known: boolean;
 }
 
-export function compactCount(value: number): string {
-	if (value >= 1_000_000) return `${Math.round(value / 100_000) / 10}m`;
-	if (value >= 10_000) return `${Math.round(value / 1000)}k`;
-	if (value >= 1000) return `${Math.round(value / 100) / 10}k`;
-	return String(value);
-}
+export { compactCount };
 
 /** The status bar's cost notation: `~` for estimates, `+ ?` when more usage has unknown cost. */
 export function formatStatusCost(usage: Pick<SessionUsageSnapshot, "cost" | "costEstimated" | "costComplete">) {

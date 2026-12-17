@@ -699,11 +699,11 @@ function applySessionScope(
 
 function applyEnvironmentScope(
 	paths: JouzuPaths,
-	options: LocalizationPlanOptions,
 	plan: LocalizationPlan,
 	catalog: CatalogBundle,
+	request: LocalizationRequest | "reset",
 ): LocalizationApplyResult {
-	const request = options.request ?? {};
+	const { sessionId } = plan;
 	const snapshot = readLocalizationConfigSnapshot(paths.configDir, catalog);
 	if (isUnusableSnapshot(snapshot)) {
 		throw new LocalizationConfigError("refusing to write localization settings that could not be read");
@@ -713,20 +713,25 @@ function applyEnvironmentScope(
 	const location = { configDir: paths.configDir, stateDir: paths.stateDir };
 	return withSessionLock(paths, () => {
 		const overrides = readLocalizationSessionOverrides(paths.stateDir);
-		const current = overrides[options.sessionId] ?? {};
-		const nextOverride = overrideAfterEnvironmentSave(current, request);
 		const nextStore = { ...overrides };
-		const cleaned = cleanOverride(nextOverride);
-		if (cleaned === undefined) delete nextStore[options.sessionId];
-		else nextStore[options.sessionId] = cleaned;
+		let uiLocale = DEFAULT_UI_LOCALE_PREFERENCE;
+		let settingsChanged: boolean;
+		if (request === "reset") {
+			delete nextStore[sessionId];
+			settingsChanged = snapshot.state.status === "ok" && snapshot.state.preference !== uiLocale;
+		} else {
+			const cleaned = cleanOverride(overrideAfterEnvironmentSave(overrides[sessionId] ?? {}, request));
+			if (cleaned === undefined) delete nextStore[sessionId];
+			else nextStore[sessionId] = cleaned;
+			const settings = readSettingsForResolution(paths.configDir, catalog);
+			uiLocale = request.uiLocale ?? settings?.uiLocale ?? DEFAULT_UI_LOCALE_PREFERENCE;
+			settingsChanged =
+				(request.uiLocale !== undefined &&
+					(snapshot.state.status !== "ok" || snapshot.state.preference !== request.uiLocale)) ||
+				(request.responseLanguage !== undefined && settings?.responseLanguage !== request.responseLanguage) ||
+				artifactPatchChanges(request.artifactPolicy, settings?.artifactPolicy);
+		}
 		const storeChanged = !storesEqual(overrides, nextStore);
-
-		const settings = readSettingsForResolution(paths.configDir, catalog);
-		const settingsChanged =
-			(request.uiLocale !== undefined &&
-				(snapshot.state.status !== "ok" || snapshot.state.preference !== request.uiLocale)) ||
-			(request.responseLanguage !== undefined && settings?.responseLanguage !== request.responseLanguage) ||
-			artifactPatchChanges(request.artifactPolicy, settings?.artifactPolicy);
 
 		let backupDir: string | undefined;
 		if (settingsChanged && existsSync(settingsPath)) {
@@ -737,8 +742,13 @@ function applyEnvironmentScope(
 		}
 		let written: LocalizationConfigSnapshot | undefined;
 		if (settingsChanged) {
-			const uiLocale = request.uiLocale ?? settings?.uiLocale ?? DEFAULT_UI_LOCALE_PREFERENCE;
-			written = saveLocalizationConfig(location, uiLocale, snapshot, catalog, request);
+			written = saveLocalizationConfig(
+				location,
+				uiLocale,
+				snapshot,
+				catalog,
+				request === "reset" ? undefined : request,
+			);
 		}
 		if (storeChanged) {
 			writeSessionStoreWithRecovery(paths, nextStore, snapshot, written, catalog);
@@ -748,7 +758,7 @@ function applyEnvironmentScope(
 			plan,
 			transactionId,
 			...(backupDir ? { backupDir } : {}),
-			notices: settingsChanged ? noticesFor(nextStore, options.sessionId) : [],
+			notices: settingsChanged ? noticesFor(nextStore, sessionId) : [],
 		};
 	});
 }
@@ -771,7 +781,7 @@ export function applyLocalization(paths: JouzuPaths, options: LocalizationPlanOp
 	const plan = planLocalization(paths, { ...options, catalog });
 	if (plan.conflicts.length > 0) throw new LocalizationConflictError(plan);
 	if (options.scope === "session") return applySessionScope(paths, options, plan);
-	return applyEnvironmentScope(paths, options, plan, catalog);
+	return applyEnvironmentScope(paths, plan, catalog, options.request ?? {});
 }
 
 function planReset(paths: JouzuPaths, options: LocalizationResetOptions, catalog: CatalogBundle): LocalizationPlan {
@@ -820,41 +830,5 @@ export function resetLocalization(paths: JouzuPaths, options: LocalizationResetO
 	const catalog = options.catalog ?? defaultCatalog();
 	const plan = planReset(paths, options, catalog);
 	if (plan.conflicts.length > 0) throw new LocalizationConflictError(plan);
-	const snapshot = readLocalizationConfigSnapshot(paths.configDir, catalog);
-	if (isUnusableSnapshot(snapshot)) {
-		throw new LocalizationConfigError("refusing to write localization settings that could not be read");
-	}
-	const transactionId = randomUUID();
-	const settingsPath = join(paths.configDir, LOCALIZATION_FILE_NAME);
-	const location = { configDir: paths.configDir, stateDir: paths.stateDir };
-	return withSessionLock(paths, () => {
-		const overrides = readLocalizationSessionOverrides(paths.stateDir);
-		const nextStore = { ...overrides };
-		delete nextStore[options.sessionId];
-		const storeChanged = !storesEqual(overrides, nextStore);
-		const settingsChanged =
-			snapshot.state.status === "ok" && snapshot.state.preference !== DEFAULT_UI_LOCALE_PREFERENCE;
-
-		let backupDir: string | undefined;
-		if (settingsChanged && existsSync(settingsPath)) {
-			backupDir = backupLocalizationFile(paths, "environment", transactionId, settingsPath);
-		}
-		if (storeChanged && backupDir === undefined && existsSync(sessionStorePath(paths.stateDir))) {
-			backupDir = backupLocalizationFile(paths, "session", transactionId, sessionStorePath(paths.stateDir));
-		}
-		let written: LocalizationConfigSnapshot | undefined;
-		if (settingsChanged) {
-			written = saveLocalizationConfig(location, DEFAULT_UI_LOCALE_PREFERENCE, snapshot, catalog);
-		}
-		if (storeChanged) {
-			writeSessionStoreWithRecovery(paths, nextStore, snapshot, written, catalog);
-		}
-		return {
-			changed: settingsChanged || storeChanged,
-			plan,
-			transactionId,
-			...(backupDir ? { backupDir } : {}),
-			notices: settingsChanged ? noticesFor(nextStore, options.sessionId) : [],
-		};
-	});
+	return applyEnvironmentScope(paths, plan, catalog, "reset");
 }

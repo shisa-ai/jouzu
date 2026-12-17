@@ -4,7 +4,31 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { PiFlowAttachment } from "../dist/flow-control/pi-attachment.js";
+import { WaitChanges } from "../dist/flow-control/wait-changes.js";
 import { FlowWaitProducerRegistry } from "../dist/flow-control/wait-producers.js";
+
+test("queued wait changes honor unsubscribe and isolate listener errors", async () => {
+	const changes = new WaitChanges();
+	const seen = [];
+	const remove = changes.subscribe(() => seen.push("removed"), assert.fail);
+	const error = new Error("listener failed");
+	changes.subscribe(
+		() => {
+			throw error;
+		},
+		(cause) => seen.push(cause),
+	);
+	changes.subscribe(() => seen.push("changed"), assert.fail);
+	changes.notify();
+	remove();
+	assert.deepEqual(seen, []);
+	await Promise.resolve();
+	assert.deepEqual(seen, [error, "changed"]);
+	changes.notify();
+	changes.clear();
+	await Promise.resolve();
+	assert.deepEqual(seen, [error, "changed"]);
+});
 
 const scope = { sessionId: "session", branchId: "branch" };
 const identity = { workId: "work", handle: "bg-1", execution: "exec-1" };

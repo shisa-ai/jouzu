@@ -25,6 +25,7 @@ import {
 	shareAuthorityWork,
 	validateWaitAuthority,
 } from "./wait-authority.js";
+import { WaitChanges } from "./wait-changes.js";
 import { type FlowWaitClock, FlowWaitDeadlines, systemWaitClock } from "./wait-deadlines.js";
 import { type FlowHealthEvidence, retainFlowHealthEvidence } from "./wait-health.js";
 import {
@@ -142,27 +143,12 @@ export class FlowWaitStore {
 	private retiredWorkHashes = new Set<string>();
 	private work: FlowAuthorityWork[] = [];
 	private mutations = 0;
-	private readonly listeners = new Set<{ changed(): void; onError(error: unknown): void }>();
+	private readonly changes = new WaitChanges();
 
 	/** Notifications follow committed changes; unsubscribe suppresses callbacks already queued. */
 	onChanged(changed: () => void, onError: (error: unknown) => void): () => void {
 		this.ownership.assertActive();
-		const listener = { changed, onError };
-		this.listeners.add(listener);
-		return () => {
-			this.listeners.delete(listener);
-		};
-	}
-	private notifyChanged(): void {
-		for (const listener of this.listeners)
-			queueMicrotask(() => {
-				if (!this.listeners.has(listener)) return;
-				try {
-					listener.changed();
-				} catch (error) {
-					listener.onError(error);
-				}
-			});
+		return this.changes.subscribe(changed, onError);
 	}
 
 	/** Synchronous admission view, published only after a successful durable commit. */
@@ -219,7 +205,7 @@ export class FlowWaitStore {
 
 	async stopDeadlines(): Promise<void> {
 		this.schedulingClosed = true;
-		this.listeners.clear();
+		this.changes.clear();
 		const deadlines = this.deadlines;
 		this.deadlines = undefined;
 		await deadlines?.stop();
@@ -396,7 +382,7 @@ export class FlowWaitStore {
 			);
 			if (changed) {
 				this.deadlines?.changed();
-				this.notifyChanged();
+				this.changes.notify();
 			}
 			return result;
 		} finally {

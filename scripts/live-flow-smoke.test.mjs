@@ -5,6 +5,9 @@
  * the false positives the stage/wake correlation and budget accounting must reject.
  */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import test from "node:test";
 import {
 	analyzeFlowEvents,
@@ -14,6 +17,42 @@ import {
 	successfulToolEnds,
 	waitTokenFromToolEnd,
 } from "./live-flow-smoke.mjs";
+import { installSmokeCli } from "./live-harness.mjs";
+
+test("live harness installs the selected bytes without running lifecycle scripts", () => {
+	for (const supplied of [import.meta.filename, ""]) {
+		const calls = [];
+		const result = installSmokeCli(
+			import.meta.dirname,
+			(command, args) => {
+				assert.equal(command, "npm");
+				calls.push(args);
+				return { stdout: JSON.stringify([{ filename: "live-flow-smoke.test.mjs" }]) };
+			},
+			supplied,
+		);
+		assert.deepEqual(
+			calls.map(([action]) => action),
+			supplied ? ["install"] : ["run", "pack", "install"],
+		);
+		assert.deepEqual(calls.at(-1), [
+			"install",
+			"--prefix",
+			resolve(import.meta.dirname, "consumer"),
+			"--ignore-scripts",
+			"--no-audit",
+			"--no-fund",
+			import.meta.filename,
+		]);
+		assert.equal(result.cli, resolve(import.meta.dirname, "consumer/node_modules/jouzu/dist/cli.js"));
+		assert.equal(
+			result.artifactIntegrity,
+			`sha512-${createHash("sha512")
+				.update(readFileSync(import.meta.filename))
+				.digest("base64")}`,
+		);
+	}
+});
 
 const token = "0a1b2c3d-4e5f-4a5b-8c9d-0e1f2a3b4c5d";
 const renewed = "99887766-5544-4333-8222-1100aabbccdd";

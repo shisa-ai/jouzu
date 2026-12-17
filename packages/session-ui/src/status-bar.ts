@@ -32,7 +32,7 @@ type PreparedSegment = StatusBarSegment & {
 	removed: boolean;
 };
 
-function compactCount(value: number): string {
+export function compactCount(value: number): string {
 	if (value >= 1_000_000) return `${Math.round(value / 100_000) / 10}m`;
 	if (value >= 10_000) return `${Math.round(value / 1000)}k`;
 	if (value >= 1000) return `${Math.round(value / 100) / 10}k`;

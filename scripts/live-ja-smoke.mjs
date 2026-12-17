@@ -1,13 +1,11 @@
 #!/usr/bin/env node
 
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { installSmokeCli, scrubbedHarnessEnv, smokeRunner } from "./live-harness.mjs";
 import { seedModelCatalog } from "./live-model-catalog.mjs";
-import { packedTarballEntry } from "./pack-output.mjs";
 
 if (process.env.JOUZU_LIVE_SMOKE !== "1") {
 	throw new Error("live smoke is opt-in; set JOUZU_LIVE_SMOKE=1");
@@ -20,57 +18,15 @@ if (!Number.isFinite(budget) || budget <= 0 || budget > 0.25) {
 	throw new Error("set JOUZU_LIVE_MAX_USD to a positive release-smoke budget no greater than 0.25");
 }
 
-const root = resolve(import.meta.dirname, "..");
+const run = smokeRunner(180_000);
 const expected = Buffer.from("日本語のツール確認\n完了 🦁");
 const temp = mkdtempSync(resolve(tmpdir(), "jouzu-live-ja-"));
 const project = resolve(temp, "日本語　project");
 const output = resolve(project, "確認-結果.txt");
 
-function run(command, args, options = {}) {
-	const result = spawnSync(command, args, {
-		cwd: root,
-		encoding: "utf8",
-		timeout: 180_000,
-		maxBuffer: 16 * 1024 * 1024,
-		...options,
-	});
-	if (result.error) throw result.error;
-	assert.equal(result.signal, null, `${command} terminated by ${result.signal}`);
-	assert.equal(result.status, 0, `${command} exited ${result.status}: ${result.stderr || result.stdout}`);
-	return result;
-}
-
-function scrubbedHarnessEnv() {
-	const env = {};
-	for (const [key, value] of Object.entries(process.env)) {
-		if (key === "AI_AGENT" || /^JOUZU_/.test(key) || /^PI_CODING_AGENT(?:_|$)/.test(key)) continue;
-		env[key] = value;
-	}
-	return env;
-}
-
 try {
 	mkdirSync(project, { recursive: true });
-	let tarball = process.env.JOUZU_PACKED_TARBALL;
-	if (!tarball) {
-		run("npm", ["run", "build"]);
-		const packed = packedTarballEntry(
-			run("npm", ["pack", "--workspace", "jouzu", "--ignore-scripts", "--json", "--pack-destination", temp]).stdout,
-		);
-		tarball = resolve(temp, packed.filename);
-	}
-	tarball = resolve(tarball);
-	const artifactIntegrity = `sha512-${createHash("sha512").update(readFileSync(tarball)).digest("base64")}`;
-	run("npm", [
-		"install",
-		"--prefix",
-		resolve(temp, "consumer"),
-		"--ignore-scripts",
-		"--no-audit",
-		"--no-fund",
-		tarball,
-	]);
-	const cli = resolve(temp, "consumer", "node_modules", "jouzu", "dist", "cli.js");
+	const { cli, artifactIntegrity } = installSmokeCli(temp, run);
 	const jouzuHome = resolve(temp, "jouzu-home");
 	// The provider id names a catalog-backed provider, and a fresh home has no
 	// catalog. Refresh it into the run's home before the run.

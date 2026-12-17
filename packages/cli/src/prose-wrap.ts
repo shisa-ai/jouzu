@@ -1,4 +1,5 @@
 import { stripTerminalSequences, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { isCjkCharacter } from "./cjk.js";
 
 /**
  * Japanese punctuation-aware wrapping for rendered Markdown prose.
@@ -48,23 +49,6 @@ const LINE_START_PROHIBITED = new Set(
 
 /** Japanese line-end prohibitions (行末禁則): a line must not end with an opening mark. */
 const LINE_END_PROHIBITED = new Set([..."（［｛〔〈《「『【〘〖〝｟«([{<"]);
-
-/** Ranges whose characters may break next to one another without a space. */
-function isCjkCharacter(character: string): boolean {
-	const code = character.codePointAt(0) ?? 0;
-	return (
-		(code >= 0x2e80 && code <= 0x2eff) ||
-		(code >= 0x3000 && code <= 0x303f) ||
-		(code >= 0x3040 && code <= 0x309f) ||
-		(code >= 0x30a0 && code <= 0x30ff) ||
-		(code >= 0x31f0 && code <= 0x31ff) ||
-		(code >= 0x3400 && code <= 0x4dbf) ||
-		(code >= 0x4e00 && code <= 0x9fff) ||
-		(code >= 0xf900 && code <= 0xfaff) ||
-		(code >= 0xff00 && code <= 0xffef) ||
-		(code >= 0x20000 && code <= 0x2fa1f)
-	);
-}
 
 function containsCjkVisible(visible: string): boolean {
 	for (const character of visible) {

@@ -1,7 +1,5 @@
-import type { CreateAgentSessionOptions } from "@earendil-works/pi-coding-agent";
+import { type FlowIngress, forwardIngress } from "./flow-control/forward-ingress.js";
 import { PiHostHooks } from "./flow-control/pi-host-hooks.js";
-
-type FlowIngress = NonNullable<CreateAgentSessionOptions["flowIngress"]>;
 
 /** Order native and extension model choices after an in-flight first-use selection. */
 export function wrapModelSelectionIngress(
@@ -16,11 +14,7 @@ export function wrapModelSelectionIngress(
 ): FlowIngress {
 	const hooks = new PiHostHooks();
 	return {
-		version: 1,
-		...(delegate?.registerUserInputAdapter
-			? { registerUserInputAdapter: delegate.registerUserInputAdapter.bind(delegate) }
-			: {}),
-		...(delegate?.authorizeExternal ? { authorizeExternal: delegate.authorizeExternal.bind(delegate) } : {}),
+		...forwardIngress(delegate),
 		async attach(session) {
 			// Reject an aborted automatic choice before Pi mutates the selected model.
 			if (selection.automaticSelectionSignal) {
@@ -58,9 +52,6 @@ export function wrapModelSelectionIngress(
 				throw error;
 			}
 		},
-		async settlePrint(signal) {
-			await delegate?.settlePrint?.(signal);
-		},
 		async dispose() {
 			try {
 				// Ending a session is not a choice; the next session in this process starts undecided.
@@ -76,17 +67,6 @@ export function wrapModelSelectionIngress(
 		async beforeBranchChange(previous) {
 			await selection.beforeSelection();
 			await delegate?.beforeBranchChange?.(previous);
-		},
-		async branchChanged(next) {
-			await delegate?.branchChanged?.(next);
-		},
-		async runCommand(submission, run) {
-			if (delegate?.runCommand) await delegate.runCommand(submission, run);
-			else await run();
-		},
-		async submit(submission, dispatch) {
-			if (delegate) await delegate.submit(submission, dispatch);
-			else await dispatch();
 		},
 	};
 }

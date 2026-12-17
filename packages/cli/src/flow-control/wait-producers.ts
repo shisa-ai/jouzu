@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { FlowLedgerError, type FlowScope } from "./receipt-ledger.js";
 import { type FlowAuthorityExecution, requireAttributedWork } from "./wait-authority.js";
+import { WaitChanges } from "./wait-changes.js";
 import { type FlowWaitClock, systemWaitClock } from "./wait-deadlines.js";
 import {
 	type FlowHealthEvidence,
@@ -68,25 +69,10 @@ export class FlowWaitProducerRegistry {
 	private closed = false;
 	private pendingBindings = 0;
 	private restoring = false;
-	private readonly listeners = new Set<{ changed(): void; onError(error: unknown): void }>();
+	private readonly changes = new WaitChanges();
 	onChanged(changed: () => void, onError: (error: unknown) => void): () => void {
 		if (this.closed) throw new FlowLedgerError("stale", "Wait producer registry is closed.");
-		const listener = { changed, onError };
-		this.listeners.add(listener);
-		return () => {
-			this.listeners.delete(listener);
-		};
-	}
-	private notifyChanged(): void {
-		for (const listener of this.listeners)
-			queueMicrotask(() => {
-				if (!this.listeners.has(listener)) return;
-				try {
-					listener.changed();
-				} catch (error) {
-					listener.onError(error);
-				}
-			});
+		return this.changes.subscribe(changed, onError);
 	}
 	get updating(): boolean {
 		return this.restoring || this.pendingBindings > 0;
@@ -200,7 +186,7 @@ export class FlowWaitProducerRegistry {
 					throw error;
 				} finally {
 					this.pendingBindings--;
-					this.notifyChanged();
+					this.changes.notify();
 				}
 			},
 			close: () => {
@@ -479,13 +465,13 @@ export class FlowWaitProducerRegistry {
 			return { restored, missing };
 		} finally {
 			this.restoring = false;
-			this.notifyChanged();
+			this.changes.notify();
 		}
 	}
 
 	async close(): Promise<void> {
 		this.closed = true;
-		this.listeners.clear();
+		this.changes.clear();
 		await Promise.all([...this.producers.values()].map((producer) => producer.close()));
 	}
 }

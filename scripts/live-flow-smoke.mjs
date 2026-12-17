@@ -25,14 +25,14 @@
  * It reports counts, cost, and defect labels; never transcript content.
  */
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { installSmokeCli, scrubbedHarnessEnv, smokeRunner } from "./live-harness.mjs";
 import { seedModelCatalog } from "./live-model-catalog.mjs";
-import { packedTarballEntry } from "./pack-output.mjs";
 
 const FLOW_MARKER = "jouzu-flow";
 const COMPACT_EVENT_TYPES = new Set(["session_before_compact", "session_compact", "session_compact_failed"]);
@@ -252,27 +252,7 @@ export function analyzeFlowEvents(events, { promptIds, releaseIndex }) {
 	};
 }
 
-function run(command, args, options = {}) {
-	const result = spawnSync(command, args, {
-		cwd: resolve(import.meta.dirname, ".."),
-		encoding: "utf8",
-		timeout: 300_000,
-		maxBuffer: 16 * 1024 * 1024,
-		...options,
-	});
-	if (result.error) throw result.error;
-	assert.equal(result.status, 0, `${command} exited ${result.status}: ${result.stderr || result.stdout}`);
-	return result;
-}
-
-function scrubbedHarnessEnv() {
-	const env = {};
-	for (const [key, value] of Object.entries(process.env)) {
-		if (key === "AI_AGENT" || /^JOUZU_/.test(key) || /^PI_CODING_AGENT(?:_|$)/.test(key)) continue;
-		env[key] = value;
-	}
-	return env;
-}
+const run = smokeRunner(300_000);
 
 /** One RPC session driven prompt by prompt, so a status turn can land while a wait is live. */
 class LiveSession {
@@ -367,26 +347,7 @@ async function runLiveFlowSmoke({ provider, model, budget, maxRequests, maxToken
 	let session;
 	try {
 		mkdirSync(project, { recursive: true });
-		let tarball = process.env.JOUZU_PACKED_TARBALL;
-		if (!tarball) {
-			run("npm", ["run", "build"]);
-			const packed = packedTarballEntry(
-				run("npm", ["pack", "--workspace", "jouzu", "--ignore-scripts", "--json", "--pack-destination", temp]).stdout,
-			);
-			tarball = resolve(temp, packed.filename);
-		}
-		tarball = resolve(tarball);
-		const artifactIntegrity = `sha512-${createHash("sha512").update(readFileSync(tarball)).digest("base64")}`;
-		run("npm", [
-			"install",
-			"--prefix",
-			resolve(temp, "consumer"),
-			"--ignore-scripts",
-			"--no-audit",
-			"--no-fund",
-			tarball,
-		]);
-		const cli = resolve(temp, "consumer", "node_modules", "jouzu", "dist", "cli.js");
+		const { cli, artifactIntegrity } = installSmokeCli(temp, run);
 		// The provider id names a catalog-backed provider, and a fresh home has no
 		// catalog. Refresh it into the run's home before the run.
 		seedModelCatalog({
