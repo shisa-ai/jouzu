@@ -35,7 +35,9 @@ The approval mode covers files outside the project. The status line shows it, fo
 | `auto` | Allowed | Allowed |
 | `deny` | Refused, including saved access | Refused, including saved access |
 
-Type `/mode` to choose from a list, or `/mode auto` to switch directly. The mode lasts until you close Jouzu. To start in another mode, set `JOUZU_SANDBOX_APPROVAL`, for example `JOUZU_SANDBOX_APPROVAL=ask`.
+Type `/mode` to choose from a list, or `/mode auto` to switch directly. Jouzu saves `ask`, `auto-read` or `deny` for the project and starts there next time. `auto` lasts until you close Jouzu; the next session returns to the saved mode. Other sessions already open in the project keep their own mode.
+
+To override the saved mode for one launch, set `JOUZU_SANDBOX_APPROVAL`, for example `JOUZU_SANDBOX_APPROVAL=auto`. This does not change the saved mode.
 
 **In `auto`, the agent can change files in other repositories without showing you first.** File contents it reads can reach the model provider in any mode.
 
@@ -46,7 +48,7 @@ Use the arrow keys and Enter to choose an answer, or Esc to deny. The question w
 - **Allow once** applies to this request only.
 - **This file** and **this folder** are saved for this project until you remove them. A folder covers its subfolders and files created later. Allowing changes also allows reading. Press ← or → on a folder answer to choose a parent folder instead.
 - **In every project** saves read access to a folder for all projects. Change access is saved for one project at a time.
-- **Switch to `auto-read`** or **`auto`** changes the mode and allows the request.
+- **Switch to `auto-read`** or **`auto`** changes the mode and allows the request. `auto-read` is saved for the project; `auto` is not.
 - **Deny and tell the agent why** sends your reason to the model provider. The audit log does not record it.
 
 Requests that arrive together wait in line. An answer also settles any waiting request it covers.
@@ -71,7 +73,7 @@ Jouzu itself still reads `AGENTS.md` and `CLAUDE.md` from the project and its pa
 
 ### Use the project profile without the interface
 
-Print, RPC and editor sessions cannot ask questions. They follow the same mode and saved access, and refuse a request that would need an answer with `SANDBOX_APPROVAL_REQUIRED`. With the default `auto-read`, they can read eligible files outside the project. Set `JOUZU_SANDBOX_APPROVAL=ask` to limit them to saved access, or `deny` to keep them inside the project:
+Print, RPC and editor sessions cannot ask questions. They follow the saved mode and saved access, and refuse a request that would need an answer with `SANDBOX_APPROVAL_REQUIRED`. With the default `auto-read`, they can read eligible files outside the project. Set `JOUZU_SANDBOX_APPROVAL=ask` to limit them to saved access, or `deny` to keep them inside the project:
 
 ```sh
 JOUZU_SANDBOX=project JOUZU_SANDBOX_APPROVAL=deny jz --model provider/id -p 'Summarize the project'

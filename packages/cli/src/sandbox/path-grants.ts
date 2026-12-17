@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { JouzuPaths } from "../paths.js";
-import { ensurePrivateDirectory, writeFilePrivateExclusive } from "../private-fs.js";
-import type { Access } from "./approval-mode.js";
+import { ensurePrivateDirectory, writeFilePrivateAtomic, writeFilePrivateExclusive } from "../private-fs.js";
+import { type Access, type ApprovalMode, isApprovalMode } from "./approval-mode.js";
 
 /** A saved answer. Protected names and links are refused before any grant is considered. */
 export interface PathGrant {
@@ -38,25 +38,45 @@ export function grantCovers(grant: Pick<PathGrant, "kind" | "access" | "path">, 
 	return grant.kind === "folder" ? inside(grant.path, path) : grant.path === path;
 }
 
+/** Read a record only this user could have written. Anything else reads as null, a missing file as undefined. */
+function record(path: string) {
+	const info = lstatSync(path, { throwIfNoEntry: false });
+	if (!info) return undefined;
+	if (
+		!info.isFile() ||
+		info.nlink !== 1 ||
+		info.size > 32768 ||
+		(process.platform !== "win32" && (info.uid !== process.getuid?.() || (info.mode & 0o077) !== 0))
+	)
+		return null;
+	try {
+		return JSON.parse(readFileSync(path, "utf8"));
+	} catch {
+		return null;
+	}
+}
+
+/** The mode a project was left in. "auto" is never saved, so each launch has to choose it. */
+export function savedMode(paths: JouzuPaths, project: string) {
+	const path = join(paths.stateDir, "sandbox", "modes", `${project}.json`);
+	return {
+		load(): ApprovalMode | undefined {
+			const entry = record(path);
+			if (entry === undefined) return undefined;
+			// A damaged record may have said "deny", so ask rather than fall back to the default.
+			return isApprovalMode(entry?.mode) && entry.mode !== "auto" ? entry.mode : "ask";
+		},
+		save(mode: Exclude<ApprovalMode, "auto">) {
+			writeFilePrivateAtomic(path, JSON.stringify({ mode }), paths.stateDir);
+		},
+	};
+}
+
 /** Saved answers live in Jouzu's private state, which no file tool can reach. */
 export function pathGrants(paths: JouzuPaths, project: string) {
 	const directory = join(paths.stateDir, "sandbox", "access");
 	function load(name: string): PathGrant | undefined {
-		const path = join(directory, name);
-		const info = lstatSync(path, { throwIfNoEntry: false });
-		if (
-			!info?.isFile() ||
-			info.nlink !== 1 ||
-			info.size > 32768 ||
-			(process.platform !== "win32" && (info.uid !== process.getuid?.() || (info.mode & 0o077) !== 0))
-		)
-			return;
-		let entry: PathGrant;
-		try {
-			entry = JSON.parse(readFileSync(path, "utf8"));
-		} catch {
-			return;
-		}
+		const entry: PathGrant | null | undefined = record(join(directory, name));
 		// An unreadable record grants nothing. It must not block access the user saved elsewhere.
 		if (
 			typeof entry?.id !== "string" ||

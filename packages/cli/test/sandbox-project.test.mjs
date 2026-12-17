@@ -255,6 +255,44 @@ test("project: modes decide which requests need an answer", { skip: !supported }
 	assert.equal(receipts.filter((r) => r.tool === "approval_mode").length, 5);
 });
 
+test("project: a project keeps its mode, except auto", { skip: !supported }, async (t) => {
+	const { other, paths, access, view } = await fixture(t);
+	const reopen = () => permissions(view, paths, Date.now, "off");
+	assert.equal(reopen().mode(), "ask");
+	await access.setMode("auto");
+	assert.equal(reopen().mode(), "ask", "auto ends with the session that chose it");
+	access.setApproval(async () => ({ mode: "auto-read" }));
+	await access.setMode("ask");
+	assert.equal(await access.read(join(other, "notes")), "first");
+	assert.equal(reopen().mode(), "auto-read", "a switch made in a question is saved too");
+
+	const neighbour = await openProject(other, paths);
+	t.after(() => neighbour.close());
+	await access.setMode("deny");
+	assert.equal(permissions(neighbour, paths, Date.now, "off").mode(), "auto-read");
+
+	const before = process.env.JOUZU_SANDBOX_APPROVAL;
+	process.env.JOUZU_SANDBOX_APPROVAL = "auto-read";
+	try {
+		const launch = reopen();
+		assert.equal(launch.mode(), "auto-read");
+		delete process.env.JOUZU_SANDBOX_APPROVAL;
+		assert.equal(reopen().mode(), "deny", "the environment does not change the saved mode");
+		await launch.setMode("auto-read");
+		assert.equal(reopen().mode(), "auto-read", "choosing the current mode saves it");
+	} finally {
+		if (before === undefined) delete process.env.JOUZU_SANDBOX_APPROVAL;
+		else process.env.JOUZU_SANDBOX_APPROVAL = before;
+	}
+
+	const modes = join(paths.stateDir, "sandbox", "modes");
+	const [name] = readdirSync(modes);
+	for (const damaged of ["", "null", '{"mode":"auto"}']) {
+		writeFileSync(join(modes, name), damaged);
+		assert.equal(reopen().mode(), "ask");
+	}
+});
+
 test("project: a failed edit explains itself only after the file may be read", { skip: !supported }, async (t) => {
 	const { file, access, edit } = await fixture(t);
 	const asked = [];

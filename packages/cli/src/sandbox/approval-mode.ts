@@ -8,8 +8,9 @@ export function isApprovalMode(value: unknown): value is ApprovalMode {
 	return approvalModes.some((mode) => mode === value);
 }
 
-export function startingApprovalMode(value = process.env.JOUZU_SANDBOX_APPROVAL): ApprovalMode {
-	if (value === undefined) return "auto-read";
+/** The environment decides one launch. Otherwise a project starts in the mode it was left in. */
+export function startingApprovalMode(saved?: ApprovalMode, value = process.env.JOUZU_SANDBOX_APPROVAL): ApprovalMode {
+	if (value === undefined) return saved ?? "auto-read";
 	if (!isApprovalMode(value)) throw new Error("SANDBOX_INVALID_APPROVAL: ask | auto-read | auto | deny");
 	return value;
 }

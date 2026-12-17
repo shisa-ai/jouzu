@@ -209,7 +209,10 @@ export function createSandboxExtension(
 					}
 					if (!isApprovalMode(next)) return ctx.ui.notify(text("modeUsage"), "warning");
 					await access.setMode(next);
-					ctx.ui.notify(`${next}: ${text(`mode.${next.replace("-", ".")}`)}`, "info");
+					const meaning = text(`mode.${next.replace("-", ".")}`);
+					// The description of "auto" already says that it ends with the session.
+					const saved = next === "auto" ? "" : `\n${text("modeSaved")}`;
+					ctx.ui.notify(`${next}: ${meaning}${saved}`, "info");
 				},
 			});
 			pi.registerCommand("permissions", {

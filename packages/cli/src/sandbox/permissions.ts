@@ -7,7 +7,7 @@ import type { JouzuPaths } from "../paths.js";
 import { ensurePrivateDirectory, writeFilePrivateAtomic, writeFilePrivateExclusive } from "../private-fs.js";
 import { type Access, type ApprovalMode, modeAllows, startingApprovalMode } from "./approval-mode.js";
 import { type Inspection, openInspection } from "./inspect.js";
-import { anchor, grantCovers, lasting, type PathGrant, pathGrants } from "./path-grants.js";
+import { anchor, grantCovers, lasting, type PathGrant, pathGrants, savedMode } from "./path-grants.js";
 import { type Approval, type Change, type Decision, fileVersion, pinned, projectPolicy, target } from "./project.js";
 
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -50,9 +50,11 @@ export function permissions(
 	const session = randomUUID();
 	const boundary =
 		view.projectMode && view.lifetime ? projectPolicy(view, paths, view.lifetime, { covers, settle }) : undefined;
-	let mode: ApprovalMode = boundary ? startingApprovalMode() : "deny";
+	const lastingProject = digest([view.root, lasting(view.identity)]);
+	const remembered = savedMode(paths, lastingProject);
+	let mode: ApprovalMode = boundary ? startingApprovalMode(remembered.load()) : "deny";
 	const modeListeners = new Set<(mode: ApprovalMode) => void>();
-	const access = pathGrants(paths, digest([view.root, lasting(view.identity)]));
+	const access = pathGrants(paths, lastingProject);
 	const projectOnly = process.platform !== "linux" && !boundary;
 	const native = "nativeCommand" in view && "backend" in view;
 	const profile: Profile = boundary
@@ -266,8 +268,10 @@ export function permissions(
 	}
 	async function setMode(next: ApprovalMode) {
 		if (!boundary) throw denied();
-		if (next === mode) return;
+		const keep = next !== "auto" && remembered.load() !== next;
+		if (next === mode && !keep) return;
 		await record("approval_mode", { mode: next }, async () => {
+			if (keep) remembered.save(next);
 			mode = next;
 			return next;
 		});

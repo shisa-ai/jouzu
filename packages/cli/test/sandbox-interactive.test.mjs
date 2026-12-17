@@ -70,7 +70,7 @@ test("approval dialog: each choice gives the decision it describes", () => {
 		[{}, "Allow reading /other/app in this", { kind: "folder", path: "/other/app", scope: "project" }],
 		[{}, "Allow reading /other/app in every", { kind: "folder", path: "/other/app", scope: "global" }],
 		[{}, "Switch to auto-read", { mode: "auto-read" }],
-		[{}, "Switch to auto:", { mode: "auto" }],
+		[{}, "Switch to auto until", { mode: "auto" }],
 		[
 			{ action: "write", before: null, after: "x" },
 			"Allow reading and changing /other/app",
@@ -249,6 +249,10 @@ test("sandbox interface: prompts, modes and commands work in a session", { skip:
 	await commands.get("mode").handler("ask", ctx);
 	assert.equal(access.mode(), "ask");
 	assert.equal(status.get(SANDBOX_STATUS), "ask");
+	assert.match(notices.at(-1)[1], /Saved for this project/);
+	await commands.get("mode").handler("auto", ctx);
+	assert.match(notices.at(-1)[1], /until you close Jouzu/);
+	await commands.get("mode").handler("ask", ctx);
 	await commands.get("mode").handler("everything", ctx);
 	assert.equal(access.mode(), "ask");
 	assert.equal(notices.at(-1)[0], "warning");
