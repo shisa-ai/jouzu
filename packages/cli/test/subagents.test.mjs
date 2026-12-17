@@ -850,6 +850,110 @@ test("real child cancellation aborts a running shell and its process", { timeout
 	}
 });
 
+test("a killed parent process leaves no running child shell or command", { timeout: 60000 }, async () => {
+	const { createServer } = await import("node:http");
+	const { once } = await import("node:events");
+	const { spawn } = await import("node:child_process");
+	const p = paths();
+	const server = createServer(async (req, res) => {
+		for await (const _chunk of req) {
+		}
+		res.writeHead(200, { "Content-Type": "text/event-stream" });
+		const delta = {
+			role: "assistant",
+			tool_calls: [
+				{
+					index: 0,
+					id: "call_fixture",
+					type: "function",
+					function: {
+						name: "bash",
+						arguments: JSON.stringify({
+							command: `node -e 'require("node:fs").writeFileSync("worker-shell.pid", JSON.stringify([process.pid, process.ppid])); setInterval(() => {}, 1000)'`,
+						}),
+					},
+				},
+			],
+		};
+		res.write(`data: ${JSON.stringify({ id: "test", choices: [{ index: 0, delta, finish_reason: null }] })}\n\n`);
+		res.write(
+			`data: ${JSON.stringify({ id: "test", choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] })}\n\n`,
+		);
+		res.end("data: [DONE]\n\n");
+	});
+	server.listen(0, "127.0.0.1");
+	await once(server, "listening");
+	// The parent runs in its own process so the test can kill it without a shutdown handler running.
+	const script = join(p.cwd, "abrupt-parent.mjs");
+	writeFileSync(
+		script,
+		`import { SubagentManager } from ${JSON.stringify(new URL("../dist/subagents/manager.js", import.meta.url).href)};
+import { defaultAgentConfig } from ${JSON.stringify(new URL("../dist/subagents/roles.js", import.meta.url).href)};
+const { paths, model } = JSON.parse(process.argv[2]);
+const manager = new SubagentManager(paths, "abrupt-parent", 1);
+manager.launch({
+	role: { ...defaultAgentConfig().roles[1], thinking: "off" },
+	model,
+	auth: { apiKey: "fixture-key" },
+	cwd: paths.cwd,
+	task: "Run the assigned command",
+});
+setInterval(() => {}, 1000);
+`,
+	);
+	const selectedModel = {
+		...model,
+		provider: "fixture",
+		name: "Fixture",
+		baseUrl: `http://127.0.0.1:${server.address().port}/v1`,
+		reasoning: false,
+		input: ["text"],
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 32000,
+		maxTokens: 512,
+	};
+	const parent = spawn(process.execPath, [script, JSON.stringify({ paths: p, model: selectedModel })], {
+		stdio: "ignore",
+	});
+	const alive = (pid) => {
+		try {
+			process.kill(pid, 0);
+			return true;
+		} catch (error) {
+			return error.code !== "ESRCH";
+		}
+	};
+	let pids;
+	try {
+		// Poll to a deadline, as in the explicit-stop test: a cold runner needs several seconds to start
+		// the child, finish the model round trip and start the shell.
+		for (let i = 0; i < 1200 && !pids; i++) {
+			try {
+				const candidate = JSON.parse(readFileSync(join(p.cwd, "worker-shell.pid"), "utf8"));
+				if (candidate.every((pid) => Number.isInteger(pid) && pid > 0)) pids = candidate;
+			} catch {}
+			if (!pids) await new Promise((resolve) => setTimeout(resolve, 25));
+		}
+		assert.ok(pids, "the child never started the shell command");
+		parent.kill("SIGKILL");
+		await once(parent, "exit");
+		// The command and its parent process: the shell, or the worker when the shell runs the command directly.
+		// The worker aborts its session when the parent disconnects and exits within 2.5 seconds.
+		for (let i = 0; i < 600 && pids.some(alive); i++) await new Promise((resolve) => setTimeout(resolve, 25));
+		assert.deepEqual(pids.filter(alive), [], "processes started for the child outlived the killed parent");
+	} finally {
+		if (parent.exitCode === null && parent.signalCode === null) parent.kill("SIGKILL");
+		for (const pid of pids ?? []) {
+			try {
+				process.kill(pid, "SIGKILL");
+			} catch {}
+		}
+		server.closeAllConnections();
+		server.close();
+		rmSync(p.cwd, { recursive: true, force: true });
+	}
+});
+
 test("large Unicode records reload and overlarge definition files fail before writing", async () => {
 	const f = fixture();
 	const role = { ...defaultAgentConfig().roles[1], instructions: "日".repeat(32000) };
