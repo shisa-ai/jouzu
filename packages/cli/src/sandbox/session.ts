@@ -17,7 +17,8 @@ import { type Grant, type Mode, newGrant, savedAccess } from "./saved.js";
 import { type ShellLimits, shellLimits } from "./shell.js";
 
 export interface Change {
-	before: string | null;
+	/** null means a new file; undefined means an existing file without a preview. */
+	before: string | null | undefined;
 	after: string;
 }
 export interface Request {
@@ -28,6 +29,8 @@ export interface Request {
 	/** Why the agent wants it, in its own words. */
 	reason?: string;
 	changes?: readonly Change[];
+	/** The exact foreground command requesting access. A write target is a folder. */
+	command?: string;
 }
 /** What the user is shown: the request, what makes it special, and the folders an answer can cover. */
 export interface Question extends Request {
@@ -57,7 +60,7 @@ function folderOf(path: string) {
 
 export class Sandbox {
 	private policy: Policy;
-	private once: Rule[] = [];
+	private once = new Map<string, Rule[]>();
 	private temporary: Grant[] = [];
 	private saved: ReturnType<typeof savedAccess> | undefined;
 	private folders: Grant[] = [];
@@ -100,7 +103,7 @@ export class Sandbox {
 		this.saved = savedAccess(paths.stateDir, this.root);
 		const saved = this.saved.load();
 		this.folders = saved.folders;
-		this.once = [];
+		this.once.clear();
 		this.temporary = [];
 		this.mode = mode ?? saved.mode ?? "ask";
 		this.restored = {
@@ -133,11 +136,17 @@ export class Sandbox {
 
 	setAsk(ask: Ask | undefined) {
 		this.asking = ask;
+		if (!ask) this.endRequest();
+	}
+
+	canAsk() {
+		return this.mode === "ask" && !!this.asking;
 	}
 
 	setMode(mode: Mode) {
 		// `auto` lasts for this session, so the choice saved earlier stays.
-		if (mode !== "auto") this.saved?.save({ mode, folders: this.folders });
+		if (mode !== "auto") this.saved?.update((current) => ({ ...current, mode }));
+		this.endRequest();
 		this.mode = mode;
 		this.changed();
 	}
@@ -152,8 +161,7 @@ export class Sandbox {
 	revoke(id: string) {
 		const folders = this.folders.filter((grant) => grant.id !== id);
 		if (folders.length !== this.folders.length) {
-			const mode = this.saved?.load().mode;
-			this.saved?.save({ ...(mode ? { mode } : {}), folders });
+			this.saved?.update((current) => ({ ...current, folders: current.folders.filter((grant) => grant.id !== id) }));
 			this.folders = folders;
 		}
 		this.temporary = this.temporary.filter((grant) => grant.id !== id);
@@ -163,10 +171,14 @@ export class Sandbox {
 		return { policy: this.effective(), mode: this.mode, stateDir: this.stateDir };
 	}
 
-	/** How to run the next command. Access given once is used up here. */
-	shell(): ShellLimits | undefined {
-		const once = this.once;
-		this.once = [];
+	endRequest() {
+		this.once.clear();
+	}
+
+	/** Background jobs omit the command and never consume foreground approvals. */
+	shell(command?: string): ShellLimits | undefined {
+		const once = command ? this.once.get(command) : undefined;
+		if (command) this.once.delete(command);
 		return this.mode === "auto" ? undefined : shellLimits(this.effective(once), this.stateDir);
 	}
 
@@ -183,7 +195,11 @@ export class Sandbox {
 		// Reading is open by default, so what is left to ask about is the secrets inside the folder.
 		if (request.access === "read") return { ...request, kind: "secret", folders: [request.path] };
 		const folders: string[] = [];
-		for (let folder = folderOf(request.path); folders.length < maxFolders; folder = dirname(folder)) {
+		for (
+			let folder = request.command ? request.path : folderOf(request.path);
+			folders.length < maxFolders;
+			folder = dirname(folder)
+		) {
 			folders.push(folder);
 			if (folder === homedir() || dirname(folder) === folder) break;
 		}
@@ -192,9 +208,9 @@ export class Sandbox {
 
 	/**
 	 * Decide one request, asking the user if the rules say so. Returns why it was refused, or undefined
-	 * when it may go ahead. `forCommand` keeps access given once for the next command.
+	 * when it may go ahead. One-time command access expires at the end of the agent run.
 	 */
-	async authorize(request: Request, options: { signal?: AbortSignal; forCommand?: boolean } = {}) {
+	async authorize(request: Request, options: { signal?: AbortSignal } = {}) {
 		if (this.allows(request)) return undefined;
 		const place = request.access === "read" ? `read ${request.path}` : `change ${request.path}`;
 		if (this.mode === "deny")
@@ -206,33 +222,35 @@ export class Sandbox {
 			if (this.allows(request)) return undefined;
 			const question = this.question(request);
 			const answer = options.signal?.aborted ? undefined : await this.asking?.(question, options.signal);
-			if (!answer) return `Sandbox: the question was closed without an answer, so you may not ${place}.`;
+			if (!answer || options.signal?.aborted || !this.canAsk())
+				return `Sandbox: the question was closed without an answer, so you may not ${place}.`;
 			if ("deny" in answer)
 				return `Sandbox: the user said no to this request to ${place}.${answer.deny ? ` They said: ${answer.deny}` : ""}`;
-			this.settle(question, answer, options.forCommand ?? false);
+			this.settle(question, answer);
 			return undefined;
 		});
 		this.queue = turn.catch(() => {});
 		return turn;
 	}
 
-	private settle(question: Question, answer: Exclude<Answer, { deny: unknown }>, forCommand: boolean) {
+	private settle(question: Question, answer: Exclude<Answer, { deny: unknown }>) {
 		if (answer.allow === "everything") return this.setMode("auto");
 		const folder = answer.allow === "once" ? question.folders[0] : answer.folder;
 		// Commands can only be given a folder that exists.
 		if (question.kind === "outside" && question.access === "write" && !existsSync(folder))
 			mkdirSync(folder, { recursive: true });
 		if (answer.allow === "once") {
-			if (forCommand) this.once.push(...this.granted(folder, question.access));
+			if (question.command) {
+				const rules = this.once.get(question.command) ?? [];
+				this.once.set(question.command, [...rules, ...this.granted(folder, question.access)]);
+			}
 			return;
 		}
 		const grant = newGrant(folder, question.access);
 		if (answer.allow === "session") this.temporary.push(grant);
 		else {
-			const folders = [...this.folders, grant];
-			const mode = this.saved?.load().mode;
-			this.saved?.save({ ...(mode ? { mode } : {}), folders });
-			this.folders = folders;
+			this.saved?.update((current) => ({ ...current, folders: [...current.folders, grant] }));
+			this.folders.push(grant);
 		}
 		this.changed();
 	}

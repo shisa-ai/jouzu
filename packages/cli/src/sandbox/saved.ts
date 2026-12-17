@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { writeFilePrivateAtomic } from "../private-fs.js";
+import { acquireProcessLock } from "../process-lock.js";
 import type { Access } from "./policy.js";
 
 /** The status entry that holds the mode. */
@@ -43,6 +44,18 @@ export function savedAccess(stateDir: string, root: string) {
 				return { ...(entry.mode ? { mode: entry.mode } : {}), folders: entry.folders };
 			} catch {
 				return { folders: [], damaged: true };
+			}
+		},
+		/** Apply only this session's change to the latest record, under a per-project writer lock. */
+		update(change: (current: Saved) => Saved) {
+			const lock = acquireProcessLock(`${path}.sqlite`);
+			try {
+				const { mode, folders } = this.load();
+				const next = change({ ...(mode ? { mode } : {}), folders });
+				this.save(next);
+				return next;
+			} finally {
+				lock.release();
 			}
 		},
 		save(saved: Saved) {

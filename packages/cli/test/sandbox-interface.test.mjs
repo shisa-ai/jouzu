@@ -305,16 +305,43 @@ test("sandbox interface: file tools ask, commands are limited, and modes switch"
 	assert.equal(h.notices.at(-1)[0], "warning");
 });
 
+test("sandbox interface: oversized changes distinguish creation from replacement", async (t) => {
+	const h = host(t);
+	await h.emit("session_start", { reason: "startup" });
+	h.ui.answer = (done) => done({ deny: undefined });
+	const preview = async (path, content) => {
+		await h.call("write", { path, content });
+		return h.ui.opened.render(100).join("\n");
+	};
+	const large = "a".repeat(1 << 20);
+	assert.match(await preview(join(h.other, "new"), large), /Creating a file.*Too large/);
+	assert.match(await preview(h.file, large), /existing file.*too large/);
+	writeFileSync(h.file, large);
+	assert.match(await preview(h.file, "x"), /Replacing an existing file.*No preview/);
+});
+
 test("sandbox interface: request_access asks with the agent's reason", async (t) => {
 	const h = host(t);
 	await h.emit("session_start", { reason: "startup" });
 	const ask = (path, access = "write") =>
-		h.tools.get("request_access").execute("id", { path, access, reason: "Install it." }, undefined, undefined, h.ctx);
+		h.tools
+			.get("request_access")
+			.execute("id", { path, access, command: "npm install", reason: "Install it." }, undefined, undefined, h.ctx);
 	h.ui.answer = (done) => done({ allow: "project", folder: h.other });
 	assert.match((await ask(h.other)).content[0].text, /^Allowed/);
 	assert.match(h.ui.opened.render(100).join("\n"), /The agent says: Install it\./);
+	assert.match(h.ui.opened.render(100).join("\n"), /\$ npm install/);
 	h.ui.answer = (done) => done({ deny: undefined });
 	await assert.rejects(ask(join(h.base, "third")), /said no/);
+	if (limitsCommands) {
+		h.ui.answer = (done) => done({ allow: "once" });
+		const third = join(h.base, "third");
+		await ask(third);
+		await h.emit("agent_end", {});
+		const retry = { command: "npm install" };
+		await h.call("bash", retry);
+		assert.ok(!retry.command.includes(third));
+	}
 
 	h.ui.select = async (_title, labels) => {
 		assert.match(labels[0], /other in this project$/);
@@ -329,7 +356,15 @@ test("sandbox interface: a failure the limits caused says how to ask", async (t)
 	const h = host(t);
 	const result = (text, isError = true) =>
 		h.emit("tool_result", { toolName: "bash", isError, content: [{ type: "text", text }] });
-	if (limitsCommands) assert.match((await result("touch: Read-only file system")).content[1].text, /request_access/);
+	if (limitsCommands) {
+		const failure = "touch: Read-only file system";
+		assert.match((await result(failure)).content[1].text, /No additional access/);
+		await h.emit("session_start", { reason: "startup" });
+		assert.match((await result(failure)).content[1].text, /request_access/);
+		assert.equal(await result("Permission denied (publickey)."), undefined);
+		h.sandbox.setMode("deny");
+		assert.doesNotMatch((await result(failure)).content[1].text, /request_access/);
+	}
 	assert.equal(await result("assertion failed"), undefined);
 	assert.equal(await result("grep: x: Permission denied", false), undefined);
 });

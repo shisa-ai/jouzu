@@ -2,7 +2,14 @@
 	{
 		"file": "packages/cli/src/sandbox/extension.ts",
 		"kind": "variable-literal",
-		"text": "[Sandbox: commands can change files only in the project, temporary folders and package caches. If that is why this failed and the task needs another folder, a private key or a saved password, call request_access, then run the command again.]",
+		"text": "[Sandbox: this may be a local file restriction. Check the failing path and any partial changes. If more access is needed, call request_access with the exact foreground command, then run it unchanged.]",
+		"category": "model-facing",
+		"reason": "Model-facing sandbox guidance for interactive commands."
+	},
+	{
+		"file": "packages/cli/src/sandbox/extension.ts",
+		"kind": "variable-literal",
+		"text": "[Sandbox: this may be a local file restriction. No additional access can be approved here. Continue with permitted work and report any blocked step.]",
 		"category": "model-facing",
 		"reason": "Model-facing sandbox tool text; questions and notices for the user come from the catalog."
 	},

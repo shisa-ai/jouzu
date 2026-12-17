@@ -26,11 +26,14 @@ const FILE_TOOLS = new Map<string, Access>([
 	["edit", "write"],
 ]);
 
-const stoppedByLimits = /Read-only file system|Operation not permitted|Permission denied|\bE(?:ROFS|PERM|ACCES)\b/i;
+const stoppedByLimits =
+	/Read-only file system|Operation not permitted|Permission denied(?! \()|\bE(?:ROFS|PERM|ACCES)\b/i;
 /** Unusual enough to mention even when the command went on and succeeded. */
 const readOnly = /Read-only file system|\bEROFS\b/;
 const limitsHint =
-	"[Sandbox: commands can change files only in the project, temporary folders and package caches. If that is why this failed and the task needs another folder, a private key or a saved password, call request_access, then run the command again.]";
+	"[Sandbox: this may be a local file restriction. Check the failing path and any partial changes. If more access is needed, call request_access with the exact foreground command, then run it unchanged.]";
+const unattendedHint =
+	"[Sandbox: this may be a local file restriction. No additional access can be approved here. Continue with permitted work and report any blocked step.]";
 
 const textOf = (value: unknown) => (typeof value === "string" ? value : "");
 
@@ -38,7 +41,7 @@ const textOf = (value: unknown) => (typeof value === "string" ? value : "");
 function changes(tool: string, input: Record<string, unknown>, path: string): Change[] {
 	if (tool === "write") {
 		const info = statSync(path, { throwIfNoEntry: false });
-		const before = info?.isFile() && info.size < 1 << 20 ? readFileSync(path, "utf8") : null;
+		const before = !info ? null : info.isFile() && info.size < 1 << 20 ? readFileSync(path, "utf8") : undefined;
 		return [{ before, after: textOf(input.content) }];
 	}
 	const edits = Array.isArray(input.edits) ? input.edits : [input];
@@ -66,10 +69,11 @@ export function createSandboxRules(
 		name: "jouzu-sandbox-rules",
 		factory(pi) {
 			limitBackgroundCommands(sandbox);
+			pi.on("agent_end", () => sandbox.endRequest());
 			pi.on("tool_call", async (event, ctx) => {
 				const input = event.input as Record<string, unknown>;
 				if (event.toolName === "bash") {
-					const limits = sandbox.shell();
+					const limits = sandbox.shell(textOf(input.command));
 					if (limits) input.command = limitedCommand(limits, textOf(input.command));
 					return;
 				}
@@ -95,7 +99,7 @@ export function createSandboxRules(
 				if (event.toolName !== "bash" || sandbox.mode === "auto" || !limitsCommands) return;
 				const sign = event.isError ? stoppedByLimits : readOnly;
 				if (!event.content.some((part) => part.type === "text" && sign.test(part.text))) return;
-				return { content: [...event.content, { type: "text", text: limitsHint }] };
+				return { content: [...event.content, { type: "text", text: sandbox.canAsk() ? limitsHint : unattendedHint }] };
 			});
 			const description =
 				"Ask the user for access that a command needs outside the project: changing files in another folder, or reading a private key or saved password. File tools ask by themselves. Returns when the user has answered.";
@@ -106,22 +110,24 @@ export function createSandboxRules(
 					description,
 					promptSnippet: description,
 					promptGuidelines: [
-						"The sandbox lets you change files in the project, temporary folders and package caches, and read everything except private keys and saved passwords. Use request_access only when the task needs more, with the narrowest folder that works.",
+						"The sandbox lets you change files in the project, temporary folders and package caches, and read everything except private keys and saved passwords. Only in an interactive ask session, use request_access for the narrowest folder needed by a foreground command. If nobody can approve access, continue with permitted work and report the blocked step.",
 					],
 					parameters: Type.Object({
 						path: Type.String({ description: "The folder to change, or the file or folder to read." }),
+						command: Type.String({
+							minLength: 1,
+							description:
+								"Exact command to run with bash after approval. One-time access applies only to that foreground command.",
+						}),
 						access: Type.Union([Type.Literal("write"), Type.Literal("read")]),
 						reason: Type.String({
 							maxLength: 300,
 							description: "Why the task needs it, in one sentence for the user.",
 						}),
 					}),
-					async execute(_id, { path, access, reason }, signal, _update, ctx) {
+					async execute(_id, { path, access, reason, command }, signal, _update, ctx) {
 						const target = destinationOrPath(resolvePath(path, ctx.cwd));
-						const refused = await sandbox.authorize(
-							{ access, path: target, deep: true, reason },
-							{ signal, forCommand: true },
-						);
+						const refused = await sandbox.authorize({ access, path: target, deep: true, reason, command }, { signal });
 						if (refused) throw new Error(refused);
 						return {
 							content: [{ type: "text", text: `Allowed: ${access} ${target}. Run the command now.` }],

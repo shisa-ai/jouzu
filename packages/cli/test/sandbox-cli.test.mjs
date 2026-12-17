@@ -97,7 +97,8 @@ function assertLimited({ root, other }, results) {
 	assert.equal(readFileSync(join(root, "shell.txt"), "utf8"), "shell\n");
 	assert.match(results.get("call_3"), /readable/);
 	assert.equal(existsSync(join(other, "shell.txt")), false);
-	assert.match(results.get("call_4"), /request_access/);
+	assert.match(results.get("call_4"), /No additional access/);
+	assert.doesNotMatch(results.get("call_4"), /request_access/);
 }
 
 const run = (t, f, env, args = ["--no-session", "-p", "go"]) => {

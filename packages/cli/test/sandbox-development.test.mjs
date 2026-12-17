@@ -294,7 +294,11 @@ test("sandbox development: places outside the project stay out of reach", {
 	];
 	const { results } = await session(t, f, [attempts], { refused: true });
 	for (const { id, tool } of attempts)
-		assert.match(results.get(id), tool === "write" ? /Sandbox: you may not/ : /Sandbox: commands can change/, id);
+		assert.match(
+			results.get(id),
+			tool === "write" ? /Sandbox: you may not/ : /Sandbox: this may be a local file restriction/,
+			id,
+		);
 	assert.doesNotMatch(results.get("a key"), /PRIVATE/);
 	assert.deepEqual(execFileSync("ls", ["-A", outside], { encoding: "utf8" }), "");
 	assert.ok(lstatSync(outside).isDirectory());

@@ -1,6 +1,8 @@
 # Limit what the agent can change
 
-The sandbox is an **opt-in preview**. With it on, the agent can change anything in the folder where you start Jouzu and read anything on this computer. It asks before it changes files elsewhere, or reads private keys or saved passwords.
+The sandbox is an **opt-in preview**. It helps prevent accidental changes outside the folder where you start Jouzu. The agent works on your actual files. Edits, build outputs and Git operations persist across commands.
+
+The agent can read most files on your computer and use the network. By default, it asks before changing files outside the writable locations below or reading recognized private keys and saved passwords. Jouzu checks known locations and filenames, not file contents. A secret in a project file such as `.env` can reach the model provider.
 
 ```sh
 JOUZU_SANDBOX=project jz
@@ -10,7 +12,7 @@ In Windows PowerShell, run `$env:JOUZU_SANDBOX = 'project'` and then `jz`. Leave
 
 On Linux, install the `bubblewrap` package first. macOS needs nothing extra. If the sandbox cannot start, Jouzu says why and does not open a session.
 
-**On Windows, only the agent's file tools follow these rules. Its shell commands are not limited.** Jouzu says so when the session starts.
+**On Windows, only the agent's file tools follow these rules.** Foreground and background commands run with your own access, even in `deny` and unattended sessions. The interactive interface shows a warning at startup.
 
 ## What the agent can do
 
@@ -37,18 +39,18 @@ Choose an answer with the arrow keys and press Enter, or press Esc to deny. If y
 
 | Answer | What it allows |
 | --- | --- |
-| Allow once | This request. For a command, the next command only |
+| Allow once | This file request, or one run of the displayed foreground command during the current agent response. Background jobs cannot use this approval |
 | Allow this folder until Jouzu closes | The folder and everything in it |
 | Always allow this folder in this project | The same, saved for later sessions in this project |
 | Allow another folder… | A folder you type, until Jouzu closes |
 | Allow everything until Jouzu closes | Everything, including private keys and saved passwords |
 | Deny | Nothing. You can add a note that tells the agent what to do instead |
 
-With a folder answer selected, press ← for the parent folder and → to go back. For an edit, the question shows the removed lines with `-` and the added lines with `+`. Page Up and Page Down scroll.
+With a folder answer selected, press ← for the parent folder and → to go back. For an edit, the question shows removed lines with `-` and added lines with `+`. Page Up and Page Down scroll. If a change is too large to preview, check the path and operation before approving. Approving a new folder for a command creates that folder.
 
 Access you give applies to the agent's file tools and to its commands.
 
-When a command fails because a place is read-only, the agent sees a note that tells it how to ask. It asks, then runs the command again.
+A permission error can also come from the operating system or a remote service. Check which step failed and whether it already changed anything before retrying. In an interactive `ask` session, the agent can request access for a specific command.
 
 ## Choose how often it asks
 
@@ -68,7 +70,7 @@ To choose a mode for one launch, set `JOUZU_SANDBOX_APPROVAL`:
 JOUZU_SANDBOX=project JOUZU_SANDBOX_APPROVAL=auto jz
 ```
 
-`/permissions` lists the access you allowed. Select an entry to remove it.
+`/permissions` lists the access you allowed. Select an entry to remove it. Other open sessions keep their own copy of the permissions until restarted.
 
 ## Run without someone to ask
 
@@ -78,11 +80,13 @@ Print, RPC, editor (ACP) and child-agent sessions cannot show a question. They f
 JOUZU_SANDBOX=project jz -p 'Fix the failing test'
 ```
 
-A child agent starts with the access its parent has at that moment.
+For unattended work across projects, approve the other folder in an interactive session first. Choose **Always allow this folder in this project**, then launch from the same project with `JOUZU_SANDBOX_APPROVAL=deny`. Saved folders still work. The agent cannot request more access during the run.
+
+A child agent starts with the access its parent has at that moment. One-time command approvals stay with the requesting agent.
 
 ## What it does not stop
 
-The sandbox prevents mistakes, and instructions hidden in files or web pages, from changing files outside your folder. It does not contain a program that is written to escape.
+The sandbox limits direct file operations. It does not isolate your computer from untrusted code or prevent remote changes.
 
 - A command can ask another program on your computer to act for it, for example Docker, tmux or a desktop service.
 - Files the agent writes can run later outside the sandbox. Examples are package scripts, build files, Git hooks and Git configuration.

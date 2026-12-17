@@ -215,15 +215,49 @@ test("sandbox session: a folder with secrets inside asks, and the answer covers 
 	assert.equal(sandbox.allows({ access: "write", path: key.path }), false, "reading a key does not allow changing it");
 });
 
-test("sandbox session: access given once reaches the next command only", { skip: !limited }, async (t) => {
+test("sandbox session: concurrent sessions merge folder changes without restoring revoked access", async (t) => {
+	const { root, other, paths } = fixture(t);
+	const open = () => Sandbox.open(root, paths);
+	const a = open(),
+		b = open();
+	for (const [session, folder] of [
+		[a, other],
+		[b, join(other, "new")],
+	]) {
+		session.setAsk(async () => ({ allow: "project", folder }));
+		await session.authorize({ access: "write", path: join(folder, "x") });
+	}
+	const stale = open();
+	assert.equal(stale.grants().length, 2);
+	a.revoke(a.grants()[0].id);
+	stale.setMode("deny");
+	assert.equal(open().mode, "deny");
+	assert.deepEqual(
+		open()
+			.grants()
+			.map((g) => g.path),
+		[join(other, "new")],
+	);
+});
+
+test("sandbox session: only the named command gets the requested new directory once", { skip: !limited }, async (t) => {
 	const { root, other, paths } = fixture(t);
 	const sandbox = Sandbox.open(root, paths);
 	sandbox.setAsk(async () => ({ allow: "once" }));
-	await sandbox.authorize({ access: "write", path: other }, { forCommand: true });
-	const touch = () =>
-		spawnSync("/bin/bash", ["-c", limitedCommand(sandbox.shell(), `touch '${other}/once'`)], { cwd: root }).status;
-	assert.equal(touch(), 0);
-	assert.notEqual(touch(), 0);
+	const path = join(other, "new");
+	const command = `touch '${path}/once' && ! touch '${other}/sibling'`;
+	const request = { access: "write", path, command };
+	await sandbox.authorize(request);
+	assert.ok(existsSync(path));
+	const run = (name) =>
+		spawnSync("/bin/bash", ["-c", limitedCommand(sandbox.shell(name), command)], { cwd: root }).status;
+	assert.notEqual(run(), 0, "background");
+	assert.notEqual(run("pwd"), 0);
+	assert.equal(run(command), 0);
+	assert.notEqual(run(command), 0);
+	await sandbox.authorize(request);
+	sandbox.endRequest();
+	assert.notEqual(run(command), 0);
 });
 
 test("sandbox session: nothing waits when nobody can answer", async (t) => {

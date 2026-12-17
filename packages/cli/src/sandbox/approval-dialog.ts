@@ -88,14 +88,16 @@ export function createApprovalDialog(options: ApprovalDialogOptions): Component 
 		"deny",
 		"note",
 	];
-	const diff = (request.changes ?? []).flatMap(({ before, after }) => {
-		try {
-			return changePreview(before, after);
-		} catch {
-			// Too large to show. The question still names the file.
-			return [];
-		}
-	});
+	const diff = request.command
+		? [`$ ${request.command}`]
+		: (request.changes ?? []).flatMap(({ before, after }) => {
+				if (before === undefined) return [text("noPreview.replace")];
+				try {
+					return changePreview(before, after);
+				} catch {
+					return [text(before === null ? "noPreview.create" : "noPreview.change")];
+				}
+			});
 	const entry = new Input({ prompt: "> " });
 	let selected = 0;
 	let folder = 0;
@@ -297,7 +299,7 @@ export function createApprovalDialog(options: ApprovalDialogOptions): Component 
 				const room = free() - menu.length - gap;
 				page = changes.length <= room ? changes.length : Math.max(1, room - 1);
 				// With little room, open at the change. Page Up shows the file names and position above it.
-				opened = page < 6 ? 3 : 0;
+				opened = page < 6 && diff[0]?.startsWith("--- ") ? 3 : 0;
 				const first = Math.max(0, Math.min(scroll ?? opened, changes.length - page));
 				if (scroll !== undefined) scroll = first;
 				body.push(...changes.slice(first, first + page));
