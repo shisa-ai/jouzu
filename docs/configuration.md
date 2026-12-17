@@ -173,6 +173,9 @@ or `off` if your terminal is shared or recorded.
 | `JOUZU_UI_LOCALE` | Startup UI locale when no preference is saved; a CLI option takes precedence in that case. See [Language](#language). |
 | `SHISA_API_KEY` | Shisa API key; overrides the saved login. See [Shisa AI account](shisa.md). |
 | `JOUZU_MODEL_CATALOG_URL`, `JOUZU_MODEL_CATALOG_TOKEN` | Single catalog source when `catalogs.json` does not exist. See [Model catalogs](catalogs.md). |
+| `JOUZU_SANDBOX=project` | Enable the [project sandbox](sandbox.md) preview. Off by default. On Windows, only file tools are limited. |
+| `JOUZU_SANDBOX_APPROVAL` | Set the sandbox mode for this launch: `ask`, `deny`, or `auto` (unrestricted). |
+| `JOUZU_CUA=1` | Offer [desktop control](tools.md#desktop-control-experimental) in a trusted interactive session. Requires approval. |
 | `JOUZU_FLOW_CONTROL=0` | Disable flow control. See [Flow control](flow-control.md). |
 | `JOUZU_SESSION_CACHE=0` | Bypass the [session list cache](#session-list-cache). |
 | `JOUZU_STARTUP_SESSIONS` | `all`, `project`, or `off` for the [startup session list](#recent-sessions-at-startup) |

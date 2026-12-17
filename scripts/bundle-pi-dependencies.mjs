@@ -33,7 +33,7 @@ export async function bundlePiDependencies(cli) {
 		}
 	}
 	const agent = "pi-coding-agent";
-	await bundle(agent, "semver", "7.8.5", ["index.js"], ["index.js", "bin", "preload.js", "range.bnf"]);
+	await bundle(agent, "semver", "7.8.6", ["index.js"], ["index.js", "bin", "preload.js", "range.bnf"]);
 	await bundle(agent, "undici", "8.14.0", ["index.js"], ["index.js", "lib/**/LICENSE*"]);
 	// YAML's separate utility and CLI entrypoints still need their internal modules.
 	await bundle(agent, "yaml", "2.9.0", ["./dist/index.js"]);

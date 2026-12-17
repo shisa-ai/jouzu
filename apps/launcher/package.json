@@ -1,6 +1,6 @@
 {
   "name": "@shisa-ai/jouzu-launcher",
-  "version": "0.2.8",
+  "version": "0.3.0",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

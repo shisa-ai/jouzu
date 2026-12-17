@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.3.0 - 2026-12-18
+
+### Added
+
+- Review a session with `/analyze`. Ask about a specific task or compare attempts while you keep working. The selected model reviews the history in a separate session. Jouzu saves each report with time, token and tool measurements. Use `--stats` or `--json` for local figures without a model request. See [Session analysis](docs/analysis.md).
+- In Models, expand a model with `→` to compare its endpoints. Press `Ctrl+O` to filter by processing and storage location or require zero data retention. Filters use catalog data and affect the list only, not requests. See [Models](docs/models.md#filter-by-data-location-and-retention).
+- Enable the [project sandbox](docs/sandbox.md) preview with `JOUZU_SANDBOX=project`. Choose when Jouzu asks with `/mode` and manage folder access with `/permissions`. The sandbox allows network access and most file reads. On Windows it limits file tools only, not commands.
+- Enable experimental [desktop control](docs/tools.md#desktop-control-experimental) with `JOUZU_CUA=1` on macOS, Windows or Linux. Approve an app before Jouzu downloads Cua Driver or accesses the desktop. Window text and screenshots can reach your model provider.
+
+### Changed
+
+- Load provider code later in startup, group more bundled files to reduce file opens on Windows, and omit unused browser assets from the PDF reader.
+- Reuse catalog lookups and avoid repeated work when reading long session histories and checking for background results.
+
+### Fixed
+
+- Print mode follows saved model preferences. Running `jz -p` leaves the last-used model and recent models unchanged, even with `--model` or a failed sign-in.
+- Preserve the selected thinking level when starting a session with a native GPT-6.3 Astra model. Process session list refreshes queued while a previous refresh finishes.
+- Fix the signed Windows installer build with Tauri CLI 2.13. Wait for the published package to reach npm before preparing Windows updates.
+- Update bundled `semver` to 7.8.6 to fix excessive processing time for some version ranges ([GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6)).
+
 ## 0.2.8 - 2026-12-13
 
 ### Added

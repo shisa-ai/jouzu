@@ -18,6 +18,7 @@ __pycache__/
 
 
 .pi/
+.multiloop/
 .codex/
 .claude/
 

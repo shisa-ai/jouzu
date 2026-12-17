@@ -10,7 +10,8 @@ Jouzu is Shisa AI's "batteries included" terminal coding harness, built on [Pi](
 - **Compaction with searchable history.** Defaults to [VCC](https://github.com/lllyasviel/VCC) for instant, deterministic compaction with agent-searchable history.
 - **Language choices.** English and a Japanese interface preview, with layout support for Japanese, Chinese, Korean, and emoji widths.
 - **Voice dictation.** Speak into the prompt with Shisa AI's realtime transcription.
-- **Model picker.** Search providers and models, keep favorites, and save per-project defaults. Add any of your own models or sign into [Shisa AI's API service](https://platform.shisa.ai/) for the latest open coding models.
+- **Model picker.** Compare endpoints, filter by data location and retention, and save favorites and project defaults. Add your own models or sign in to [Shisa AI](https://platform.shisa.ai/).
+- **Opt-in tools.** Limit file changes with the [project sandbox](https://github.com/shisa-ai/jouzu/blob/main/docs/sandbox.md) (preview), or let Jouzu operate an approved app with [desktop control](https://github.com/shisa-ai/jouzu/blob/main/docs/tools.md#desktop-control-experimental) (experimental).
 
 Jouzu is **beta** software. Expect frequent updates and changes.
 
@@ -59,6 +60,7 @@ The first launch asks for interface and response languages separately and offers
 | `/textguard` | Review flagged content |
 | `/images omit`, `/images restore` | Continue after a provider rejects an image in the conversation |
 | `/status` | Show session details, model, usage and cost, running work, and items that need attention |
+| `/analyze` | [Review the session](https://github.com/shisa-ai/jouzu/blob/main/docs/analysis.md) in the background, or use `--stats` for local measurements only |
 | `/bug` | Draft a bug report |
 | `/scrollback` | Export the conversation to terminal scrollback for search and selection |
 | `Ctrl+/` or `/hotkeys` | Help and shortcuts |
@@ -86,7 +88,7 @@ Default roots for npm installations are:
 | macOS | `~/Library/Application Support/Jouzu/agent` | `~/Library/Application Support/Jouzu/state` | `~/Library/Caches/Jouzu` |
 | Windows | `%APPDATA%\Jouzu\agent` | `%LOCALAPPDATA%\Jouzu\state` | `%LOCALAPPDATA%\Jouzu\cache` |
 
-The Windows launcher stores these roots under `%LOCALAPPDATA%\Shisa.ai\Jouzu`. Override them with `--jouzu-home <path>` or `JOUZU_HOME`. Node's startup compile cache uses the operating system's temporary directory separately; set `NODE_COMPILE_CACHE` to move it or `NODE_DISABLE_COMPILE_CACHE=1` to disable it.
+The Windows launcher stores these roots under `%LOCALAPPDATA%\Shisa.ai\Jouzu\data`. Override them with `--jouzu-home <path>` or `JOUZU_HOME`. Node's startup compile cache uses the operating system's temporary directory separately; set `NODE_COMPILE_CACHE` to move it or `NODE_DISABLE_COMPILE_CACHE=1` to disable it.
 
 On first setup, Jouzu offers to copy `models.json` and provider credentials from an existing Pi installation. Both prompts default to no.
 
