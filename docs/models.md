@@ -54,6 +54,8 @@ Wide terminals also show catalog-supplied Strength (`★`), Speed (`↯`), and C
 
 Press `Ctrl+O` to open the filter form. Use `↑` / `↓` to choose a field, `←` / `→` to change it, `Enter` to apply, and `Esc` to cancel.
 
+If no model in the catalog lists a processing country, Location shows `processing location unknown` instead of a country selector. You can still require zero data retention (ZDR). Models without an explicit ZDR claim won’t match that filter.
+
 Below the fields, the form states what the chosen values require and that the filter does not restrict requests. On a short terminal those notes go first, and the focused field always stays visible.
 
 | Field | Choices | A model matches when |

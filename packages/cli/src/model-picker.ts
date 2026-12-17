@@ -1200,7 +1200,7 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 			textFieldLive: this.searchFocused,
 		});
 		const filterHints: PaletteKeyHint[] =
-			(this.hasPolicy || filtering) && filterKey !== "Unbound"
+			filterKey !== "Unbound"
 				? [{ key: filterKey, label: catalogText(this.catalog, "jouzu.cli.modelPicker.actionFilter") }]
 				: [];
 		const selectedItem = this.items[this.selectedIndex];
@@ -1375,7 +1375,10 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 		const fieldLines = fields.map(([field, label, value]) =>
 			renderPaletteField({
 				label,
-				value: `‹ ${value} ›`,
+				value:
+					field === "location" && this.locationChoices().length === 1
+						? catalogText(this.catalog, "jouzu.cli.modelPicker.policyProcessingUnknown")
+						: `‹ ${value} ›`,
 				labelWidth,
 				innerWidth,
 				selected: form.field === field,
@@ -1395,7 +1398,11 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 					this.catalog,
 					form.zdr ? "jouzu.cli.modelPicker.filterExplainZdr" : "jouzu.cli.modelPicker.filterExplainAny",
 				);
-		const notes = [explanation, catalogText(this.catalog, "jouzu.cli.modelPicker.filterScope")].flatMap((text) =>
+		const notes = [
+			...(!this.hasPolicy ? [catalogText(this.catalog, "jouzu.cli.modelPicker.policyRetentionUnknown")] : []),
+			explanation,
+			catalogText(this.catalog, "jouzu.cli.modelPicker.filterScope"),
+		].flatMap((text) =>
 			wrapTextWithAnsi(text, Math.max(1, innerWidth - 2)).map((wrapped) =>
 				this.styles.apply("palette.hint", ` ${wrapped}`),
 			),

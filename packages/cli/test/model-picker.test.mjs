@@ -1274,12 +1274,21 @@ function policyRows(query = "") {
 	].filter((row) => !query || row.model.modelId.includes(query));
 }
 
-test("Models shows no Policy column or filter hint without catalog policy data", () => {
-	const { component } = createComponent();
-	const text = stripSgr(component.render(120).join("\n"));
-	assert.doesNotMatch(text, /Policy|Ctrl\+O|Data /u);
+test("Models advertises the filter and explains missing catalog policy data", () => {
+	const { component, calls } = createComponent();
+	const render = (width) => stripSgr(component.render(width).join("\n"));
+	assert.doesNotMatch(render(120), /Policy|Data /u);
+	assert.match(render(80), /Ctrl\+O filter/u);
+	component.handleInput("/");
+	assert.match(render(80), /Ctrl\+O filter/u);
 	component.handleInput(CTRL_O);
-	assert.match(stripSgr(component.render(120).join("\n")), /Location/u, "Ctrl+O still opens the form");
+	assert.match(render(48), /Location +processing location unknown/u);
+	assert.match(render(48), /retention unknown/u);
+	component.handleInput("down");
+	component.handleInput(RIGHT);
+	assert.match(render(80), /ZDR required/u);
+	component.handleInput("escape");
+	assert.deepEqual(calls.filters, []);
 	component.dispose();
 });
 
