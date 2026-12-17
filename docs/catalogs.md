@@ -180,3 +180,24 @@ The Models view reads optional `metadata.price` from the selected offering:
 ```
 
 Rates must be finite, non-negative numbers. Zero is an explicit rate; `null`, missing, or invalid fields are unknown and omitted. Jouzu shows the price line only when at least one rate is known and the currency and unit match the values above. Nested `upstreamReference` prices are not used. These display-only prices do not change provider billing or session cost accounting.
+
+### Data location and retention
+
+Set optional `metadata.policy` on a model offering to supply the Models view's [Policy column and filter](models.md#filter-by-data-location-and-retention):
+
+```json
+"policy": { "processing": ["JP"], "storage": ["JP"], "zdr": true, "checkedAt": "2026-12-01" }
+```
+
+| Field | Meaning |
+| --- | --- |
+| `processing` | ISO 3166-1 alpha-2 codes of the countries where requests are processed |
+| `storage` | ISO 3166-1 alpha-2 codes of the countries where retained request or response data is stored |
+| `zdr` | `true` when the endpoint's terms retain no request or response data; `false` when data may be retained |
+| `checkedAt` | The date, as `YYYY-MM-DD`, that the catalog producer last verified these values |
+
+Jouzu ignores the whole policy without a valid `checkedAt`. Other missing or invalid fields are unknown, and the filter never matches an unknown value. Publish only verified values and omit the rest.
+
+### Endpoints of one model
+
+Offerings that set the same `canonicalModelId` share one row in the Models view, with an expandable list of endpoints. Each offering stays separately selectable. Jouzu groups offerings only by this field, and only within one catalog.

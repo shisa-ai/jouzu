@@ -1,0 +1,24 @@
+# Models data-policy filter and endpoint grouping. Country codes and ZDR stay untranslated.
+jouzu-cli-modelPicker-columnPolicy = ポリシー
+jouzu-cli-modelPicker-policyZdr = ZDR
+jouzu-cli-modelPicker-policyLabel = データ
+jouzu-cli-modelPicker-policyProcessed = 処理: { $countries }
+jouzu-cli-modelPicker-policyStored = 保存: { $countries }
+jouzu-cli-modelPicker-policyZdrYes = データ保持なし
+jouzu-cli-modelPicker-policyZdrNo = データを保持する場合あり
+jouzu-cli-modelPicker-policyProcessingUnknown = 処理場所は不明
+jouzu-cli-modelPicker-policyStorageUnknown = 保存場所は不明
+jouzu-cli-modelPicker-policyRetentionUnknown = 保持の有無は不明
+jouzu-cli-modelPicker-policyChecked = { $date } 確認
+jouzu-cli-modelPicker-filtersLabel = 絞り込み
+jouzu-cli-modelPicker-filterHidden = { $count } 件を非表示
+jouzu-cli-modelPicker-filterTitle = 絞り込み
+jouzu-cli-modelPicker-filterLocation = 場所
+jouzu-cli-modelPicker-filterRetention = データ保持
+jouzu-cli-modelPicker-filterAny = 指定なし
+jouzu-cli-modelPicker-filterZdrRequired = ZDR 必須
+jouzu-cli-modelPicker-filterMatches = 一致するモデル: { $count }。不明な値は一致しません。
+jouzu-cli-modelPicker-filterEmpty = 絞り込みに一致するモデルがありません。場所または保持のデータがないモデル: { $unknown }。
+jouzu-cli-modelPicker-actionFilter = 絞り込み
+jouzu-cli-modelPicker-actionEndpoints = エンドポイント
+jouzu-cli-modelPicker-actionCollapse = 閉じる

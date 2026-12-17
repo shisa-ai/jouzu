@@ -60,6 +60,19 @@ import {
 	previousModelStack,
 	projectDefaultAppliesAtStartup,
 } from "./model-picker-state.js";
+import {
+	catalogRoutePolicy,
+	countryName,
+	endpointGroupSizes,
+	type ModelPolicyFilter,
+	NO_POLICY_FILTER,
+	type PickerItem,
+	pickerItemKey,
+	pickerItems,
+	policyFilterActive,
+	policyLocations,
+	policyMatch,
+} from "./model-picker-view.js";
 import { wrapModelSelectionIngress } from "./model-selection-ingress.js";
 import { hasExplicitStartupThinking, startupThinkingArgument } from "./model-thinking-startup.js";
 import {
@@ -149,6 +162,10 @@ export interface ModelPickerComponentOptions {
 	onRefreshCatalogs?(signal: AbortSignal): Promise<void>;
 	/** Subscribe to catalog reloads; returns the unsubscribe function. */
 	subscribeCatalogsReloaded?(listener: () => void): () => void;
+	/** The filter applied when the view opens. */
+	initialFilter?: ModelPolicyFilter;
+	/** Keep an applied filter for the next time the view opens. */
+	onFilterChanged?(filter: ModelPolicyFilter): void;
 }
 
 /** Selection arrow, current/previous status, favorite, project default, and a gap. */
@@ -157,6 +174,7 @@ const CONTEXT_COLUMN = 7;
 const COLUMN_GAP = 2;
 const MIN_NAME_COLUMN = 16;
 const MAX_PROVIDER_COLUMN = 24;
+const MAX_POLICY_COLUMN = 16;
 // Keep rating glyphs text-only: emoji presentation selectors can change terminal cell widths.
 const COMPARISON_SYMBOLS = { strength: "★", speed: "↯", cost: "$" } as const;
 
@@ -165,6 +183,7 @@ interface ModelColumns {
 	/** Zero when the terminal is too narrow for the column. */
 	provider: number;
 	context: number;
+	policy: number;
 	strength: number;
 	speed: number;
 	cost: number;
@@ -174,40 +193,28 @@ function modelDisplay(model: PickerModel): NonNullable<PickerModel["display"]> {
 	return model.display ?? displayFields(model);
 }
 
-/** Hide comparison columns together, then Context and Provider, to keep the name readable. */
+/** Hide comparison columns together, then Policy, Context, and Provider, to keep the name readable. */
 function modelColumns(
 	providerWidth: number,
 	innerWidth: number,
-	contextWidth = CONTEXT_COLUMN,
+	contextWidth: number,
+	policyWidth: number,
 	comparisonWidths: { strength: number; speed: number; cost: number },
 ): ModelColumns {
 	const available = Math.max(1, innerWidth - ROW_MARKER_COLUMNS);
 	const provider = Math.min(MAX_PROVIDER_COLUMN, providerWidth);
-	const { strength, speed, cost } = comparisonWidths;
-	const comparisonSpace = [strength, speed, cost].reduce((sum, width) => (width ? sum + width + COLUMN_GAP : sum), 0);
-	if (innerWidth >= 80 && available - provider - contextWidth - 2 * COLUMN_GAP - comparisonSpace >= MIN_NAME_COLUMN) {
-		return {
-			name: available - provider - contextWidth - 2 * COLUMN_GAP - comparisonSpace,
-			provider,
-			context: contextWidth,
-			strength,
-			speed,
-			cost,
-		};
+	const none = { strength: 0, speed: 0, cost: 0 };
+	const layouts: Array<Omit<ModelColumns, "name">> = [
+		...(innerWidth >= 80 ? [{ provider, context: contextWidth, policy: policyWidth, ...comparisonWidths }] : []),
+		{ provider, context: contextWidth, policy: policyWidth, ...none },
+		{ provider, context: contextWidth, policy: 0, ...none },
+		{ provider, context: 0, policy: 0, ...none },
+	];
+	for (const layout of layouts) {
+		const used = Object.values(layout).reduce((sum, width) => (width ? sum + width + COLUMN_GAP : sum), 0);
+		if (available - used >= MIN_NAME_COLUMN) return { name: available - used, ...layout };
 	}
-	const comparison = { strength: 0, speed: 0, cost: 0 };
-	if (available - provider - contextWidth - 2 * COLUMN_GAP >= MIN_NAME_COLUMN) {
-		return {
-			name: available - provider - contextWidth - 2 * COLUMN_GAP,
-			provider,
-			context: contextWidth,
-			...comparison,
-		};
-	}
-	if (available - provider - COLUMN_GAP >= MIN_NAME_COLUMN) {
-		return { name: available - provider - COLUMN_GAP, provider, context: 0, ...comparison };
-	}
-	return { name: available, provider: 0, context: 0, ...comparison };
+	return { name: available, provider: 0, context: 0, policy: 0, ...none };
 }
 
 function contextLabel(contextWindow: number | undefined): string {
@@ -254,6 +261,13 @@ export function compactContextForModelSwitch(
 	});
 }
 
+interface SelectionAnchor {
+	/** The listed item, which tells a folded model row from its endpoint row. */
+	key?: string;
+	modelKey?: string;
+	index: number;
+}
+
 export class ModelPickerComponent implements PaletteComponent, Focusable {
 	private readonly tui: TUI;
 	private readonly theme: Theme;
@@ -268,7 +282,22 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 	private readonly onCompactAndSelect: (row: PickerRow) => Promise<void>;
 	private readonly onToggleFavorite: (row: PickerRow) => void;
 	private readonly searchInput = new Input();
+	/** Rows matching the query, before the filter. */
+	private queriedRows: PickerRow[] = [];
+	/** Rows matching the query and the filter. */
 	private rows: PickerRow[] = [];
+	/** Listed rows with endpoints folded; the cursor indexes this list. */
+	private items: PickerItem[] = [];
+	private readonly expandedGroups = new Set<string>();
+	private filter: ModelPolicyFilter;
+	private readonly onFilterChanged?: (filter: ModelPolicyFilter) => void;
+	private filterForm?: { field: "location" | "zdr"; location?: string; zdr: boolean };
+	/** Listed rows the filter hides, and how many of those lack the data it needs. */
+	private filterHidden = { total: 0, unknown: 0 };
+	/** Processing countries in the unfiltered inventory; empty when no model publishes a policy. */
+	private policyCountries: string[] = [];
+	private hasPolicy = false;
+	private policyWidth = 0;
 	/** Provider/model pairs published by more than one catalog; their Provider cell names the catalog. */
 	private sharedIdentities = new Set<string>();
 	/** Rating columns that at least one model in the unfiltered inventory fills; filtering never toggles them. */
@@ -284,7 +313,7 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 	/** Query the current rows were ranked for; editing it moves the cursor. */
 	private appliedQuery = "";
 	/** Cursor position before the current search began; clearing the search returns to it. */
-	private preSearchSelection?: { key?: string; index: number };
+	private preSearchSelection?: SelectionAnchor;
 	private busy = false;
 	private compactConfirmation?: { modelKey: string };
 	private message?: { level: "error" | "info"; text: string };
@@ -312,6 +341,8 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 		this.onCompactAndSelect = options.onCompactAndSelect;
 		this.onToggleFavorite = options.onToggleFavorite;
 		this.onRefreshCatalogs = options.onRefreshCatalogs;
+		this.filter = options.initialFilter ?? NO_POLICY_FILTER;
+		this.onFilterChanged = options.onFilterChanged;
 		this.searchInput.setValue(options.initialRoute.query ?? "");
 		// A resumed route restores the query without taking over the cursor.
 		this.searchFocused = Boolean(options.initialRoute.query) && options.initialRoute.resume !== true;
@@ -360,7 +391,7 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 	}
 
 	allowsGlobalNavigation(): boolean {
-		return !this.busy && !this.compactConfirmation;
+		return !this.busy && !this.compactConfirmation && !this.filterForm;
 	}
 
 	/**
@@ -374,6 +405,18 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 		const seen = new Set<string>();
 		this.sharedIdentities = new Set();
 		this.ratedComparisons = { strength: false, speed: false, cost: false };
+		const models = rows.map((row) => row.model);
+		this.hasPolicy = models.some((model) => model.policy);
+		this.policyCountries = policyLocations(models);
+		this.policyWidth = this.hasPolicy
+			? Math.min(
+					MAX_POLICY_COLUMN,
+					Math.max(
+						terminalTextWidth(catalogText(this.catalog, "jouzu.cli.modelPicker.columnPolicy")),
+						...models.map((model) => terminalTextWidth(this.policyCell(model))),
+					),
+				)
+			: 0;
 		for (const row of rows) {
 			for (const key of ["strength", "speed", "cost"] as const) {
 				if (validComparison(row.model.comparison?.[key])) this.ratedComparisons[key] = true;
@@ -391,11 +434,7 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 	 */
 	private recomputeRows(): void {
 		const query = this.searchInput.getValue();
-		const current = this.rows[this.selectedIndex];
-		let anchor: { key?: string; index: number } = {
-			key: current ? modelReferenceKey(current.model) : undefined,
-			index: this.selectedIndex,
-		};
+		let anchor = this.selectionAnchor();
 		if (query !== this.appliedQuery) {
 			if (!query) {
 				anchor = this.preSearchSelection ?? { index: 0 };
@@ -406,9 +445,40 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 			}
 			this.appliedQuery = query;
 		}
-		this.rows = this.getRows(query);
-		const retainedIndex = anchor.key ? this.rows.findIndex((row) => modelReferenceKey(row.model) === anchor.key) : -1;
-		this.selectedIndex = retainedIndex >= 0 ? retainedIndex : Math.min(anchor.index, Math.max(0, this.rows.length - 1));
+		this.queriedRows = this.getRows(query);
+		if (policyFilterActive(this.filter)) {
+			const verdicts = this.queriedRows.map((row) => policyMatch(row.model, this.filter));
+			this.rows = this.queriedRows.filter((_, index) => verdicts[index] === "match");
+			this.filterHidden = {
+				total: this.queriedRows.length - this.rows.length,
+				unknown: verdicts.filter((verdict) => verdict === "unknown").length,
+			};
+		} else {
+			this.rows = this.queriedRows;
+			this.filterHidden = { total: 0, unknown: 0 };
+		}
+		this.items = pickerItems(this.rows, this.expandedGroups, endpointGroupSizes(this.queriedRows));
+		this.restoreSelection(anchor);
+	}
+
+	private selectionAnchor(): SelectionAnchor {
+		const item = this.items[this.selectedIndex];
+		return item
+			? { key: pickerItemKey(item), modelKey: modelReferenceKey(item.row.model), index: this.selectedIndex }
+			: { index: this.selectedIndex };
+	}
+
+	/** Return to the same listed item, else to a row for the same model, else to the same position. */
+	private restoreSelection(anchor: SelectionAnchor): void {
+		let index = anchor.key ? this.items.findIndex((item) => pickerItemKey(item) === anchor.key) : -1;
+		if (index < 0 && anchor.modelKey) {
+			index = this.items.findIndex((item) => modelReferenceKey(item.row.model) === anchor.modelKey);
+		}
+		this.selectedIndex = index >= 0 ? index : Math.min(anchor.index, Math.max(0, this.items.length - 1));
+	}
+
+	private selectedRow(): PickerRow | undefined {
+		return this.items[this.selectedIndex]?.row;
 	}
 
 	private leaveSearchField(): void {
@@ -484,8 +554,8 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 	}
 
 	private moveSelection(delta: number): void {
-		if (this.rows.length === 0) return;
-		this.selectedIndex = Math.max(0, Math.min(this.rows.length - 1, this.selectedIndex + delta));
+		if (this.items.length === 0) return;
+		this.selectedIndex = Math.max(0, Math.min(this.items.length - 1, this.selectedIndex + delta));
 		this.compactConfirmation = undefined;
 		this.message = undefined;
 		this.tui.requestRender();
@@ -521,7 +591,7 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 	}
 
 	private runSelection(): void {
-		const row = this.rows[this.selectedIndex];
+		const row = this.selectedRow();
 		if (!row || this.busy) return;
 		if (!row.model.available) {
 			this.message = {
@@ -548,7 +618,7 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 
 	private confirmCompaction(): void {
 		const confirmation = this.compactConfirmation;
-		const row = this.rows[this.selectedIndex];
+		const row = this.selectedRow();
 		if (!confirmation || !row || modelReferenceKey(row.model) !== confirmation.modelKey) {
 			this.compactConfirmation = undefined;
 			this.message = undefined;
@@ -559,7 +629,7 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 	}
 
 	private toggleFavorite(): void {
-		const row = this.rows[this.selectedIndex];
+		const row = this.selectedRow();
 		if (!row || this.busy) return;
 		const display = modelDisplay(row.model);
 		const adding = !row.favorite;
@@ -584,7 +654,83 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 		}
 	}
 
+	private openFilterForm(): void {
+		this.compactConfirmation = undefined;
+		this.message = undefined;
+		this.filterForm = { field: "location", ...this.filter };
+		this.tui.requestRender();
+	}
+
+	/** Any, then every country an offering publishes, plus a saved choice a catalog change removed. */
+	private locationChoices(): Array<string | undefined> {
+		const location = this.filterForm?.location ?? this.filter.location;
+		const countries =
+			location && !this.policyCountries.includes(location)
+				? [...this.policyCountries, location].sort()
+				: this.policyCountries;
+		return [undefined, ...countries];
+	}
+
+	private handleFilterInput(data: string): void {
+		const form = this.filterForm;
+		if (!form) return;
+		if (
+			this.keybindings.matches(data, "tui.select.cancel") ||
+			matchesJouzuKeybinding(this.jouzuKeybindings, data, "jouzu.model.filter")
+		) {
+			this.filterForm = undefined;
+		} else if (this.keybindings.matches(data, "tui.select.confirm")) {
+			this.filterForm = undefined;
+			this.filter = { ...(form.location ? { location: form.location } : {}), zdr: form.zdr };
+			this.onFilterChanged?.(this.filter);
+			this.recomputeRows();
+		} else if (this.keybindings.matches(data, "tui.select.up") || this.keybindings.matches(data, "tui.select.down")) {
+			form.field = form.field === "location" ? "zdr" : "location";
+		} else if (matchesKey(data, "left") || matchesKey(data, "right")) {
+			const step = matchesKey(data, "left") ? -1 : 1;
+			if (form.field === "zdr") form.zdr = !form.zdr;
+			else {
+				const choices = this.locationChoices();
+				const index = choices.indexOf(form.location);
+				form.location = choices[(index + step + choices.length) % choices.length];
+			}
+		} else return;
+		this.tui.requestRender();
+	}
+
+	/** `→` opens a folded model, then moves to its first endpoint. */
+	private expandSelected(): void {
+		const item = this.items[this.selectedIndex];
+		if (!item?.group) return;
+		if (item.group.expanded) this.moveSelection(1);
+		else {
+			this.expandedGroups.add(item.group.key);
+			this.recomputeRows();
+			this.tui.requestRender();
+		}
+	}
+
+	/** `←` on an endpoint returns to its model row; on an open model row it folds the endpoints. */
+	private collapseSelected(): void {
+		const item = this.items[this.selectedIndex];
+		if (item?.endpoint) {
+			const groupKey = item.endpoint.groupKey;
+			this.selectedIndex = this.items.findIndex((candidate) => candidate.group?.key === groupKey);
+			this.message = undefined;
+			this.compactConfirmation = undefined;
+			this.tui.requestRender();
+		} else if (item?.group?.expanded) {
+			this.expandedGroups.delete(item.group.key);
+			this.recomputeRows();
+			this.tui.requestRender();
+		}
+	}
+
 	handleInput(data: string): void {
+		if (this.filterForm) {
+			this.handleFilterInput(data);
+			return;
+		}
 		if (this.keybindings.matches(data, "tui.select.cancel")) {
 			if (this.busy) {
 				// Model activation does not support cancellation; closing leaves the
@@ -633,6 +779,14 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 			if (this.keybindings.matches(data, "tui.select.confirm")) this.confirmCompaction();
 			return;
 		}
+		if (
+			matchesJouzuKeybinding(this.jouzuKeybindings, data, "jouzu.model.filter", {
+				textFieldLive: this.searchFocused,
+			})
+		) {
+			this.openFilterForm();
+			return;
+		}
 		const step = this.keybindings.matches(data, "tui.select.up")
 			? -1
 			: this.keybindings.matches(data, "tui.select.down")
@@ -665,6 +819,17 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 		}
 		if (!this.searchFocused && matchesKey(data, "end")) {
 			this.moveSelection(Number.MAX_SAFE_INTEGER);
+			return;
+		}
+		// In browse state, horizontal arrows fold and unfold a model's endpoints;
+		// while search holds focus they move the text cursor. Raw arrow keys, not
+		// Pi's cursor actions: those also match Ctrl+F and Ctrl+B, and Ctrl+F is favorite here.
+		if (!this.searchFocused && matchesKey(data, "right")) {
+			this.expandSelected();
+			return;
+		}
+		if (!this.searchFocused && matchesKey(data, "left")) {
+			this.collapseSelected();
 			return;
 		}
 		if (!this.searchFocused && matchesKey(data, "/")) {
@@ -716,6 +881,52 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 			: display.providerName;
 	}
 
+	/** Processing countries and `ZDR`; blank when the catalog publishes neither. */
+	private policyCell(model: PickerModel): string {
+		const policy = model.policy;
+		const zdr = policy?.zdr ? catalogText(this.catalog, "jouzu.cli.modelPicker.policyZdr") : "";
+		return [policy?.processing?.join("+") ?? "", zdr].filter(Boolean).join(" ");
+	}
+
+	private countries(codes: readonly string[]): string {
+		return codes.map((code) => countryName(code, this.catalog.locale)).join(", ");
+	}
+
+	/** The selected endpoint's processing, storage, retention, and check date; unknown fields say so. */
+	private policyDetail(model: PickerModel): string {
+		const text = (id: string, args?: Record<string, string>) =>
+			catalogText(this.catalog, `jouzu.cli.modelPicker.${id}`, args);
+		const policy = model.policy;
+		const parts = [
+			policy?.processing
+				? text("policyProcessed", { countries: this.countries(policy.processing) })
+				: text("policyProcessingUnknown"),
+		];
+		if (policy?.zdr === true) parts.push(text("policyZdrYes"));
+		else {
+			parts.push(
+				policy?.storage
+					? text("policyStored", { countries: this.countries(policy.storage) })
+					: text("policyStorageUnknown"),
+				policy?.zdr === false ? text("policyZdrNo") : text("policyRetentionUnknown"),
+			);
+		}
+		if (policy) parts.push(text("policyChecked", { date: policy.checkedAt }));
+		return parts.join(" · ");
+	}
+
+	private filterValues(filter: ModelPolicyFilter): { location: string; zdr: string } {
+		return {
+			location: filter.location
+				? countryName(filter.location, this.catalog.locale)
+				: catalogText(this.catalog, "jouzu.cli.modelPicker.filterAny"),
+			zdr: catalogText(
+				this.catalog,
+				filter.zdr ? "jouzu.cli.modelPicker.filterZdrRequired" : "jouzu.cli.modelPicker.filterAny",
+			),
+		};
+	}
+
 	/** Width of one rating column, or zero when no model in the inventory carries that rating. */
 	private comparisonWidth(key: keyof typeof COMPARISON_SYMBOLS, header: string): number {
 		if (!this.ratedComparisons[key]) return 0;
@@ -735,6 +946,8 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 					alignment: "right",
 				}),
 			);
+		if (columns.policy)
+			cells.push(padTerminalText(catalogText(this.catalog, "jouzu.cli.modelPicker.columnPolicy"), columns.policy));
 		for (const [key, id] of [
 			["strength", "jouzu.cli.modelPicker.columnStrength"],
 			["speed", "jouzu.cli.modelPicker.columnSpeed"],
@@ -745,7 +958,8 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 		return this.styles.apply("palette.section", `${" ".repeat(ROW_MARKER_COLUMNS)}${cells.join("  ")}`);
 	}
 
-	private rowText(row: PickerRow, selected: boolean, columns: ModelColumns): string {
+	private rowText(item: PickerItem, selected: boolean, columns: ModelColumns): string {
+		const row = item.row;
 		const marker = selected ? this.styles.apply("palette.marker", "→") : " ";
 		const status =
 			row.section === "current"
@@ -761,15 +975,30 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 			: row.contextFit === "too-small"
 				? catalogText(this.catalog, CatalogMessageId.modelPickerRowContextSmall).trim()
 				: "";
+		// A folded model shows its listed endpoint count, and the total when the filter hides some.
+		const group = item.group;
+		const disclosure = group
+			? `${group.expanded ? "▾" : "▸"}${group.size}${group.total > group.size ? `/${group.total}` : ""}`
+			: "";
+		const disclosureText = disclosure ? ` ${this.styles.apply("palette.hint", disclosure)}` : "";
 		const flagText = flag
 			? ` ${this.styles.apply(row.model.available ? "palette.context.small" : "palette.unavailable", flag)}`
 			: "";
-		const nameWidth = Math.max(1, columns.name - (flag ? terminalTextWidth(flag) + 1 : 0));
+		const branch = item.endpoint ? (item.endpoint.last ? "└ " : "├ ") : "";
+		const nameWidth = Math.max(
+			1,
+			columns.name -
+				terminalTextWidth(branch) -
+				(disclosure ? terminalTextWidth(disclosure) + 1 : 0) -
+				(flag ? terminalTextWidth(flag) + 1 : 0),
+		);
+		// An endpoint row names its exact model ID; the folded row above it carries the display name.
 		const name = this.styles.apply(
 			selected ? "palette.identity.selected" : "palette.identity",
-			fitTerminalText(display.name, nameWidth, "…"),
+			fitTerminalText(item.endpoint ? display.modelId : display.name, nameWidth, "…"),
 		);
-		const cells = [padTerminalText(`${name}${flagText}`, columns.name)];
+		const branchText = branch ? this.styles.apply("palette.hint", branch) : "";
+		const cells = [padTerminalText(`${branchText}${name}${disclosureText}${flagText}`, columns.name)];
 		if (columns.provider) {
 			cells.push(
 				this.styles.apply(
@@ -786,6 +1015,14 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 				),
 			);
 		}
+		if (columns.policy) {
+			cells.push(
+				this.styles.apply(
+					"palette.value",
+					padTerminalText(this.policyCell(row.model), columns.policy, { indicator: "…" }),
+				),
+			);
+		}
 		for (const key of ["strength", "speed", "cost"] as const) {
 			if (columns[key]) {
 				const value = comparisonLabel(row.model.comparison?.[key], COMPARISON_SYMBOLS[key]);
@@ -797,11 +1034,13 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 	}
 
 	render(width: number): string[] {
-		const mode = this.compactConfirmation
-			? ` · ${catalogText(this.catalog, CatalogMessageId.modelPickerTitleConfirm)}`
-			: this.searchFocused
-				? ` · ${catalogText(this.catalog, CatalogMessageId.modelPickerTitleSearch)}`
-				: "";
+		const mode = this.filterForm
+			? ` · ${catalogText(this.catalog, "jouzu.cli.modelPicker.filterTitle")}`
+			: this.compactConfirmation
+				? ` · ${catalogText(this.catalog, CatalogMessageId.modelPickerTitleConfirm)}`
+				: this.searchFocused
+					? ` · ${catalogText(this.catalog, CatalogMessageId.modelPickerTitleSearch)}`
+					: "";
 		const viewTitle = catalogText(this.catalog, CatalogMessageId.paletteViewTitle, {
 			view: catalogText(this.catalog, CatalogMessageId.paletteTabModels),
 			stage: mode,
@@ -810,7 +1049,7 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 		const height = paletteHeightBudget(Number(this.tui.terminal?.rows ?? 24));
 		if (width < 12 || height < 6) return [fitTerminalText(title, Math.max(1, width))];
 		const innerWidth = paletteInnerWidth(width);
-		const selected = this.rows[this.selectedIndex];
+		const selected = this.selectedRow();
 		const border = (value: string) => this.styles.apply("palette.border", value);
 		const frameOptions = { border };
 		const line = (value = "") => renderTerminalFrameRow(value, width, frameOptions);
@@ -857,15 +1096,35 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 			),
 			innerWidth,
 			Math.max(CONTEXT_COLUMN, terminalTextWidth(catalogText(this.catalog, "jouzu.cli.modelPicker.columnContext"))),
+			this.policyWidth,
 			{
 				strength: this.comparisonWidth("strength", "jouzu.cli.modelPicker.columnStrength"),
 				speed: this.comparisonWidth("speed", "jouzu.cli.modelPicker.columnSpeed"),
 				cost: this.comparisonWidth("cost", "jouzu.cli.modelPicker.columnCost"),
 			},
 		);
-		const listHeaderLine =
-			this.rows.length === 0
-				? line(this.styles.apply("palette.empty", catalogText(this.catalog, CatalogMessageId.modelPickerEmpty)))
+		const filtering = policyFilterActive(this.filter);
+		const formFilter = this.filterForm;
+		const listHeaderLine = formFilter
+			? line(
+					this.styles.apply(
+						"palette.section",
+						` ${catalogText(this.catalog, "jouzu.cli.modelPicker.filterMatches", {
+							count: this.queriedRows.filter((row) => policyMatch(row.model, formFilter) === "match").length,
+						})}`,
+					),
+				)
+			: this.rows.length === 0
+				? line(
+						this.styles.apply(
+							"palette.empty",
+							filtering && this.queriedRows.length > 0
+								? catalogText(this.catalog, "jouzu.cli.modelPicker.filterEmpty", {
+										unknown: this.filterHidden.unknown,
+									})
+								: catalogText(this.catalog, CatalogMessageId.modelPickerEmpty),
+						),
+					)
 				: line(this.headerText(columns));
 		const price = selected?.model.price;
 		const rateLabels = {
@@ -888,6 +1147,26 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 					Math.max(1, innerWidth - 1),
 				).map((text) => line(this.theme.bg("selectedBg", padTerminalText(` ${text}`, innerWidth))))
 			: [];
+		const policyLines =
+			selected && this.hasPolicy
+				? wrapTextWithAnsi(
+						`${this.styles.apply("palette.hint", catalogText(this.catalog, "jouzu.cli.modelPicker.policyLabel"))}  ${this.policyDetail(selected.model)}`,
+						Math.max(1, innerWidth - 1),
+					).map((text) => line(this.theme.bg("selectedBg", padTerminalText(` ${text}`, innerWidth))))
+				: [];
+		const filterValues = this.filterValues(this.filter);
+		const filterLine = filtering
+			? line(
+					fitTerminalText(
+						` ${this.styles.apply("palette.hint", catalogText(this.catalog, "jouzu.cli.modelPicker.filtersLabel"))}  ${[
+							...(this.filter.location ? [filterValues.location] : []),
+							...(this.filter.zdr ? [filterValues.zdr] : []),
+							catalogText(this.catalog, "jouzu.cli.modelPicker.filterHidden", { count: this.filterHidden.total }),
+						].join(" · ")}`,
+						innerWidth,
+					),
+				)
+			: undefined;
 		const headParts: Array<{ key: string; line: string }> = [
 			{ key: "title", line: renderTerminalFrameTitle(title, width, frameOptions) },
 			{ key: "tabs", line: line(renderPaletteTabs("models", this.theme, this.styles, this.catalog)) },
@@ -902,6 +1181,8 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 			},
 			{ key: "detail", line: detailLine },
 			...priceLines.map((line, index) => ({ key: `price-${index}`, line })),
+			...policyLines.map((line, index) => ({ key: `policy-${index}`, line })),
+			...(filterLine ? [{ key: "filter", line: filterLine }] : []),
 			{ key: "blank", line: line() },
 			{ key: "columns", line: listHeaderLine },
 		];
@@ -918,6 +1199,20 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 		const refreshHints: PaletteKeyHint[] =
 			refreshKey === "Unbound" ? [] : [{ key: refreshKey, label: action(CatalogMessageId.paletteActionRefresh) }];
 		const hasQuery = Boolean(this.searchInput.getValue());
+		const filterKey = formatEffectiveJouzuKeybinding(this.jouzuKeybindings, "jouzu.model.filter", {
+			textFieldLive: this.searchFocused,
+		});
+		const filterHints: PaletteKeyHint[] =
+			(this.hasPolicy || filtering) && filterKey !== "Unbound"
+				? [{ key: filterKey, label: catalogText(this.catalog, "jouzu.cli.modelPicker.actionFilter") }]
+				: [];
+		const selectedItem = this.items[this.selectedIndex];
+		const disclosureHints: PaletteKeyHint[] =
+			selectedItem?.group && !selectedItem.group.expanded
+				? [{ key: "→", label: catalogText(this.catalog, "jouzu.cli.modelPicker.actionEndpoints") }]
+				: selectedItem?.endpoint || selectedItem?.group?.expanded
+					? [{ key: "←", label: catalogText(this.catalog, "jouzu.cli.modelPicker.actionCollapse") }]
+					: [];
 		// Moving into results preserves the query before invoking a printable favorite binding.
 		const favoriteHints: PaletteKeyHint[] =
 			this.searchFocused && favoriteNow === "Unbound"
@@ -938,32 +1233,42 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 				? catalogText(this.catalog, "jouzu.cli.modelPicker.clearSearch")
 				: action(this.searchFocused ? CatalogMessageId.paletteActionBrowse : CatalogMessageId.paletteActionClose),
 		};
-		const hints: PaletteKeyHint[] = this.busy
-			? [{ key: cancel, label: action(CatalogMessageId.paletteActionClose) }]
-			: this.compactConfirmation
-				? [
-						{ key: confirm, label: action(CatalogMessageId.paletteActionCompactAndSwitch) },
-						{ key: cancel, label: action(CatalogMessageId.paletteActionCancel) },
-					]
-				: this.searchFocused
+		const hints: PaletteKeyHint[] = this.filterForm
+			? [
+					{ key: confirm, label: action(CatalogMessageId.paletteActionConfirm) },
+					{ key: "←→", label: action(CatalogMessageId.paletteActionChange) },
+					{ key: move, label: action(CatalogMessageId.paletteActionMove) },
+					{ key: cancel, label: action(CatalogMessageId.paletteActionCancel) },
+				]
+			: this.busy
+				? [{ key: cancel, label: action(CatalogMessageId.paletteActionClose) }]
+				: this.compactConfirmation
 					? [
-							{ key: confirm, label: action(CatalogMessageId.paletteActionSelectAndSaveForProject) },
-							...favoriteHints,
-							...refreshHints,
-							{ key: "←→", label: action(CatalogMessageId.paletteActionCursor) },
-							{ key: move, label: action(CatalogMessageId.paletteActionMove) },
-							{ key: "Tab", label: action(CatalogMessageId.paletteActionSection) },
-							cancelHint,
+							{ key: confirm, label: action(CatalogMessageId.paletteActionCompactAndSwitch) },
+							{ key: cancel, label: action(CatalogMessageId.paletteActionCancel) },
 						]
-					: [
-							{ key: confirm, label: action(CatalogMessageId.paletteActionSelectAndSaveForProject) },
-							...favoriteHints,
-							...refreshHints,
-							{ key: "/", label: action(CatalogMessageId.paletteActionSearch) },
-							{ key: move, label: action(CatalogMessageId.paletteActionMove) },
-							{ key: "Tab", label: action(CatalogMessageId.paletteActionSection) },
-							cancelHint,
-						];
+					: this.searchFocused
+						? [
+								{ key: confirm, label: action(CatalogMessageId.paletteActionSelectAndSaveForProject) },
+								...favoriteHints,
+								...filterHints,
+								...refreshHints,
+								{ key: "←→", label: action(CatalogMessageId.paletteActionCursor) },
+								{ key: move, label: action(CatalogMessageId.paletteActionMove) },
+								{ key: "Tab", label: action(CatalogMessageId.paletteActionSection) },
+								cancelHint,
+							]
+						: [
+								{ key: confirm, label: action(CatalogMessageId.paletteActionSelectAndSaveForProject) },
+								...favoriteHints,
+								...disclosureHints,
+								...filterHints,
+								...refreshHints,
+								{ key: "/", label: action(CatalogMessageId.paletteActionSearch) },
+								{ key: move, label: action(CatalogMessageId.paletteActionMove) },
+								{ key: "Tab", label: action(CatalogMessageId.paletteActionSection) },
+								cancelHint,
+							];
 		const wrappedMessage = this.message ? wrapTextWithAnsi(this.message.text, innerWidth) : [];
 		const messageReserve = Math.min(2, wrappedMessage.length);
 		// Keep the title, tabs, search, one selected row, and the footer. Reserve
@@ -977,6 +1282,7 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 		);
 		for (const key of [
 			"blank",
+			...policyLines.map((_, index) => `policy-${index}`).reverse(),
 			...priceLines.map((_, index) => `price-${index}`).reverse(),
 			"detail",
 			"divider",
@@ -997,23 +1303,24 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 		const messageLines = wrappedMessage.slice(this.messageScroll, this.messageScroll + messageRoom);
 		const rowCapacity = Math.max(1, height - lines.length - keyBar.length - messageLines.length - 1);
 		this.rowsVisible = rowCapacity;
-		const viewport = paletteViewport(this.rows.length, this.selectedIndex, rowCapacity);
-		const visibleRows = this.rows.slice(viewport.start, viewport.end);
-		const hasScrollbar = this.rows.length > viewport.visible;
+		const formLines = this.filterForm ? this.filterFormLines(innerWidth) : undefined;
+		const viewport = paletteViewport(formLines ? 0 : this.items.length, this.selectedIndex, rowCapacity);
+		const visibleItems = formLines ? [] : this.items.slice(viewport.start, viewport.end);
+		const hasScrollbar = !formLines && this.items.length > viewport.visible;
 		for (let offset = 0; offset < rowCapacity; offset += 1) {
-			const row = visibleRows[offset];
-			if (!row) {
-				lines.push(line());
+			const item = visibleItems[offset];
+			if (!item) {
+				lines.push(line(formLines?.[offset] ?? ""));
 				continue;
 			}
-			const value = this.rowText(row, viewport.start + offset === this.selectedIndex, columns);
+			const value = this.rowText(item, viewport.start + offset === this.selectedIndex, columns);
 			lines.push(
 				hasScrollbar
 					? renderPaletteScrollbarRow(
 							value,
 							width,
 							this.styles,
-							paletteScrollbarMarker(offset, viewport, this.rows.length),
+							paletteScrollbarMarker(offset, viewport, this.items.length),
 						)
 					: line(value),
 			);
@@ -1042,6 +1349,29 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 		lines.push(...keyBar.map(line));
 		lines.push(renderTerminalFrameBorder(width, { ...frameOptions, left: "╰", right: "╯" }));
 		return lines.map((value) => fitTerminalText(value, width));
+	}
+
+	/** The Location and Retention fields, each showing its choice between arrows. */
+	private filterFormLines(innerWidth: number): string[] {
+		const form = this.filterForm;
+		if (!form) return [];
+		const values = this.filterValues(form);
+		const fields = [
+			["location", catalogText(this.catalog, "jouzu.cli.modelPicker.filterLocation"), values.location],
+			["zdr", catalogText(this.catalog, "jouzu.cli.modelPicker.filterRetention"), values.zdr],
+		] as const;
+		const labelWidth = Math.max(...fields.map(([, label]) => terminalTextWidth(label))) + 2;
+		return fields.map(([field, label, value]) =>
+			renderPaletteField({
+				label,
+				value: `‹ ${value} ›`,
+				labelWidth,
+				innerWidth,
+				selected: form.field === field,
+				theme: this.theme,
+				styles: this.styles,
+			}),
+		);
 	}
 
 	invalidate(): void {
@@ -1180,6 +1510,7 @@ export function catalogPickerModel(
 	const offering = catalogOffering(catalog, model.provider, model.id);
 	const comparison = catalogComparison(offering?.metadata);
 	const price = catalogPrice(offering?.metadata);
+	const policy = catalogRoutePolicy(offering?.metadata);
 	const providerName = offering
 		? catalog?.providers.find((provider) => provider.id === offering.providerId)?.name
 		: undefined;
@@ -1189,6 +1520,8 @@ export function catalogPickerModel(
 		...(offering && catalogLabel ? { catalogLabel: sanitizeTerminalText(catalogLabel) } : {}),
 		...(comparison ? { comparison } : {}),
 		...(price ? { price } : {}),
+		...(policy ? { policy } : {}),
+		...(offering?.canonicalModelId ? { canonicalModelId: offering.canonicalModelId } : {}),
 		provider: model.provider,
 		modelId: model.id,
 		name: offering?.name ?? model.name,
@@ -1282,6 +1615,8 @@ export function createJouzuModelPicker(
 	options: JouzuModelPickerOptions = {},
 ): JouzuModelPickerIntegration {
 	const store = new ModelPickerStore(paths);
+	// The Models filter lasts until Jouzu exits; it is a view choice and is not saved.
+	let modelFilter: ModelPolicyFilter = NO_POLICY_FILTER;
 	// The resolved catalog the extension's notifications and startup labels read.
 	// A caller without one (a unit test, for example) renders English rather than
 	// a second copy of the text.
@@ -2059,6 +2394,10 @@ export function createJouzuModelPicker(
 							new ModelPickerComponent({
 								context: childContext,
 								initialRoute: childRoute,
+								initialFilter: modelFilter,
+								onFilterChanged: (filter) => {
+									modelFilter = filter;
+								},
 								getRows: (query) =>
 									buildPickerRows({
 										models: pickerModels(ctx, catalogs, catalogEnv, paths),

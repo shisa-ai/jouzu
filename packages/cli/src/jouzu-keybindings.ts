@@ -32,6 +32,10 @@ export const JOUZU_KEYBINDING_DEFINITIONS = {
 		defaultKeys: ["ctrl+shift+r"],
 		description: "Refresh model catalogs and providers in Models",
 	},
+	"jouzu.model.filter": {
+		defaultKeys: ["ctrl+o"],
+		description: "Filter Models by data location and retention",
+	},
 } satisfies KeybindingDefinitions;
 
 export type JouzuKeybinding = keyof typeof JOUZU_KEYBINDING_DEFINITIONS;

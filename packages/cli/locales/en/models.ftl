@@ -1,0 +1,24 @@
+# Models data-policy filter and endpoint grouping. Country codes and ZDR stay untranslated.
+jouzu-cli-modelPicker-columnPolicy = Policy
+jouzu-cli-modelPicker-policyZdr = ZDR
+jouzu-cli-modelPicker-policyLabel = Data
+jouzu-cli-modelPicker-policyProcessed = processed in { $countries }
+jouzu-cli-modelPicker-policyStored = stored in { $countries }
+jouzu-cli-modelPicker-policyZdrYes = zero data retention
+jouzu-cli-modelPicker-policyZdrNo = data may be retained
+jouzu-cli-modelPicker-policyProcessingUnknown = processing location unknown
+jouzu-cli-modelPicker-policyStorageUnknown = storage location unknown
+jouzu-cli-modelPicker-policyRetentionUnknown = retention unknown
+jouzu-cli-modelPicker-policyChecked = checked { $date }
+jouzu-cli-modelPicker-filtersLabel = Filters
+jouzu-cli-modelPicker-filterHidden = { $count } hidden
+jouzu-cli-modelPicker-filterTitle = Filter
+jouzu-cli-modelPicker-filterLocation = Location
+jouzu-cli-modelPicker-filterRetention = Retention
+jouzu-cli-modelPicker-filterAny = Any
+jouzu-cli-modelPicker-filterZdrRequired = ZDR required
+jouzu-cli-modelPicker-filterMatches = Matching models: { $count }. Unknown values never match.
+jouzu-cli-modelPicker-filterEmpty = No models match the filters. Models without location or retention data: { $unknown }.
+jouzu-cli-modelPicker-actionFilter = filter
+jouzu-cli-modelPicker-actionEndpoints = endpoints
+jouzu-cli-modelPicker-actionCollapse = collapse

@@ -11,14 +11,16 @@ Open the Models view with `/model` or `Ctrl+L`. Your prompt draft is kept.
 | `Esc` | Clear a search, leave the search field, or close the view, in that order |
 | `Tab` / `Shift+Tab` | Switch Palette section: Models, Workflow, Settings |
 | `Enter` | Select the model and save it as this project's default |
+| `→` / `←` | Show or hide the endpoints of a model offered through more than one endpoint. `←` on an endpoint returns to its model. While the search field is focused, they move the text cursor. |
 | `Ctrl+F` | Toggle favorite (also while searching) |
+| `Ctrl+O` | [Filter](#filter-by-data-location-and-retention) by data location and retention (also while searching) |
 | `Ctrl+Shift+R` | Refresh catalogs and providers |
 
 `Esc` clears a non-empty search and returns the cursor to the model you were on before searching. With an empty, focused search field, it leaves the field. Otherwise, it closes the Models view.
 
 - `Ctrl+P` outside the Palette cycles your favorites within the current model scope.
 - The header shows the number of matching models and the total you can select.
-- To rebind `Ctrl+F` or `Ctrl+Shift+R`, see [Keybindings](keybindings.md). If you bind an action to a printable key, press `↑` or `↓` to move into the search results before using it; the query stays in place.
+- To rebind `Ctrl+F`, `Ctrl+O`, or `Ctrl+Shift+R`, see [Keybindings](keybindings.md). If you bind an action to a printable key, press `↑` or `↓` to move into the search results before using it; the query stays in place.
 
 ## Model list
 
@@ -36,7 +38,32 @@ Each row shows the model name, its provider, and its context window. `◆` marks
 
 When the selected catalog offering publishes token rates, a separate line shows its known input, output, cached-input, and cache-write prices in USD per million tokens. Unknown rates are omitted; explicit zero rates are shown. Prices wrap on narrow terminals and yield to navigation controls in short terminals. These are published reference rates, not an account-specific billing quote; upstream comparison prices are not shown.
 
-Wide terminals also show catalog-supplied Strength (`★`), Speed (`↯`), and Cost (`$`) ratings, each with one to four text symbols. More stars means stronger, more zigzag arrows means faster, and more dollar signs means more expensive. A missing or invalid rating leaves its cell blank, and a rating column is hidden when no model in the list has that rating. Searching does not hide or show rating columns. Ratings belong to the selected catalog offering; Jouzu does not infer them from model names or token prices. Narrow terminals hide the three rating columns together, then Context, then Provider.
+### Models with several endpoints
+
+A catalog can offer one model through more than one endpoint, such as different upstream providers. Those endpoints share one row, named after the endpoint that comes first in the list order, with a count such as `▸3`. Press `→` to list the endpoints under it; each endpoint row shows its exact provider/model ID. Press `Enter` on the model row to select the endpoint it shows, or on an endpoint row to select that endpoint. `Ctrl+F` favorites the selected endpoint. Endpoints from different catalogs are never combined.
+
+### Data location and retention
+
+When a catalog publishes where an endpoint processes and keeps data, a Policy column shows the processing country codes and `ZDR` for endpoints with zero data retention. A line above the list shows the selected endpoint's processing countries, storage countries, retention, and the date the catalog checked them; missing values read `unknown`. The column and line are hidden when no listed model has this data.
+
+### Model ratings
+
+Wide terminals also show catalog-supplied Strength (`★`), Speed (`↯`), and Cost (`$`) ratings, each with one to four text symbols. More stars means stronger, more zigzag arrows means faster, and more dollar signs means more expensive. A missing or invalid rating leaves its cell blank, and a rating column is hidden when no model in the list has that rating. Searching does not hide or show rating columns. Ratings belong to the selected catalog offering; Jouzu does not infer them from model names or token prices. Narrow terminals hide the three rating columns together, then Policy, then Context, then Provider.
+
+## Filter by data location and retention
+
+Press `Ctrl+O` to open the filter form. Use `↑` / `↓` to choose a field, `←` / `→` to change it, `Enter` to apply, and `Esc` to cancel.
+
+| Field | Choices | A model matches when |
+| --- | --- | --- |
+| Location | Any, or a country that a listed catalog names as a processing location | Every processing location is that country, and the endpoint either retains no data or stores retained data only in that country |
+| Retention | Any, ZDR required | The catalog states zero data retention |
+
+- A model whose catalog does not state a value the filter needs is hidden. Jouzu does not guess.
+- A line above the list names the active filters and how many models they hide. When nothing matches, the list reports how many models lack location or retention data.
+- A model row's count shows hidden endpoints too: `▸2/3` means two of three endpoints match.
+- The filter changes only which models the Models view lists. It does not restrict favorite cycling, saved defaults, the model a session starts with, child agents, or requests.
+- The filter lasts until Jouzu exits.
 
 ## Which model a new session uses
 

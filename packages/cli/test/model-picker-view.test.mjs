@@ -1,0 +1,128 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+	catalogRoutePolicy,
+	countryName,
+	endpointGroupSizes,
+	pickerItemKey,
+	pickerItems,
+	policyFilterActive,
+	policyLocations,
+	policyMatch,
+} from "../dist/model-picker-view.js";
+
+test("route policy needs a valid check date and keeps other fields independently", () => {
+	assert.deepEqual(
+		catalogRoutePolicy({ policy: { processing: ["jp", "JP"], storage: ["JP"], zdr: true, checkedAt: "2026-12-01" } }),
+		{ processing: ["JP"], storage: ["JP"], zdr: true, checkedAt: "2026-12-01" },
+	);
+	for (const checkedAt of [undefined, "", "2026-02-30", "2026-12-1", "yesterday", 20261201]) {
+		assert.equal(catalogRoutePolicy({ policy: { processing: ["JP"], zdr: true, checkedAt } }), undefined, checkedAt);
+	}
+	assert.deepEqual(
+		catalogRoutePolicy({ policy: { processing: ["Japan"], storage: [], zdr: "yes", checkedAt: "2026-12-01" } }),
+		{ checkedAt: "2026-12-01" },
+		"malformed fields are unknown without discarding the policy",
+	);
+	assert.equal(catalogRoutePolicy(undefined), undefined);
+	assert.equal(catalogRoutePolicy({ policy: [] }), undefined);
+	assert.equal(catalogRoutePolicy({ price: {} }), undefined);
+});
+
+test("a location filter needs in-country processing and either no retention or in-country storage", () => {
+	const japan = { location: "JP", zdr: false };
+	const cases = [
+		[{ processing: ["JP"], zdr: true }, "match"],
+		[{ processing: ["JP"], storage: ["JP"], zdr: false }, "match"],
+		[{ processing: ["JP"], storage: ["JP"] }, "match"],
+		[{ processing: ["JP"], storage: ["US"], zdr: false }, "mismatch"],
+		[{ processing: ["JP", "US"], zdr: true }, "mismatch"],
+		[{ processing: ["US"] }, "mismatch"],
+		[{ processing: ["JP"] }, "unknown"],
+		[{ processing: ["JP"], zdr: false }, "unknown"],
+		[{ storage: ["JP"] }, "unknown"],
+		[{ zdr: true }, "unknown"],
+		[undefined, "unknown"],
+		[{ storage: ["US"] }, "mismatch"],
+	];
+	for (const [policy, expected] of cases) {
+		const model = policy ? { policy: { ...policy, checkedAt: "2026-12-01" } } : {};
+		assert.equal(policyMatch(model, japan), expected, JSON.stringify(policy));
+	}
+});
+
+test("a ZDR filter matches only an explicit zero-retention claim", () => {
+	const zdr = { zdr: true };
+	assert.equal(policyMatch({ policy: { zdr: true, checkedAt: "2026-12-01" } }, zdr), "match");
+	assert.equal(policyMatch({ policy: { zdr: false, checkedAt: "2026-12-01" } }, zdr), "mismatch");
+	assert.equal(policyMatch({ policy: { processing: ["JP"], checkedAt: "2026-12-01" } }, zdr), "unknown");
+	assert.equal(policyMatch({}, { zdr: false }), "match", "no filter matches everything");
+	assert.equal(
+		policyMatch({ policy: { processing: ["US"], checkedAt: "2026-12-01" } }, { location: "JP", zdr: true }),
+		"mismatch",
+		"a known mismatch outranks an unknown field",
+	);
+	assert.equal(policyFilterActive({ zdr: false }), false);
+	assert.equal(policyFilterActive({ location: "JP", zdr: false }), true);
+});
+
+test("location choices come from published processing countries", () => {
+	assert.deepEqual(
+		policyLocations([
+			{ policy: { processing: ["US", "JP"], checkedAt: "2026-12-01" } },
+			{ policy: { processing: ["JP"], checkedAt: "2026-12-01" } },
+			{ policy: { zdr: true, checkedAt: "2026-12-01" } },
+			{},
+		]),
+		["JP", "US"],
+	);
+	assert.equal(countryName("JP", "en"), "Japan");
+	assert.equal(countryName("JP", "ja"), "日本");
+	assert.equal(countryName("JP", "not a locale tag"), "JP");
+});
+
+function row(modelId, overrides = {}) {
+	return {
+		section: "other",
+		model: { provider: "p", modelId, name: modelId, available: true, ...overrides },
+		contextFit: "unknown",
+		favorite: false,
+		projectDefault: false,
+		rank: 0,
+	};
+}
+
+test("endpoints of one model fold within one catalog only", () => {
+	const shared = { catalogId: "a", canonicalModelId: "glm" };
+	const rows = [
+		row("zai/glm", shared),
+		row("other"),
+		row("glm", shared),
+		row("glm", { catalogId: "b", canonicalModelId: "glm" }),
+		row("route/glm", shared),
+		row("solo", { catalogId: "a", canonicalModelId: "solo" }),
+	];
+	const folded = pickerItems(rows, new Set());
+	assert.deepEqual(
+		folded.map((item) => [item.row.model.modelId, item.group?.size, item.endpoint]),
+		[
+			["zai/glm", 3, undefined],
+			["other", undefined, undefined],
+			["glm", undefined, undefined],
+			["solo", undefined, undefined],
+		],
+		"the group takes its first member's position; another catalog stays separate",
+	);
+	const groupKey = folded[0].group.key;
+	const open = pickerItems(rows, new Set([groupKey]), endpointGroupSizes([...rows, row("x/glm", shared)]));
+	assert.deepEqual(
+		open.slice(0, 4).map((item) => [item.row.model.modelId, item.group?.total, item.endpoint?.last]),
+		[
+			["zai/glm", 4, undefined],
+			["zai/glm", undefined, false],
+			["glm", undefined, false],
+			["route/glm", undefined, true],
+		],
+	);
+	assert.notEqual(pickerItemKey(open[0]), pickerItemKey(open[1]), "a model row and its endpoint row are distinct");
+});

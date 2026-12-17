@@ -137,3 +137,10 @@ test("model refresh defaults to ctrl+shift+r and needs enhanced encoding", () =>
 		"the legacy ctrl+r byte stays with Pi's app.session.rename",
 	);
 });
+
+test("model filter defaults to ctrl+o as a plain control byte that search cannot type", () => {
+	const manager = createJouzuKeybindingsManagerFromConfig();
+	assert.deepEqual(effectiveJouzuKeys(manager, "jouzu.model.filter"), ["ctrl+o"]);
+	assert.equal(matchesJouzuKeybinding(manager, "\u000f", "jouzu.model.filter", { textFieldLive: true }), true);
+	assert.equal(formatEffectiveJouzuKeybinding(manager, "jouzu.model.filter"), "Ctrl+O");
+});

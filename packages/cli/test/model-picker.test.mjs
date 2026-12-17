@@ -152,6 +152,31 @@ test("catalog offering ratings and published prices populate separate picker fie
 	assert.equal(catalogPickerModel({ ...model, id: "unlisted" }, document).comparison, undefined);
 });
 
+test("validated catalog route policy and canonical model reach picker models", () => {
+	const document = JSON.parse(
+		readFileSync(join(import.meta.dirname, "..", "catalog", "fixtures", "account-snapshot-v1.json"), "utf8"),
+	);
+	document.modelOfferings[0].metadata = {
+		policy: { processing: ["JP"], storage: ["JP"], zdr: false, checkedAt: "2026-12-01" },
+	};
+	const catalog = parseAndValidateModelCatalog(JSON.stringify(document), { remote: true });
+	const model = catalogPickerModel(
+		{ provider: "ai.example.gateway", id: "example-model", name: "Pi label", contextWindow: 1, maxTokens: 1 },
+		catalog,
+	);
+	assert.deepEqual(model.policy, { processing: ["JP"], storage: ["JP"], zdr: false, checkedAt: "2026-12-01" });
+	assert.equal(model.canonicalModelId, "example/model@1");
+	document.modelOfferings[0].metadata.policy.checkedAt = "soon";
+	assert.equal(
+		catalogPickerModel(
+			{ provider: "ai.example.gateway", id: "example-model", name: "Pi label", contextWindow: 1, maxTokens: 1 },
+			parseAndValidateModelCatalog(JSON.stringify(document), { remote: true }),
+		).policy,
+		undefined,
+		"a policy without a valid check date is ignored",
+	);
+});
+
 test("catalog prices preserve zero and partial rates without importing upstream references", () => {
 	const catalog = JSON.parse(
 		readFileSync(join(import.meta.dirname, "..", "catalog", "fixtures", "account-snapshot-v1.json"), "utf8"),
@@ -500,7 +525,7 @@ function rows() {
 }
 
 function createComponent(overrides = {}) {
-	const calls = { close: 0, selected: [], compacted: [], favorites: [], renders: 0 };
+	const calls = { close: 0, selected: [], compacted: [], favorites: [], filters: [], renders: 0 };
 	const component = new ModelPickerComponent({
 		context: {
 			tui: {
@@ -534,6 +559,10 @@ function createComponent(overrides = {}) {
 		...(overrides.onRefresh ? { onRefresh: overrides.onRefresh } : {}),
 		...(overrides.onRefreshCatalogs ? { onRefreshCatalogs: overrides.onRefreshCatalogs } : {}),
 		...(overrides.subscribeCatalogsReloaded ? { subscribeCatalogsReloaded: overrides.subscribeCatalogsReloaded } : {}),
+		...(overrides.initialFilter ? { initialFilter: overrides.initialFilter } : {}),
+		onFilterChanged: (filter) => {
+			calls.filters.push(filter);
+		},
 	});
 	return { component, calls };
 }
@@ -1207,6 +1236,174 @@ test("Models columns name the catalog for shared identities and drop on narrow t
 	const narrow = stripSgr(component.render(36).join("\n"));
 	assert.doesNotMatch(narrow, /Provider|Context/u, "narrow terminals keep only the name column");
 	assert.match(narrow, /Shisa V2\.1 70B/u);
+});
+
+const RIGHT = "\u001b[C";
+const LEFT = "\u001b[D";
+const CTRL_O = "\u000f";
+
+function policyRow(modelId, policy, extra = {}) {
+	return {
+		section: "other",
+		model: {
+			provider: "shisa",
+			modelId,
+			name: extra.name ?? modelId,
+			contextWindow: 200_000,
+			maxTokens: 32_000,
+			available: true,
+			...(policy ? { policy: { checkedAt: "2026-12-01", ...policy } } : {}),
+			...(extra.model ?? {}),
+		},
+		contextFit: "fits",
+		favorite: false,
+		projectDefault: false,
+		rank: 0,
+	};
+}
+
+function policyRows(query = "") {
+	const glm = { catalogId: "ai.shisa.api-router", canonicalModelId: "glm-5.3" };
+	return [
+		policyRow("glm-5.3", { processing: ["JP"], storage: ["JP"], zdr: true }, { name: "GLM 5.3", model: glm }),
+		policyRow("lunaroute/glm-5.3", { processing: ["JP"], zdr: true }, { name: "GLM 5.3", model: glm }),
+		policyRow("zai/glm-5.3", undefined, { name: "GLM 5.3", model: glm }),
+		policyRow("qwen-max", { processing: ["US"], zdr: false, storage: ["US"] }, { name: "Qwen Max" }),
+		policyRow("shisa-de", { processing: ["JP"], zdr: true }, { name: "Shisa DE" }),
+		policyRow("unknown-model", undefined, { name: "Unknown Model" }),
+	].filter((row) => !query || row.model.modelId.includes(query));
+}
+
+test("Models shows no Policy column or filter hint without catalog policy data", () => {
+	const { component } = createComponent();
+	const text = stripSgr(component.render(120).join("\n"));
+	assert.doesNotMatch(text, /Policy|Ctrl\+O|Data /u);
+	component.handleInput(CTRL_O);
+	assert.match(stripSgr(component.render(120).join("\n")), /Location/u, "Ctrl+O still opens the form");
+	component.dispose();
+});
+
+test("Models filters by catalog location and ZDR, hides unknowns, and keeps the filter", () => {
+	const { component, calls } = createComponent({ getRows: policyRows });
+	let text = stripSgr(component.render(120).join("\n"));
+	assert.match(text, /Policy/u);
+	assert.match(text, /JP ZDR/u);
+	assert.match(text, /Ctrl\+O filter/u);
+	assert.match(text, /Data {2}processed in Japan · zero data retention · checked 2026-12-01/u);
+	assert.match(text, /GLM 5\.3 ▸3/u, "three endpoints fold into one row");
+	component.handleInput("down");
+	assert.match(
+		stripSgr(component.render(120).join("\n")),
+		/processed in United States · stored in United States · data may be retained/u,
+	);
+	component.handleInput("down");
+	component.handleInput("down");
+	assert.match(
+		stripSgr(component.render(120).join("\n")),
+		/processing location unknown · storage location unknown · retention unknown/u,
+	);
+	component.handleInput("up");
+	component.handleInput("up");
+	component.handleInput("up");
+
+	component.handleInput(CTRL_O);
+	text = stripSgr(component.render(120).join("\n"));
+	assert.match(text, /Location {2,}‹ Any ›/u);
+	assert.match(text, /Matching models: 6\./u);
+	component.handleInput(RIGHT);
+	assert.match(stripSgr(component.render(120).join("\n")), /‹ Japan ›/u, "countries come from the catalog");
+	component.handleInput("escape");
+	assert.deepEqual(calls.filters, [], "Esc cancels without applying");
+	assert.match(stripSgr(component.render(120).join("\n")), /6\/6/u);
+
+	component.handleInput(CTRL_O);
+	component.handleInput(RIGHT);
+	component.handleInput("down");
+	component.handleInput(RIGHT);
+	text = stripSgr(component.render(120).join("\n"));
+	assert.match(text, /Retention {2,}‹ ZDR required ›/u);
+	assert.match(text, /Matching models: 3\./u);
+	component.handleInput("enter");
+	assert.deepEqual(calls.filters, [{ location: "JP", zdr: true }]);
+	text = stripSgr(component.render(120).join("\n"));
+	assert.match(text, /3\/6/u);
+	assert.match(text, /Filters {2}Japan · ZDR required · 3 hidden/u);
+	assert.match(text, /GLM 5\.3 ▸2\/3/u, "the folded row counts endpoints the filter hides");
+	assert.doesNotMatch(text, /Qwen Max|Unknown Model/u);
+
+	const reopened = createComponent({ getRows: policyRows, initialFilter: { location: "US", zdr: true } });
+	text = stripSgr(reopened.component.render(120).join("\n"));
+	assert.match(text, /No models match the filters\. Models without location or retention data: 2\./u);
+	assert.match(text, /0\/6/u);
+	component.dispose();
+	reopened.component.dispose();
+});
+
+test("Models folds endpoints, expands with the right arrow, and selects an exact endpoint", async () => {
+	const { component, calls } = createComponent({ getRows: policyRows });
+	let text = stripSgr(component.render(120).join("\n"));
+	assert.match(text, /→ endpoints/u);
+	component.handleInput(RIGHT);
+	text = stripSgr(component.render(120).join("\n"));
+	assert.match(text, /GLM 5\.3 ▾3/u);
+	assert.match(text, /├ glm-5\.3/u);
+	assert.match(text, /├ lunaroute\/glm-5\.3/u);
+	assert.match(text, /└ zai\/glm-5\.3/u);
+	assert.match(text, /← collapse/u);
+	component.handleInput(RIGHT);
+	component.handleInput("down");
+	text = stripSgr(component.render(120).join("\n"));
+	assert.match(text, /shisa\/lunaroute\/glm-5\.3/u, "the detail line names the selected endpoint");
+	component.handleInput(LEFT);
+	component.handleInput(LEFT);
+	text = stripSgr(component.render(120).join("\n"));
+	assert.match(text, /GLM 5\.3 ▸3/u, "← returns to the model row, then folds it");
+	assert.doesNotMatch(text, /├ glm/u);
+
+	component.handleInput(RIGHT);
+	component.handleInput("down");
+	component.handleInput("down");
+	component.handleInput("enter");
+	await Promise.resolve();
+	await Promise.resolve();
+	assert.deepEqual(calls.selected, ["lunaroute/glm-5.3"]);
+
+	const folded = createComponent({ getRows: policyRows });
+	folded.component.handleInput("enter");
+	await Promise.resolve();
+	await Promise.resolve();
+	assert.deepEqual(folded.calls.selected, ["glm-5.3"], "Enter on a folded row selects the endpoint it shows");
+
+	const searching = createComponent({ getRows: policyRows });
+	searching.component.handleInput("g");
+	searching.component.handleInput(RIGHT);
+	assert.doesNotMatch(stripSgr(searching.component.render(120).join("\n")), /▾/u, "→ moves the search cursor");
+	component.dispose();
+	searching.component.dispose();
+});
+
+test("Models policy and endpoint rows stay within terminal widths in every catalog locale", () => {
+	for (const locale of ["en", "ja", "zh-Hans", "zh-Hant"]) {
+		const { component } = createComponent({ catalog: resolveCatalog(locale).bundle, getRows: policyRows });
+		component.handleInput(RIGHT);
+		for (const width of [24, 48, 72, 80, 96, 120]) {
+			assert.ok(
+				component.render(width).every((line) => visibleWidth(line) <= width),
+				`${locale}: ${width}`,
+			);
+		}
+		component.handleInput(CTRL_O);
+		for (const width of [24, 48, 72, 120]) {
+			assert.ok(
+				component.render(width).every((line) => visibleWidth(line) <= width),
+				`${locale} form: ${width}`,
+			);
+		}
+		component.dispose();
+	}
+	const ja = createComponent({ catalog: resolveCatalog("ja").bundle, getRows: policyRows });
+	assert.match(stripSgr(ja.component.render(120).join("\n")), /処理: 日本/u);
+	ja.component.dispose();
 });
 
 test("Models view has one list with no view choice", () => {

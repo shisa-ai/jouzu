@@ -1,0 +1,24 @@
+# Models data-policy filter and endpoint grouping. Country codes and ZDR stay untranslated.
+jouzu-cli-modelPicker-columnPolicy = 政策
+jouzu-cli-modelPicker-policyZdr = ZDR
+jouzu-cli-modelPicker-policyLabel = 資料
+jouzu-cli-modelPicker-policyProcessed = 處理地: { $countries }
+jouzu-cli-modelPicker-policyStored = 儲存地: { $countries }
+jouzu-cli-modelPicker-policyZdrYes = 零資料保留
+jouzu-cli-modelPicker-policyZdrNo = 可能保留資料
+jouzu-cli-modelPicker-policyProcessingUnknown = 處理地不明
+jouzu-cli-modelPicker-policyStorageUnknown = 儲存地不明
+jouzu-cli-modelPicker-policyRetentionUnknown = 保留情況不明
+jouzu-cli-modelPicker-policyChecked = { $date } 核實
+jouzu-cli-modelPicker-filtersLabel = 篩選
+jouzu-cli-modelPicker-filterHidden = 已隱藏 { $count } 個
+jouzu-cli-modelPicker-filterTitle = 篩選
+jouzu-cli-modelPicker-filterLocation = 地點
+jouzu-cli-modelPicker-filterRetention = 資料保留
+jouzu-cli-modelPicker-filterAny = 不限
+jouzu-cli-modelPicker-filterZdrRequired = 要求 ZDR
+jouzu-cli-modelPicker-filterMatches = 符合的模型: { $count }。未知值不會符合。
+jouzu-cli-modelPicker-filterEmpty = 沒有符合篩選條件的模型。缺少地點或保留資料的模型: { $unknown }。
+jouzu-cli-modelPicker-actionFilter = 篩選
+jouzu-cli-modelPicker-actionEndpoints = 端點
+jouzu-cli-modelPicker-actionCollapse = 收合

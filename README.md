@@ -110,6 +110,7 @@ Default keybindings, rebindable in `keybindings.json`:
 | `Ctrl+Up` | `app.message.dequeue` | Restore queued messages to the editor |
 | `Ctrl+F` | `jouzu.model.toggleFavorite` | Toggle the selected model's favorite status |
 | `Ctrl+Shift+R` | `jouzu.model.refresh` | Refresh model catalogs and providers |
+| `Ctrl+O` | `jouzu.model.filter` | Filter models by data location and retention |
 
 Modified keys such as `Ctrl+Enter` need terminal support. See the [key collision map](https://github.com/shisa-ai/jouzu/blob/main/docs/key-collisions.md) for terminal and tmux setup.
 

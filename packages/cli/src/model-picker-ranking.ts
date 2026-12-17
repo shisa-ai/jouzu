@@ -8,6 +8,18 @@ export type ContextFit = "fits" | "too-small" | "unknown";
 
 export const MODEL_SWITCH_CONTEXT_SAFETY_TOKENS = 4_096;
 
+/** Where an endpoint processes and stores data, from catalog `metadata.policy`. */
+export interface ModelRoutePolicy {
+	/** ISO 3166-1 alpha-2 codes of the countries that process requests. */
+	processing?: string[];
+	/** ISO 3166-1 alpha-2 codes of the countries that store retained data. */
+	storage?: string[];
+	/** `true` when the endpoint retains no request or response data. */
+	zdr?: boolean;
+	/** `YYYY-MM-DD` date the catalog producer verified the policy. */
+	checkedAt: string;
+}
+
 export interface PickerModel extends ModelReference {
 	name: string;
 	/** Display name the catalog publishes for the provider; the provider ID is shown without one. */
@@ -19,6 +31,10 @@ export interface PickerModel extends ModelReference {
 	price?: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number };
 	/** Comparable assessment tiers; absent values are unknown. */
 	comparison?: { strength?: number; speed?: number; cost?: number };
+	/** Catalog route policy for this endpoint; absent fields are unknown. */
+	policy?: ModelRoutePolicy;
+	/** Endpoints of one model in one catalog share this ID. */
+	canonicalModelId?: string;
 	available: boolean;
 	display?: {
 		provider: string;
