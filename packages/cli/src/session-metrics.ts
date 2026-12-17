@@ -1,4 +1,13 @@
-import type { ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { providerLabel } from "./session-status.js";
+import {
+	flowDeliveries,
+	goalObjective,
+	type SessionTrace,
+	type TimeCategory,
+	type TraceSelection,
+	timeline,
+} from "./session-trace.js";
 import { createSessionStatusSnapshot } from "./session-ui/index.js";
 import type { AgentRun } from "./subagents/manager.js";
 import { sanitizeTerminalText } from "./terminal-layout.js";
@@ -41,26 +50,38 @@ function phase(prompt: number, firstTurn: number) {
 		errors: 0,
 	};
 }
-function flowKinds(entry: Extract<SessionEntry, { type: "custom_message" }>) {
-	const parts = typeof entry.content === "string" ? [{ type: "text", text: entry.content }] : entry.content;
-	const kinds: string[] = [];
-	for (const part of parts) {
-		if (part.type !== "text" || !("text" in part)) continue;
-		try {
-			const frame = JSON.parse(part.text);
-			if (frame?.flowInput?.[0] === "jouzu-flow" && ["user", "work", "result", "wait", "alert"].includes(frame.kind))
-				kinds.push(frame.kind);
-		} catch {
-			/* Plain text is not a delivery. */
-		}
-	}
-	return kinds;
-}
+/** Provider keys from a catalog are encoded; show the name a person configured. */
+export const modelLabel = (provider: unknown, model: unknown) => `${providerLabel(label(provider))}/${label(model)}`;
 
-export function measureSession(ctx: ExtensionContext, runs: AgentRun[]) {
-	const entries = ctx.sessionManager.getBranch();
+/** Usage recorded for a review belongs to the session total, not to the work it reviewed. */
+export const REVIEW_USAGE = "session_review";
+
+/** Measure selected turns of a trace. */
+export function measureTrace(ctx: ExtensionContext, runs: AgentRun[], trace: SessionTrace, selection: TraceSelection) {
+	const selected = trace.entries.filter((item) => selection.includes(item));
+	const entries = selected.flatMap(({ entry }) =>
+		entry.type === "usage" && entry.kind === REVIEW_USAGE ? [] : [entry],
+	);
 	const sessionId = ctx.sessionManager.getSessionId();
-	const usage = createSessionStatusSnapshot(ctx).usage.value;
+	const usage = createSessionStatusSnapshot({
+		cwd: ctx.cwd,
+		model: undefined,
+		scopedModels: [],
+		isIdle: () => true,
+		getContextUsage: () => undefined,
+		sessionManager: Object.create(ctx.sessionManager, { getBranch: { value: () => entries } }),
+	} as unknown as ExtensionContext).usage.value;
+	const budget: Record<TimeCategory, number> = {
+		model: 0,
+		tool: 0,
+		user: 0,
+		failure: 0,
+		wake: 0,
+		compaction: 0,
+		other: 0,
+	};
+	for (const gap of timeline(trace, selection)) budget[gap.category] += gap.ms;
+	const wallMs = Object.values(budget).reduce((total, ms) => total + ms, 0);
 	const models = new Map<string, ReturnType<typeof modelRow>>();
 	const tools = new Map<string, ReturnType<typeof toolRow>>();
 	const tool = (name: string) => {
@@ -77,8 +98,7 @@ export function measureSession(ctx: ExtensionContext, runs: AgentRun[]) {
 	const durations: number[] = [];
 	const slowest: { turn: number; prompt: number; model: string; ms: number; output: number | null; tools: string[] }[] =
 		[];
-	const phases = [phase(0, 1)];
-	let current = phases[0];
+	const phases = new Map<number, ReturnType<typeof phase>>();
 	let persistent = false,
 		thinking = "—",
 		prompts = 0,
@@ -90,12 +110,14 @@ export function measureSession(ctx: ExtensionContext, runs: AgentRun[]) {
 		peakPrompt = 0,
 		timedOutput = 0,
 		outputMs = 0;
-	let start: number | undefined, end: number | undefined;
-	for (const entry of entries) {
+	for (const item of trace.entries) {
+		const { entry, turn } = item;
 		if (entry.type === "thinking_level_change") thinking = label(entry.thinkingLevel);
+		if (entry.type === "custom" && entry.customType === "jouzu-persistent")
+			persistent = (entry.data as { enabled?: boolean } | undefined)?.enabled === true;
+		// Settings carry into later turns, so read them before dropping unselected entries.
+		if (!selection.includes(item)) continue;
 		if (entry.type === "custom") {
-			if (entry.customType === "jouzu-persistent")
-				persistent = (entry.data as { enabled?: boolean } | undefined)?.enabled === true;
 			if (entry.customType === "multiloop-run-summary") {
 				const data = entry.data as
 					| { kind?: string; mode?: string; outcome?: string; steps?: number; accounting?: { turns?: number } }
@@ -111,19 +133,16 @@ export function measureSession(ctx: ExtensionContext, runs: AgentRun[]) {
 			}
 		}
 		if (entry.type === "compaction") compactions++;
-		if (entry.type === "custom_message" && entry.customType === "jouzu-flow")
-			for (const kind of flowKinds(entry)) flow[kind] = (flow[kind] ?? 0) + 1;
-		if (entry.type !== "message") continue;
+		for (const { kind } of flowDeliveries(entry)) flow[kind] = (flow[kind] ?? 0) + 1;
+		if (entry.type !== "message" && goalObjective(entry) === undefined) continue;
+		const current = phases.get(item.prompt) ?? phase(item.prompt, turn);
+		phases.set(item.prompt, current);
+		if (entry.type !== "message") {
+			prompts++;
+			continue;
+		}
 		const m = entry.message;
-		const at = Date.parse(entry.timestamp);
-		if (Number.isFinite(at)) {
-			start ??= at;
-			end = at;
-		}
-		if (m.role === "user") {
-			current = phase(++prompts, turns + 1);
-			phases.push(current);
-		}
+		if (m.role === "user") prompts++;
 		if (m.role === "toolResult") {
 			const row = tool(label(m.toolName));
 			row.results++;
@@ -164,8 +183,8 @@ export function measureSession(ctx: ExtensionContext, runs: AgentRun[]) {
 			current.modelMs += m.durationMs;
 			if (slowest.length < 5 || m.durationMs > slowest[4].ms) {
 				slowest.push({
-					turn: turns,
-					prompt: prompts,
+					turn,
+					prompt: item.prompt,
 					model: row.model,
 					ms: m.durationMs,
 					output: valid(m.usage?.output) ? m.usage.output : null,
@@ -229,11 +248,19 @@ export function measureSession(ctx: ExtensionContext, runs: AgentRun[]) {
 		version: 1,
 		sessionId: label(sessionId),
 		through: label(entries.at(-1)?.id),
+		scope: {
+			turns: selection.turns ?? null,
+			exclude: selection.exclude ?? null,
+			firstTurn: selected.find((item) => item.entry.type === "message")?.turn ?? null,
+			lastTurn: selected.filter((item) => item.entry.type === "message").at(-1)?.turn ?? null,
+			sessionTurns: trace.turns,
+		},
 		prompts,
 		turns,
 		persistentTurns,
 		compactions,
-		wallMs: start !== undefined && end !== undefined && end >= start ? end - start : null,
+		wallMs: turns ? wallMs : null,
+		timeBudget: budget,
 		modelMs,
 		toolMs,
 		slowest,
@@ -249,7 +276,7 @@ export function measureSession(ctx: ExtensionContext, runs: AgentRun[]) {
 		loops,
 		flow,
 		children,
-		phases: phases.filter((p) => p.turns || p.calls || p.toolMs || p.prompt),
+		phases: [...phases.values()].filter((p) => p.turns || p.calls || p.toolMs || p.prompt),
 	};
 }
-export type SessionMetrics = ReturnType<typeof measureSession>;
+export type SessionMetrics = ReturnType<typeof measureTrace>;

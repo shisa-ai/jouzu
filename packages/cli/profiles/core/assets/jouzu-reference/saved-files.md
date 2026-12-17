@@ -29,6 +29,7 @@ Relative to `paths.stateDir`:
 | `camoufox-runtime/` | Browser used by rendered-web tools, installed on first use |
 | `cua-driver-runtime/` | Verified desktop control driver installed after approval, plus temporary session files |
 | `sessions/` | Parent conversations, `<UTC timestamp>_<session-id>.jsonl`; the default `paths.sessionDir` |
+| `analyses/` | Reports and measurements saved by `/analyze`, one file per run |
 | `subagents/` | Child runs, one folder per parent session |
 | `subagent-writers/` | Locks that keep writing children from sharing a workspace |
 | `flow/` | Parent flow-control state |

@@ -1,11 +1,75 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { loadCatalog } from "../dist/locale-catalog.js";
 import { createAnalysisExtension } from "../dist/session-analysis.js";
+import { checkReport, fitMessages } from "../dist/session-review.js";
+import { selectTurns, timeline, traceSession } from "../dist/session-trace.js";
 import { assembledSession, capturedNotices } from "./fixtures/flow-assembly.mjs";
+
+const USAGE = {
+	input: 10,
+	cacheRead: 80,
+	cacheWrite: 10,
+	output: 20,
+	totalTokens: 120,
+	reasoning: 5,
+	cost: { input: 0, output: 0.2, cacheRead: 0, cacheWrite: 0, total: 0.2, totalFromProvider: true },
+};
+
+/** Answer each model request with the next reply: tool calls, text, or a provider error. */
+function scriptedModel(replies) {
+	const requests = [];
+	return {
+		requests,
+		streamSimple(_model, context, options) {
+			requests.push({ context: structuredClone({ messages: context.messages, systemPrompt: context.systemPrompt }) });
+			const reply = replies[Math.min(requests.length, replies.length) - 1];
+			const content = reply.calls
+				? reply.calls.map(([name, args], index) => ({
+						type: "toolCall",
+						id: `call-${requests.length}-${index}`,
+						name,
+						arguments: args,
+					}))
+				: [{ type: "text", text: reply.text ?? "" }];
+			const message = {
+				role: "assistant",
+				api: "test",
+				provider: "p",
+				model: "m",
+				timestamp: 0,
+				usage: USAGE,
+				content,
+				stopReason: reply.error ? "error" : reply.calls ? "toolUse" : "stop",
+				...(reply.error ? { errorMessage: reply.error } : {}),
+			};
+			const stream = createAssistantMessageEventStream();
+			const finish = () => {
+				stream.push(
+					reply.error
+						? { type: "error", reason: "error", error: message }
+						: { type: "done", reason: message.stopReason, message },
+				);
+				stream.end();
+			};
+			stream.push({ type: "start", partial: message });
+			if (reply.until) {
+				options.signal.addEventListener("abort", () => {
+					stream.push({ type: "error", reason: "aborted", error: { ...message, stopReason: "aborted" } });
+					stream.end();
+				});
+				reply.until();
+			} else finish();
+			return stream;
+		},
+	};
+}
+
+const REPORT = "# Parser repaired\n\nThe fix at T2 is unverified.";
 
 test("session commands snapshot real messages without adding analysis turns", async (t) => {
 	const root = mkdtempSync(join(tmpdir(), "analysis-command-"));
@@ -14,64 +78,66 @@ test("session commands snapshot real messages without adding analysis turns", as
 		producerExtensions: [createAnalysisExtension(root, loadCatalog("en"), () => [])],
 	});
 	const notices = capturedNotices(f.session);
+	f.session.extensionRunner.setUIContext(f.session.extensionRunner.getUIContext(), "rpc");
 	await f.session.prompt("Check the parser");
 	await f.session.prompt("/analyze --json");
 	const report = JSON.parse(notices.at(-1).text);
 	assert.equal(report.prompts, 1);
 	assert.equal(report.turns, 1);
 	assert.equal(f.bodies.length, 1);
+	// The scripted provider never submits a report, so the review asks again and then falls back.
 	await f.session.prompt("/analyze");
-	assert.equal(f.bodies.length, 2);
-	assert.doesNotMatch(notices.at(-1).text, /Model review unavailable/);
+	assert.equal(f.bodies.length, 4);
+	assert.match(notices.map(({ text }) => text).join("\n"), /stopped before finishing/);
 	await f.session.prompt("/analyze --json");
-	assert.equal(JSON.parse(notices.at(-1).text).turns, 1);
+	const after = JSON.parse(notices.at(-1).text);
+	assert.equal(after.turns, 1);
+	assert.deepEqual(after.usage, report.usage);
 });
 
-function fixture(t) {
-	const root = mkdtempSync(join(tmpdir(), "analysis-"));
-	t.after(() => rmSync(root, { recursive: true, force: true }));
+/** Times in seconds. Two requests: a parser fix whose test fails, then an unrelated question. */
+function sampleBranch() {
 	const entries = [];
-	function add(entry) {
-		entries.push({ id: `e${entries.length}`, timestamp: new Date(entries.length * 1000).toISOString(), ...entry });
-	}
-	const message = (role, fields) => add({ type: "message", message: { role, ...fields } });
-	add({ type: "custom", customType: "jouzu-persistent", data: { enabled: true } });
-	message("user", { content: "Fix the parser" });
-	const usage = {
-		input: 10,
-		cacheRead: 80,
-		cacheWrite: 10,
-		output: 20,
-		reasoning: 5,
-		cost: { total: 0.2, totalFromProvider: true },
-	};
-	message("assistant", {
-		provider: "p",
-		model: "m",
-		thinkingLevel: "high",
-		timestamp: 1000,
-		durationMs: 1000,
-		usage,
-		content: [{ type: "toolCall", name: "TaskUpdate", id: "c", arguments: { status: "completed", private: "secret" } }],
+	const add = (at, entry) =>
+		entries.push({ id: `e${entries.length}`, timestamp: new Date(at * 1000).toISOString(), ...entry });
+	const message = (at, role, fields) => add(at, { type: "message", message: { role, ...fields } });
+	const reply = (at, fields) =>
+		message(at, "assistant", { provider: "p", model: "m", thinkingLevel: "high", usage: USAGE, ...fields });
+	add(0, { type: "custom", customType: "jouzu-persistent", data: { enabled: true } });
+	message(1, "user", { content: "Fix the parser" });
+	reply(3, {
+		durationMs: 2000,
+		content: [
+			{ type: "toolCall", name: "bash", id: "a", arguments: { command: "cd /work && npm test" } },
+			{ type: "toolCall", name: "TaskUpdate", id: "b", arguments: { status: "completed", note: "private-note" } },
+		],
+		stopReason: "toolUse",
 	});
-	message("toolResult", { toolName: "TaskUpdate", toolCallId: "c", durationMs: 500, isError: true, content: "secret" });
-	add({
-		type: "custom_message",
-		customType: "jouzu-flow",
-		content: JSON.stringify({ flowInput: ["jouzu-flow"], kind: "work", content: "secret" }),
+	message(63, "toolResult", {
+		toolName: "bash",
+		toolCallId: "a",
+		durationMs: 60_000,
+		isError: true,
+		content: [{ type: "text", text: "1 test failed: private-output" }],
 	});
-	add({ type: "compaction", usage });
-	add({
+	message(63, "toolResult", { toolName: "TaskUpdate", toolCallId: "b", durationMs: 500, content: [] });
+	reply(65, { durationMs: 2000, content: [{ type: "text", text: "The parser is fixed" }], stopReason: "stop" });
+	add(66, {
 		type: "custom",
 		customType: "multiloop-run-summary",
-		data: { kind: "goal", mode: "dev", outcome: "paused", steps: 3, goal: "secret" },
+		data: { kind: "goal", mode: "dev", outcome: "paused", steps: 3, goal: "private-goal" },
 	});
-	message("assistant", {
-		model: "other",
-		provider: "p",
-		content: [{ type: "text", text: "Tests passed" }],
-		stopReason: "stop",
-	});
+	message(165, "user", { content: "What is the weather?" });
+	reply(167, { durationMs: 2000, content: [{ type: "text", text: "Sunny" }], stopReason: "stop" });
+	return entries;
+}
+
+function fixture(t, { mode = "rpc", replies = [], filter } = {}) {
+	const root = mkdtempSync(join(tmpdir(), "analysis-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const cwd = join(root, "work");
+	mkdirSync(cwd);
+	const entries = sampleBranch();
 	const runs = ["e2", "abandoned"].map((parentEntryId) => ({
 		parentEntryId,
 		parentSessionId: "../test",
@@ -79,105 +145,364 @@ function fixture(t) {
 		role: { id: "review" },
 		model: { id: "child", provider: "p" },
 		status: "completed",
-		usage,
+		usage: USAGE,
 	}));
 	const notifications = [];
-	let command, tool;
-	createAnalysisExtension(root, loadCatalog("en"), () => runs).factory({
-		registerCommand(name, value) {
-			assert.equal(name, "analyze");
+	const appended = [];
+	const usage = [];
+	const widgets = [];
+	let command, tool, shutdown, renderer;
+	createAnalysisExtension(
+		root,
+		loadCatalog("en"),
+		() => runs,
+		() => "Reply in Japanese.",
+		filter,
+	).factory({
+		registerCommand: (_name, value) => {
 			command = value;
 		},
-		registerTool(value) {
+		registerTool: (value) => {
 			tool = value;
 		},
-	});
-	const ctx = {
-		sessionManager: { getSessionId: () => "../test", getBranch: () => entries, getHeader: () => undefined },
-		cwd: root,
-		getContextUsage: () => undefined,
-		scopedModels: [],
-		isIdle: () => true,
-		ui: { notify: (text) => notifications.push(text) },
-		model: { id: "m", provider: "p" },
-		modelRegistry: {
-			streamSimple() {
-				throw Error("unexpected request");
-			},
+		registerEntryRenderer: (_type, value) => {
+			renderer = value;
 		},
+		appendEntry: (type, data) => appended.push({ type, data }),
+		appendUsage: (entry) => usage.push(entry),
+		on: (event, handler) => {
+			if (event === "session_shutdown") shutdown = handler;
+		},
+	});
+	const model = scriptedModel(replies);
+	const ctx = {
+		mode,
+		cwd,
+		thinkingLevel: "high",
+		sessionManager: { getSessionId: () => "../test", getBranch: () => entries, getHeader: () => undefined },
+		ui: {
+			notify: (text, level) => notifications.push({ text, level }),
+			setWidget: (_key, value) => widgets.push(value),
+		},
+		model: { id: "m", provider: "p", api: "test", contextWindow: 100_000 },
+		modelRegistry: model,
 	};
-	return { root, ctx, entries, tool, notifications, run: (args) => command.handler(args, ctx) };
+	const reports = () => {
+		const directory = join(root, "analyses");
+		return readdirSync(directory).map((file) => readFileSync(join(directory, file), "utf8"));
+	};
+	const toolText = (message) => message.content.map((part) => part.text).join("");
+	return {
+		root,
+		cwd,
+		ctx,
+		entries,
+		tool,
+		appended,
+		usage,
+		widgets,
+		reports,
+		toolText,
+		notifications,
+		renderer,
+		requests: model.requests,
+		shutdown: () => shutdown(),
+		run: (args) => command.handler(args, ctx),
+	};
 }
 
-test("analysis freezes active branch accounting, separates workflows and never exports transcript text", async (t) => {
+test("turn ranges include, exclude and stay within the session", () => {
+	const trace = traceSession(sampleBranch());
+	assert.equal(trace.turns, 3);
+	const turns = (include, exclude) => {
+		const selection = selectTurns(trace, include, exclude);
+		return [...new Set(trace.entries.filter((item) => selection.includes(item)).map(({ turn }) => turn))];
+	};
+	assert.deepEqual(turns(), [1, 2, 3]);
+	assert.deepEqual(turns("1-2"), [1, 2]);
+	assert.deepEqual(turns("T2-"), [2, 3]);
+	assert.deepEqual(turns("1,3"), [1, 3]);
+	assert.deepEqual(turns(null, "2"), [1, 3]);
+	assert.deepEqual(turns("1-3", "3"), [1, 2]);
+	assert.throws(() => turns("4"), /outside/);
+	assert.throws(() => turns("later"), /Invalid turn range/);
+	assert.throws(() => turns("2", "1-3"), /leaves no turns/);
+});
+
+test("elapsed time is divided by cause and omits intervals that cross an excluded turn", () => {
+	const trace = traceSession(sampleBranch());
+	const budget = (include, exclude) => {
+		const total = {};
+		for (const { category, ms } of timeline(trace, selectTurns(trace, include, exclude)))
+			total[category] = (total[category] ?? 0) + ms;
+		return total;
+	};
+	// Parallel calls are recorded in request order; the slowest one explains the wait.
+	assert.deepEqual(budget(), { model: 6000, tool: 60_000, user: 100_000 });
+	assert.deepEqual(budget("1-2"), { model: 4000, tool: 60_000 });
+	assert.deepEqual(budget(null, "2"), { model: 4000, tool: 60_000 });
+});
+
+test("a compaction that runs when the user returns does not absorb the wait", () => {
+	const branch = sampleBranch();
+	const compactionAt = (seconds) => {
+		const entries = [...branch];
+		const entry = { type: "compaction", id: "compact", timestamp: new Date(seconds * 1000).toISOString(), summary: "" };
+		entries.splice(
+			entries.findIndex((item) => item.message?.content === "What is the weather?"),
+			0,
+			entry,
+		);
+		for (const item of entries.slice(entries.indexOf(entry) + 1))
+			entries[entries.indexOf(item)] = {
+				...item,
+				timestamp: new Date(Date.parse(item.timestamp) + 900_000).toISOString(),
+			};
+		const trace = traceSession(entries);
+		return timeline(trace, selectTurns(trace)).filter(
+			({ category }) => category === "user" || category === "compaction",
+		);
+	};
+	assert.deepEqual(
+		compactionAt(1060).map(({ category, ms }) => [category, ms]),
+		[["user", 1_000_000]],
+	);
+	assert.deepEqual(
+		compactionAt(67).map(({ category, ms }) => [category, ms]),
+		[
+			["compaction", 2000],
+			["user", 998_000],
+		],
+	);
+});
+
+test("local statistics measure the branch without a model request or transcript text", async (t) => {
 	const f = fixture(t);
 	await f.run("--json");
-	const report = JSON.parse(f.notifications.at(-1));
-	assert.equal(report.usage.inputTokens, 200);
-	assert.equal(report.usage.outputTokens, 40);
-	assert.equal(report.usage.unknownMessageCount, 1);
-	assert.equal(report.models[0].output, 20);
+	const report = JSON.parse(f.notifications.at(-1).text);
+	assert.equal(report.turns, 3);
+	assert.equal(report.prompts, 2);
+	assert.equal(report.usage.inputTokens, 300);
+	assert.equal(report.usage.outputTokens, 60);
 	assert.equal(report.models[0].thinking, "high");
-	assert.equal(report.models[0].reasoning, 5);
-	assert.equal(report.modelMs, 1000);
-	assert.equal(report.toolMs, 500);
-	assert.equal(report.outputPerSecond, 20);
-	assert.equal(report.slowest[0].turn, 1);
+	assert.equal(report.modelMs, 6000);
+	assert.equal(report.toolMs, 60_500);
+	assert.equal(report.wallMs, 166_000);
+	assert.equal(report.timeBudget.user, 100_000);
 	assert.equal(report.phases[0].errors, 1);
 	assert.equal(report.actions["TaskUpdate.completed"], 1);
-	assert.equal(report.usage.cost, 0.4);
-	assert.deepEqual(JSON.parse(readFileSync(report.path, "utf8")), report);
-	assert.equal(report.persistentTurns, 2);
-	assert.equal(report.tools[0].errors, 1);
-	assert.equal(report.prompts, 1);
+	assert.equal(report.persistentTurns, 3);
 	assert.equal(report.children.length, 1);
 	assert.equal(report.loops[0].outcome, "paused");
-	assert.equal(report.flow.work, 1);
-	assert.doesNotMatch(JSON.stringify(report), /secret|Fix the parser|Tests passed/);
-	const result = await f.tool.execute("id", {}, undefined, undefined, f.ctx);
-	assert.equal(JSON.parse(result.content[0].text).turns, 2);
+	assert.deepEqual(JSON.parse(readFileSync(report.path, "utf8")), report);
 	await f.run("--stats");
-	await f.run("--stats");
-	const files = readdirSync(join(f.root, "analyses"));
-	assert.equal(files.length, 3);
-	assert.equal(files.filter((file) => file.endsWith(".md")).length, 2);
-	assert.match(f.notifications.at(-1), /TaskUpdate/);
-	assert.doesNotMatch(f.notifications.at(-1), /secret/);
-});
-
-test("focused analysis sends bounded evidence without tool payloads and saves the interpretation", async (t) => {
-	const f = fixture(t);
-	let request;
-	f.ctx.modelRegistry.streamSimple = (_model, input) => {
-		request = input.messages.find((message) => message.role === "user").content;
-		return {
-			result: async () => ({ stopReason: "stop", content: [{ type: "text", text: "Verification is incomplete." }] }),
-		};
-	};
-	await f.run("Did the parser pass?");
-	assert.match(request, /Did the parser pass/);
-	assert.match(request, /Tests passed/);
-	assert.doesNotMatch(request, /secret/);
-	const dir = join(f.root, "analyses");
-	const saved = readFileSync(join(dir, readdirSync(dir)[0]), "utf8");
-	assert.match(saved, /Verification is incomplete/);
-	assert.match(saved, /TaskUpdate/);
-	assert.match(f.notifications.at(-1), /Verification is incomplete/);
-});
-
-test("provider failure preserves local statistics; invalid flags make no request or report", async (t) => {
-	const f = fixture(t);
-	let requests = 0;
-	f.ctx.modelRegistry.streamSimple = () => {
-		requests++;
-		throw Error("private failure");
-	};
+	assert.match(f.notifications.at(-1).text, /Waiting for the user \| 1m 40s \| 60\.2%/);
+	for (const saved of f.reports()) assert.doesNotMatch(saved, /private|Fix the parser|is fixed/);
+	assert.equal(f.reports().length, 2);
+	assert.equal(f.requests.length, 0);
 	await f.run("--stats --json");
-	assert.equal(requests, 0);
-	assert.deepEqual(readdirSync(f.root), []);
+	assert.match(f.notifications.at(-1).text, /Use \/analyze/);
+	assert.equal(f.reports().length, 2);
+});
+
+test("a review works in its own context, measures only its scope and adds nothing to the conversation", async (t) => {
+	const f = fixture(t, {
+		replies: [
+			{
+				calls: [
+					["session_stats", { turns: "1-2" }],
+					["session_stats", { view: "turns", turns: "1-2" }],
+				],
+			},
+			{ calls: [["session_report", { report: REPORT, turns: "1-2" }]] },
+			{ calls: [["session_report", { report: `${REPORT} {{cause}}`, turns: "1-2", scopeNote: "x" }]] },
+			{ calls: [["session_report", { report: REPORT, turns: "1-2", scopeNote: "Leaves out the weather question." }]] },
+		],
+	});
+	const before = structuredClone(f.entries);
+	await f.run("only the parser work");
+	const [first, second, third, fourth] = f.requests.map(({ context }) => context.messages);
+	assert.equal(f.requests.length, 4);
+	const system = JSON.stringify(first.find(({ role }) => role === "system") ?? f.requests[0].context.systemPrompt);
+	assert.match(system, /Choose which turns to review/);
+	assert.match(system, /Reply in Japanese/);
+	const opening = JSON.stringify(first.find(({ role }) => role === "user"));
+	assert.match(opening, /only the parser work/);
+	assert.match(opening, /Fix the parser/);
+	assert.match(opening, /1 test failed/);
+	const [brief, log] = second.filter(({ role }) => role === "toolResult").map(f.toolText);
+	assert.match(brief, /selected 1-2/);
+	assert.doesNotMatch(brief, /weather/);
+	assert.match(log, /cd \/work && npm test/);
+	assert.match(f.toolText(third.at(-1)), /scopeNote/);
+	assert.match(f.toolText(fourth.at(-1)), /\{\{cause\}\}/);
+	const [saved] = f.reports();
+	assert.match(saved, /^# Parser repaired/);
+	assert.match(saved, /Turns 1-2 of 3/);
+	assert.match(saved, /Leaves out the weather question/);
+	assert.match(saved, /1m 4s elapsed · 1 user requests · 2 model turns/);
+	assert.match(saved, /Reviewed by p\/m · high/);
+	assert.match(f.notifications.at(-1).text, /^# Parser repaired[\s\S]*Saved:/);
+	assert.deepEqual(f.entries, before);
+	assert.equal(f.usage.length, 1);
+	assert.equal(f.usage[0].kind, "session_review");
+	assert.equal(f.usage[0].usage.output, 80);
+});
+
+test("a terminal review runs in the background, shows Markdown outside model context and can be canceled", async (t) => {
+	let started;
+	const waiting = new Promise((resolve) => {
+		started = resolve;
+	});
+	const f = fixture(t, { mode: "tui", replies: [{ until: started }] });
+	await f.run("focus on the parser");
+	const theme = { fg: (_color, text) => text, bold: (text) => text };
+	const view = f.widgets[0]({ requestRender() {} }, theme);
+	t.after(() => view.dispose());
+	assert.match(view.render(100).join("\n"), /Reviewing session · 0s[\s\S]*Reading the session/);
+	const show = (index) => f.renderer(f.appended[index], {}, theme).render(100).join("\n");
+	assert.match(show(0), /Session review started[\s\S]*focus on the parser[\s\S]*nothing is added to this conversation/);
+	await waiting;
+	await f.run("again");
+	assert.match(f.notifications.at(-1).text, /already running/);
+	await f.run("--stop");
+	await t.waitFor(() => assert.equal(f.appended.length, 2));
+	assert.match(show(1), /Session review canceled[\s\S]*No report was saved/);
+	assert.equal(f.widgets.at(-1), undefined);
+	assert.deepEqual(readdirSync(f.root), ["work"]);
+
+	const done = fixture(t, { mode: "tui", replies: [{ calls: [["session_report", { report: REPORT }]] }] });
+	await done.run("");
+	await t.waitFor(() => assert.equal(done.appended.length, 2));
+	assert.equal(done.appended[1].type, "jouzu-analysis-report");
+	assert.match(done.appended[1].data.markdown, /^# Parser repaired/);
+	assert.match(done.appended[1].data.detail, /Turns 1-3 of 3/);
+	assert.equal(done.renderer({}), undefined);
+});
+
+test("the review reads ordinary workspace files only", async (t) => {
+	const f = fixture(t, {
+		replies: [
+			{
+				calls: [
+					["read", { path: "notes.md" }],
+					["read", { path: ".env" }],
+					["read", { path: "../outside.txt" }],
+					["read", { path: "missing.md" }],
+				],
+			},
+			{ calls: [["session_report", { report: REPORT }]] },
+		],
+	});
+	writeFileSync(join(f.cwd, "notes.md"), "visible notes");
+	writeFileSync(join(f.cwd, ".env"), "hidden value");
+	writeFileSync(join(f.root, "outside.txt"), "outside value");
 	await f.run("");
-	assert.equal(requests, 1);
-	assert.match(f.notifications.at(-1), /Model review unavailable/);
-	assert.doesNotMatch(f.notifications.at(-1), /private failure/);
-	assert.equal(readdirSync(join(f.root, "analyses")).length, 1);
+	const results = f.requests[1].context.messages.filter(({ role }) => role === "toolResult").map(f.toolText);
+	assert.match(results[0], /visible notes/);
+	for (const result of results.slice(1)) assert.match(result, /Only non-hidden files|does not exist/);
+});
+
+test("session content checks apply to review evidence", async (t) => {
+	const sessions = new Set();
+	const f = fixture(t, {
+		replies: [{ calls: [["session_report", { report: REPORT }]] }],
+		filter: async (sessionId, messages) => {
+			sessions.add(sessionId);
+			return messages.map((message) =>
+				message.role === "toolResult" && message.toolName === "bash"
+					? { ...message, content: [{ type: "text", text: "Content withheld" }] }
+					: message,
+			);
+		},
+	});
+	await f.run("");
+	assert.deepEqual([...sessions], ["../test"]);
+	const opening = JSON.stringify(f.requests[0].context.messages);
+	assert.match(opening, /Content withheld/);
+	assert.doesNotMatch(opening, /private-output/);
+	const result = await f.tool.execute("id", {}, undefined, undefined, f.ctx);
+	assert.match(result.content[0].text, /Content withheld/);
+	assert.doesNotMatch(result.content[0].text, /private-output/);
+});
+
+test("a temporary provider error is retried and a permanent one keeps the measurements", async (t) => {
+	const retried = fixture(t, {
+		replies: [{ error: "503 service unavailable" }, { calls: [["session_report", { report: REPORT }]] }],
+	});
+	await retried.run("");
+	assert.equal(retried.requests.length, 2);
+	assert.match(retried.notifications.at(-1).text, /^# Parser repaired/);
+
+	const failed = fixture(t, { replies: [{ error: "401 invalid key" }] });
+	await failed.run("");
+	assert.equal(failed.requests.length, 1);
+	assert.match(failed.notifications.at(-2).text, /did not finish · 401 invalid key · Showing/);
+	assert.match(failed.notifications.at(-1).text, /## Measurements/);
+	assert.equal(failed.reports().length, 1);
+});
+
+test("search finds messages, commands and output within the selected turns", async (t) => {
+	const f = fixture(t);
+	const search = async (query, turns) =>
+		(await f.tool.execute("id", { view: "search", query, turns }, undefined, undefined, f.ctx)).content[0].text;
+	assert.match(await search("PARSER"), /in 2 records across 2 turns[\s\S]*T1 .* user[\s\S]*T2 .* assistant/);
+	assert.match(await search("npm test"), /T1 .* bash input/);
+	assert.match(await search("1 test failed"), /T1 .* bash FAILED/);
+	assert.match(await search("weather", "1-2"), /No match/);
+	await assert.rejects(search(""), /query/);
+});
+
+test("the overview of a very long session stays small and samples all of it", async (t) => {
+	const f = fixture(t);
+	f.entries.length = 0;
+	for (let index = 0; index < 1500; index++) {
+		const at = (seconds) => new Date((index * 10 + seconds) * 1000).toISOString();
+		const call = { type: "toolCall", name: "bash", id: `c${index}`, arguments: { command: `run step-${index}` } };
+		const messages = [
+			{ role: "user", content: `request-${index} ${"detail ".repeat(100)}` },
+			{ role: "assistant", provider: "p", model: "m", content: [call], stopReason: "toolUse", usage: USAGE },
+			{
+				role: "toolResult",
+				toolName: "bash",
+				toolCallId: call.id,
+				isError: true,
+				content: [{ type: "text", text: "failed" }],
+			},
+		];
+		for (const [offset, message] of messages.entries())
+			f.entries.push({ type: "message", id: `${index}-${offset}`, timestamp: at(offset), message });
+	}
+	const brief = (await f.tool.execute("id", {}, undefined, undefined, f.ctx)).content[0].text;
+	assert.ok(brief.length < 80_000, `${brief.length} characters`);
+	for (const text of ["request-0 ", "request-1499 ", "step-0 ", "step-1499 ", "Showing 30 of 1500"])
+		assert.ok(brief.includes(text), text);
+});
+
+test("report checks reject unusable drafts without judging their wording", () => {
+	checkReport("# Done\n\nSee T3 and `{{template}}`.", 3);
+	assert.throws(() => checkReport("Done", 3), /heading/);
+	assert.throws(() => checkReport("# Done\n\n{{Outcome}}", 3), /placeholder/);
+	assert.throws(() => checkReport("# Done\n\nSee T4.", 3), /T4/);
+});
+
+test("a long review drops its oldest excerpts first", () => {
+	const result = (text) => ({
+		role: "toolResult",
+		toolCallId: "x",
+		toolName: "session_stats",
+		content: [{ type: "text", text }],
+	});
+	const messages = [
+		{ role: "user", content: "overview" },
+		...["a", "b", "c", "d", "e", "f"].map((letter) => result(letter.repeat(1000))),
+	];
+	assert.equal(fitMessages(messages, 10_000), messages);
+	const fitted = fitMessages(messages, 2400).map(({ content }) =>
+		typeof content === "string" ? content : content[0].text,
+	);
+	assert.equal(fitted[0], "overview");
+	assert.match(fitted[1], /Removed to save space/);
+	assert.match(fitted[2], /Removed to save space/);
+	assert.equal(fitted[6], "f".repeat(1000));
 });

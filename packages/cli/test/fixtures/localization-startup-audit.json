@@ -17,8 +17,8 @@
     {
       "command": "analyze",
       "registered_extension": true,
-      "english": "Analyze this session and save a report",
-      "japanese": "このセッションを分析してレポートを保存",
+      "english": "Review this session in the background and save a report",
+      "japanese": "このセッションをバックグラウンドで振り返り、レポートを保存",
       "catalog": "translation-exists",
       "message_ids": [
         "jouzu.cli.analyze.description"
@@ -598,6 +598,18 @@
       "catalog": "translation-exists",
       "message_ids": [
         "jouzu.cli.session.slash.skillJouzuAnalysis"
+      ],
+      "startup_description": "catalog-japanese-observed",
+      "detail_surfaces": "not-exercised"
+    },
+    {
+      "command": "skill:jouzu-session-review",
+      "registered_extension": false,
+      "english": "Review how this session went, where time was spent and what to improve",
+      "japanese": "このセッションの経過、時間の使い方、改善点を振り返る",
+      "catalog": "translation-exists",
+      "message_ids": [
+        "jouzu.cli.session.slash.skillJouzuSessionReview"
       ],
       "startup_description": "catalog-japanese-observed",
       "detail_surfaces": "not-exercised"

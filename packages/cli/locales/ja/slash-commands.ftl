@@ -48,6 +48,7 @@ jouzu-cli-session-slash-jouzuReview = 現在の変更の正確性、リグレッ
 jouzu-cli-session-slash-skillJouzuReference = Jouzu の設定、言語、モデル/カタログ、プロファイル、セッション・トレースの場所、操作、トラブルシューティングを参照
 jouzu-cli-session-slash-skillJouzuClearWriting = 事実を変えずに利用者向けの技術文書やメッセージを作成・改稿・監査
 jouzu-cli-session-slash-skillJouzuAnalysis = 根拠に基づく判断や推奨事項を分析文書にまとめる
+jouzu-cli-session-slash-skillJouzuSessionReview = このセッションの経過、時間の使い方、改善点を振り返る
 jouzu-cli-session-slash-skillJouzuAntiSlop = 事実や条件を失わずに既存の文章から冗長な表現や宣伝文句を除去
 jouzu-cli-session-slash-skillJouzuCua = デスクトップ操作でアプリを操作・テスト
 jouzu-cli-session-slash-skillJouzuDelegation = サブエージェントへの指示、軌道修正メッセージ、再開時の引き継ぎを作成・確認

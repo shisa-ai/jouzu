@@ -28,6 +28,7 @@ Skills load from their listed locations on demand; users can invoke `/skill:jouz
 | Parent snapshot, from inside a child | `parent_context`, if the launch enabled parent lookup; same filters and bounds as trace |
 | Run IDs and saved paths | `subagent` `op: "list"`, 20 runs per call, follow `nextOffset`: `sessionFile`, `childSessionId`, `previousRunId` |
 | Live session identity | User `/status` or `/session` |
+| How the session went, time use, failures | Tool `session_stats`; user `/analyze [request]` writes a saved review without adding to this conversation |
 | Reopen an earlier session | User `/resume` to browse or search; launch `jz --session <path or ID>` |
 | Active branch in terminal history | User `/scrollback` while agent/shell work is idle |
 

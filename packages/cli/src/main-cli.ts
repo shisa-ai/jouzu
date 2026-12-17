@@ -88,6 +88,7 @@ import { sessionActivity } from "./session-activity.js";
 import { createSessionLabelsExtension } from "./session-labels.js";
 import { createShisaExtension } from "./shisa-link/extension.js";
 import { offerShisaOnboarding } from "./shisa-link/onboarding.js";
+import type { SideContextFilter } from "./side-context.js";
 import { ensureQuietStartupDefault, suppressPiReleaseNotes } from "./startup-settings.js";
 import { createToolArgumentExtension } from "./tool-arguments.js";
 import { createToolRepeatGuardExtension } from "./tool-repeat-guard.js";
@@ -606,6 +607,12 @@ export async function runMainCli(args: string[], sandbox?: SandboxHost): Promise
 	// Pi decides the mode: a later --mode wins, and text after -- or another option's value is not one.
 	const flags = pi.parseArgs([...parsed.args]);
 	const sessionModelStartup = interactiveStartup || flags.mode === "rpc";
+	/** Content checks for history sent outside the main session's own requests. */
+	const filterSideContext: SideContextFilter = async (sessionId, messages) => {
+		const policy = nativeTextguard.forSession(sessionId);
+		if (!policy) throw new Error(preRuntime.catalog.bundle.format("jouzu.cli.btw.contextUnavailable"));
+		return policy.filterContext(messages);
+	};
 	const modelPicker = createJouzuModelPicker(paths, {
 		onUiLocaleChanged: (locale) => {
 			const resolved = resolveCatalog(locale);
@@ -631,11 +638,7 @@ export async function runMainCli(args: string[], sandbox?: SandboxHost): Promise
 		textguardFiles: parsed.options.textguardFiles,
 		// Read at launch time: a child inherits whatever mode the session is in.
 		textguardMode: () => nativeTextguard.currentMode(),
-		filterSideContext: async (sessionId, messages) => {
-			const policy = nativeTextguard.forSession(sessionId);
-			if (!policy) throw new Error(preRuntime.catalog.bundle.format("jouzu.cli.btw.contextUnavailable"));
-			return policy.filterContext(messages);
-		},
+		filterSideContext,
 		profile: () => profile.id,
 		applyProjectDefaultAtStartup: sessionModelStartup && projectDefaultAppliesAtStartup(parsed.args),
 		restoreLastModelAtStartup: sessionModelStartup && projectDefaultAppliesAtStartup(parsed.args),
@@ -919,6 +922,7 @@ export async function runMainCli(args: string[], sandbox?: SandboxHost): Promise
 					preRuntime.catalog.bundle,
 					() => modelPicker.workflowService.runs(),
 					() => languageContract.currentSection(),
+					filterSideContext,
 				),
 				createAstraCompatibilityExtension(),
 				createFastModeExtension(preRuntime.catalog.bundle),

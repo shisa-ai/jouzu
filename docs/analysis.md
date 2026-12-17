@@ -1,23 +1,52 @@
-# Analyze a session
+# Review a session
 
-Use `/analyze` to review what the model accomplished and where it spent time. The report opens with a model review, followed by measurements for the active branch. The review can point to evidence in the conversation; it does not run tests or inspect the working tree.
+Use `/analyze` to find out how a session went: what you asked for, what was delivered, where the time went, what failed and what to change. The selected model reads the session's history and writes a report with evidence. Measurement tables follow the report in the saved file.
 
 | Command | Result |
 | --- | --- |
-| `/analyze` | Review the session using the selected model. |
-| `/analyze What slowed down the parser fix?` | Focus the review on a question. The tables still cover the whole active branch. |
+| `/analyze` | Review the whole session. |
+| `/analyze only the parser work, not my later questions` | Review part of the session, or focus on a question. The tables cover the same turns as the report. |
+| `/analyze --stop` | Cancel a running review. |
 | `/analyze --stats` | Show the tables without a model request. |
 | `/analyze --json` | Print the measurements and saved path as JSON without a model request. |
 
-Every run writes a separate Markdown or JSON file under `analyses/` in the Jouzu state folder, next to `sessions/`. The name includes the session identifier, time and a unique suffix. The command prints the path. Run `jz doctor --json` and look for `paths.stateDir` to locate the folder.
+The review runs in its own session with the current model and thinking level, so it starts with a fresh context. In a terminal you can keep working while it runs. A panel above the prompt shows its progress. The finished report appears in your session as formatted text, but the main model does not see it. The review's own tokens count toward the session total and not toward the work it measures.
 
-**Privacy:** The review sends measurements, your question and excerpts of user and assistant messages to the selected model. It can include text from before a compaction. The excerpts omit tool arguments, tool results and private reasoning blocks, but conversation text can still include sensitive information. Review saved reports before sharing them. Use `--stats` or `--json` to keep analysis local. If the model request fails, the command still saves the measurements.
+A review takes one to several minutes and can use several hundred thousand input tokens, mostly from the provider's cache. If the model request fails, Jouzu retries temporary errors and otherwise shows the measurements alone.
+
+## Choose what to review
+
+Describe the part you want in your own words. The model finds the matching turns, leaves out the rest and states what it left out. These requests work well:
+
+- `start to finish, not my questions afterwards`
+- `everything except the detour about fonts`
+- `compare the first attempt with the second`
+- `why did the parser fix take so long?`
+
+Turn numbers also work, such as `turns 40-95`. Reports cite turns as T40 and your requests as P2.
+
+The review covers the active branch, including messages from before a compaction. In a long session, the model reads an overview of the whole session, then searches and opens the parts that matter. It should name any part it did not examine.
+
+## What the review can see
+
+The review sends these to the selected model:
+
+- your request, messages from you and the assistant, commands, edits and excerpts of their output
+- time, token and error measurements, and the titles of Git commits made in the workspace during the session
+- files in the workspace that the model opens to check a claim
+
+It cannot run commands, change files, or open hidden files and files outside the workspace. File access is off when the workspace is your home folder. Private reasoning is left out, and the session's [TextGuard](textguard.md) checks apply. Conversation text and command output can still contain sensitive information, so read a report before you share it. Use `--stats` or `--json` to keep the analysis on your computer.
+
+Every run writes a separate file under `analyses/` in the Jouzu state folder, next to `sessions/`, and prints its path.
 
 ## Read the tables
 
-- **Time:** Elapsed time spans the first and last message, including pauses. Model and tool times sum recorded durations. Parallel work can overlap, so subtracting the sums from elapsed time does not measure idle time. p50 and p90 are the request durations at the 50th and 90th percentiles. Output tokens per second use only requests with both output counts and positive durations.
-- **Tokens:** The summary counts cached input and includes recorded compaction, summary and other usage, as in `/status`. Model rows count assistant responses by provider, model and thinking level. Input in these rows excludes cache reads and writes. Reasoning is part of output. A `~` marks estimated cost; `≥` marks a subtotal. Missing records limit comparisons.
-- **Workflow:** Persistent turns follow the recorded session switch. Goal and loop rows show saved run summaries, including pauses. Task updates and subagent actions count requests, not confirmed outcomes. Child runs linked to this branch appear separately; their usage is not added to the parent. Flow rows count automated deliveries by kind.
-- **Prompts and turns:** A prompt starts a group that runs until the next user message. Group zero covers work before the first prompt. Each assistant response counts as one turn, including tool requests. The slowest-turn table names tools requested by that response; their runtime is separate. Errors include failed tool results and failed or aborted model responses.
+- **Elapsed time** is divided by what ended each interval: a model response, a tool, your next message, a background result, or a retry after a model error. When turns are excluded, the time between the remaining parts is not counted.
+- **Model and tool time** add up individual durations. Calls can run in parallel, so these totals can be larger than elapsed time.
+- **Tokens** in the summary include cached input, compaction and other recorded usage, as in `/status`. Model rows count assistant responses only. Reasoning is part of output. A `~` marks estimated cost, and `≥` marks a minimum when some records are incomplete.
+- **Requests** start with your message or a goal you set, and run until the next one.
+- **Child runs** appear in their own table. Their usage is not added to the session's.
 
-For a follow-up in chat, ask the model to use `session_stats` and check the relevant turns in session history. The tool reads the current branch without saving a file. It limits long tables and sets `truncated` when it omits rows.
+## Ask in chat
+
+You can also ask the main model about the session, for example "which commands failed most?" It uses the same history through the `session_stats` tool, and the answer becomes part of the conversation. The `jouzu-session-review` skill contains the guidance for both.

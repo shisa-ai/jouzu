@@ -225,6 +225,7 @@ function assertPackedSurfaces(installedCli, probe, cwd, env, profile) {
 		"skill:jouzu-cua",
 		"skill:jouzu-delegation",
 		"skill:jouzu-reference",
+		"skill:jouzu-session-review",
 		"skill:jouzu-source-check",
 		"skill:multiloop",
 		"status",

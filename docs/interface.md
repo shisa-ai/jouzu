@@ -69,7 +69,7 @@ All surfaces measure terminal display columns, not string length. Tests cover Ch
 | Command | Shows |
 | --- | --- |
 | `/status` | Session, workspace, model, context, usage and cost, running work, and items that need attention; see [the status command](ux.md#session-status-command) |
-| `/analyze [question]` | [Review the current session](analysis.md) and save a report. Use `--stats` or `--json` for local measurements without a model request. |
+| `/analyze [request]` | [Review the session](analysis.md) in the background and show a report. Name a part to review only that part. Use `--stats` or `--json` for local measurements without a model request. |
 | `/about` | Running and installed Jouzu builds, Pi version, startup time |
 | `/session` | Session details, ending with a runtime line |
 | `/labels` | Automatic session naming. See [Session labels](session-labels.md). |

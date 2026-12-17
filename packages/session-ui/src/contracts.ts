@@ -117,6 +117,7 @@ export const SESSION_UI_SLASH_COMMAND_IDS: Readonly<Record<string, string>> = Ob
 	"skill:jouzu-reference": "jouzu.cli.session.slash.skillJouzuReference",
 	"skill:jouzu-clear-writing": "jouzu.cli.session.slash.skillJouzuClearWriting",
 	"skill:jouzu-analysis": "jouzu.cli.session.slash.skillJouzuAnalysis",
+	"skill:jouzu-session-review": "jouzu.cli.session.slash.skillJouzuSessionReview",
 	"skill:jouzu-anti-slop": "jouzu.cli.session.slash.skillJouzuAntiSlop",
 	"skill:jouzu-cua": "jouzu.cli.session.slash.skillJouzuCua",
 	"skill:jouzu-delegation": "jouzu.cli.session.slash.skillJouzuDelegation",
@@ -209,6 +210,9 @@ export const SESSION_UI_INSTALLED_SLASH_COMMAND_DESCRIPTIONS: Readonly<Record<st
 		],
 		"skill:jouzu-analysis": [
 			"Write, revise, or review analysis documents that turn evidence into findings or recommendations. Use for technical comparisons, benchmark reports, evaluations, incident analyses, design tradeoffs, or decision memos.",
+		],
+		"skill:jouzu-session-review": [
+			"Review how a Jouzu session went from its recorded trace. Explain what was asked and delivered, where time and tokens went, what failed or stalled, how much the user had to steer, and what to change. Use for session retrospectives, run statistics, stall or efficiency questions, and comparisons between parts of a session.",
 		],
 		"skill:jouzu-anti-slop": [
 			"Remove filler, marketing language, and unsupported emphasis from existing prose without losing facts, qualifiers, or exact technical content. Use for a filler-removal pass over a draft, README, release note, issue, pull request, or documentation, or to check a document against recurring filler patterns.",

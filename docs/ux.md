@@ -56,6 +56,16 @@ context only through an explicit draft or instruction handoff. See
 [Side conversations](side-conversations.md) for snapshot limits, cancellation,
 history, usage, and delivery receipts.
 
+## Session review
+
+Run `/analyze [request]` to review the session in a separate model session while
+the main agent continues. A colored announcement marks the start and names the
+model and the request. A panel above the prompt shows the current step, elapsed
+time and tokens, with the command that cancels it. The report appears in the
+transcript as formatted Markdown under a header with its model, turns and duration.
+None of these enter the model's context. Cancellation and failure leave their own
+announcement. See [Review a session](analysis.md).
+
 ## Session status bar
 
 The right side shows context, cumulative tokens, cache share, and cost:

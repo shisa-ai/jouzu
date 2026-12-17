@@ -4,7 +4,7 @@ A profile is a set of instructions, skills, and prompts that Jouzu installs into
 
 | Profile | Adds |
 | --- | --- |
-| `core` (default) | Default instructions, seven optional skills, and the `jouzu-review` prompt. Selects no provider or response language. |
+| `core` (default) | Default instructions, eight optional skills, and the `jouzu-review` prompt. Selects no provider or response language. |
 | `ja` (preview) | Everything in `core`, plus Japanese responses. Code, commands, identifiers, paths, URLs, logs, and error messages stay unchanged. |
 
 The UI locale does not select a response language. See [Language, locale and prompt instructions](language.md) for how identity, shared guidance, profiles, response settings, artifact policies and custom prompts combine. To use language settings without the JA profile's independent Japanese instruction, select Core.
@@ -33,6 +33,7 @@ To select a profile for a launch and save it as the active profile, run `jz --jo
 | `jouzu-cua` | Target a window, enter input and verify results with [desktop control](tools.md#desktop-control-experimental) |
 | `jouzu-delegation` | Write clear child-agent assignments, follow-ups, acceptance checks, and stopping points |
 | `jouzu-reference` | Look up Jouzu settings, language, models/catalogs, profiles, history, controls and troubleshooting |
+| `jouzu-session-review` | Explain how a session went from its trace: results, delays, failures, steering, and what to change. [`/analyze`](analysis.md) uses it. |
 | `jouzu-source-check` | Classify claims, find primary evidence and counterevidence, and rate confidence |
 
 - The prompt lists skills that the session can read. It lists `jouzu-cua` only when `computer_use` is exposed. It omits `jouzu-delegation` when delegation is disabled or its tool is not directly exposed, and `multiloop` when no goal or loop tools are exposed. Generic skills remain discoverable. The full instructions load when a task matches or you run `/skill:<name>`; filtering the prompt index does not remove explicit skill commands.
