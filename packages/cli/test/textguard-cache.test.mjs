@@ -169,6 +169,27 @@ test("a byte-limited flush encodes each verdict at most once and keeps the newes
 	}
 });
 
+test("the persisted envelope matches JSON.stringify with and without a scanner identity", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "jouzu-verdict-envelope-"));
+	const path = join(directory, "verdicts.json");
+	const identity = '検査 "'.repeat(4);
+	const cache = new CachedTextGuard(counting(identity), path);
+	try {
+		await cache.scan("first");
+		await cache.scan("second");
+		await cache.writes;
+		const records = [...cache.records.values()];
+		assert.equal(await readFile(path, "utf8"), JSON.stringify({ version: 1, identity, records }));
+		cache.scannerIdentity = undefined;
+		cache.persist();
+		await cache.writes;
+		assert.equal(await readFile(path, "utf8"), JSON.stringify({ version: 1, records }));
+	} finally {
+		await cache.close();
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
 test("persisted verdict count and bytes stay bounded", async () => {
 	const directory = await mkdtemp(join(tmpdir(), "jouzu-verdict-test-"));
 	const path = join(directory, "verdicts.json");

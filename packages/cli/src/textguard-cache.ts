@@ -150,7 +150,8 @@ export class CachedTextGuard implements TextScanner {
 		while (this.dirty) {
 			this.dirty = false;
 			// Walk newest first, counting the envelope and commas without re-encoding older suffixes.
-			const prefix = `{"version":1,"identity":${JSON.stringify(this.scannerIdentity)},"records":[`;
+			// Build the envelope with JSON.stringify so an absent identity is omitted, not written as `undefined`.
+			const prefix = `${JSON.stringify({ version: 1, identity: this.scannerIdentity }).slice(0, -1)},"records":[`;
 			const suffix = "]}";
 			let remaining = MAX_CACHE_BYTES - Buffer.byteLength(prefix) - suffix.length;
 			const encoded: string[] = [];
