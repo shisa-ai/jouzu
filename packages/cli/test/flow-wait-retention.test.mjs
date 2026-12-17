@@ -60,6 +60,20 @@ async function fixture(t, retiredCount = 0) {
 		},
 	};
 }
+test("a new scalar write invalidates wait validation even when the version and scope match", async (t) => {
+	const { store, session } = await fixture(t);
+	const address = value("jouzu.flow.waits", "v1");
+	const saved = (await session.getValue(address, BACKGROUND_CONTEXT)).value;
+	const replace = (state) =>
+		session.mutate((writer, ctx) => writer.commit([setValue(address, state)], ctx), BACKGROUND_CONTEXT);
+	assert.deepEqual(await store.snapshot(), []);
+	assert.deepEqual(await store.snapshot(), []);
+	await replace({ ...saved, waits: "not an array" });
+	for (let i = 0; i < 2; i++) await assert.rejects(store.snapshot(), { code: "schema" });
+	await replace(saved);
+	assert.deepEqual(await store.snapshot(), []);
+});
+
 async function completed(store, id = "work") {
 	const work = await store.registerWork(id, "bg", 1);
 	return store.changeWork(id, "bg", work.revision, "completed", "Finished", 2);

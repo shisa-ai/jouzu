@@ -317,12 +317,19 @@ export class FlowWaitStore {
 			if (wait.state === "waiting") work.add(wait.workId);
 		}
 	}
+	// A sequence belongs to one immutable scalar write. Each read still returns a detached value.
+	private validatedSequence?: number;
 	private async read(reader: SessionReader): Promise<State> {
-		const saved = (await reader.getValue(address, BACKGROUND_CONTEXT))?.value;
+		const stored = await reader.getValue(address, BACKGROUND_CONTEXT);
+		const saved = stored?.value;
+		if (saved && stored.seq === this.validatedSequence) return saved;
 		if (!saved && this.initialized) throw new FlowLedgerError("schema", "Wait storage is missing.");
 		const state: State = saved ?? { version: 1, scope: this.ownership.scope, waits: [] };
-		if (state.authority && migrateWaitAuthority(state.authority)) this.legacyBindings = true;
+		const migrated = state.authority && migrateWaitAuthority(state.authority);
 		this.validate(state);
+		// A migrated read must repeat the conversion until an update persists it.
+		if (migrated) this.legacyBindings = true;
+		else if (stored) this.validatedSequence = stored.seq;
 		return state;
 	}
 	private async update<T>(
@@ -361,7 +368,7 @@ export class FlowWaitStore {
 					const addedWork = reset ? [] : facts.filter((entry) => entry.kind === "work").map((entry) => entry.key);
 					delete state.retired;
 					changed = migrated || !isDeepStrictEqual(before, state);
-					this.validate(state);
+					if (changed) this.validate(state);
 					const writes = await indexWaitHistory(mutation, epoch, [...facts, ...removed]);
 					assertCurrent?.();
 					if (changed || !this.initialized || writes.length)

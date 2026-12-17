@@ -407,6 +407,24 @@ test("submission updates persist nested changes without rewriting siblings or sh
 	assert.deepEqual(await session.getValue(other, context), before);
 });
 
+test("same-revision writes invalidate submission checks and still enforce cross-record uniqueness", async (t) => {
+	const owner = FlowOwnership.acquire(await rootFor(t), scope);
+	const session = await new MemorySessionRepo().create();
+	afterCleanup(t, () => owner.close(() => session.close(context)));
+	const store = await FlowSubmissionStore.attach(session, owner);
+	for (const id of ["a", "b"]) await consumeForArchive(store, id);
+	const before = await store.snapshot();
+	const address = value("jouzu.flow.submission", "a");
+	const saved = (await session.getValue(address, context)).value;
+	const replace = (record) => session.mutate((writer, ctx) => writer.commit([setValue(address, record)], ctx), context);
+	await replace({ ...saved, digest: "wrong" });
+	for (let i = 0; i < 2; i++) await assert.rejects(store.snapshot(), { code: "schema" });
+	await replace({ ...saved, dispatch: { ...saved.dispatch, operationId: "operation-b" } });
+	await assert.rejects(store.snapshot(), /Invalid retained dispatch/);
+	await replace(saved);
+	assert.deepEqual(await store.snapshot(), before);
+});
+
 test("manifest/content mismatch refuses reattachment without replacing authoritative records", async (t) => {
 	const root = await rootFor(t);
 	const owner = FlowOwnership.acquire(root, scope);

@@ -445,7 +445,11 @@ export class FlowSubmissionStore {
 			if (!Number.isSafeInteger(limit) || limit < 1)
 				throw new FlowLedgerError("capacity", "Invalid submission retention limit.");
 	}
-	private validate(state: State): Map<string, string> {
+	// Scalar sequences identify immutable writes within this session, unlike submission revisions.
+	// Retain only validation evidence, never mutable records or decoded user input.
+	private validatedActive = new Set<number>();
+	private readonly validatedArchive = new Map<number, { bytes: number; hash: string }>();
+	private validate(state: State, unchanged?: (record: RecordData) => boolean): Map<string, string> {
 		if (
 			state?.version !== 1 ||
 			state.scope?.sessionId !== this.ownership.scope.sessionId ||
@@ -571,8 +575,7 @@ export class FlowSubmissionStore {
 				record.revision < 1 ||
 				!["retained", "cancelled"].includes(record.status) ||
 				!Number.isSafeInteger(record.acceptedAt) ||
-				record.acceptedAt < 0 ||
-				record.digest !== digest(record.payload)
+				record.acceptedAt < 0
 			)
 				throw new FlowLedgerError("schema", "Invalid retained submission record.");
 			ids.add(record.id);
@@ -586,6 +589,10 @@ export class FlowSubmissionStore {
 			)
 				throw new FlowLedgerError("schema", "Invalid retained dispatch state.");
 			if (record.dispatch) operationIds.add(record.dispatch.operationId);
+			// Membership, operation uniqueness and aggregate limits above apply even to unchanged records.
+			if (unchanged?.(record)) continue;
+			if (record.digest !== digest(record.payload))
+				throw new FlowLedgerError("schema", "Invalid retained submission record.");
 			const inputs = record.dispatch?.inputs;
 			if (inputs !== undefined) {
 				if (!Array.isArray(inputs) || inputs.length > 64)
@@ -787,12 +794,16 @@ export class FlowSubmissionStore {
 						new Set(header.recordIds).size !== header.recordIds.length)
 				)
 					throw new FlowLedgerError("schema", "Invalid submission manifest.");
+				const sequences = new Set<number>();
+				const unchanged = new Set<RecordData>();
 				const records = await Promise.all(
 					(header?.recordIds ?? []).map(async (id) => {
-						const record = (await mutation.getValue(recordAddress(id), context))?.value;
-						if (!record || record.id !== id)
+						const stored = await mutation.getValue(recordAddress(id), context);
+						if (!stored?.value || stored.value.id !== id)
 							throw new FlowLedgerError("schema", "Submission manifest has missing content.");
-						return record;
+						sequences.add(stored.seq);
+						if (this.validatedActive.has(stored.seq)) unchanged.add(stored.value);
+						return stored.value;
 					}),
 				);
 				const state: State = header
@@ -808,20 +819,28 @@ export class FlowSubmissionStore {
 							...(header.history !== undefined ? { history: header.history } : {}),
 						}
 					: { version: 1, scope: this.ownership.scope, revision: 0, records: [] };
-				const previous = this.validate(state);
+				const previous = this.validate(state, (record) => unchanged.has(record));
+				this.validatedActive = sequences;
 				const writes: Write[] = [];
 				const load = async (entry: ArchivedSubmission) => {
-					const record = (await mutation.getValue(recordAddress(entry.id), context))?.value;
+					const stored = await mutation.getValue(recordAddress(entry.id), context);
+					const record = stored?.value;
 					if (
 						!record ||
 						record.id !== entry.id ||
 						record.revision !== entry.revision ||
-						record.dispatch?.operationId !== entry.operationId ||
-						Buffer.byteLength(JSON.stringify(record)) !== entry.bytes ||
-						recordHash(record) !== entry.contentHash
+						record.dispatch?.operationId !== entry.operationId
 					)
 						throw new FlowLedgerError("identity", "Archived submission content is missing or changed.");
-					this.validate({ version: 1, scope: state.scope, revision: state.revision, records: [record] });
+					const cached = this.validatedArchive.get(stored.seq);
+					const evidence = cached ?? { bytes: Buffer.byteLength(JSON.stringify(record)), hash: recordHash(record) };
+					if (evidence.bytes !== entry.bytes || evidence.hash !== entry.contentHash)
+						throw new FlowLedgerError("identity", "Archived submission content is missing or changed.");
+					if (!cached) {
+						this.validate({ version: 1, scope: state.scope, revision: state.revision, records: [record] });
+						if (this.validatedArchive.size >= this.limits.maxRecords) this.validatedArchive.clear();
+						this.validatedArchive.set(stored.seq, evidence);
+					}
 					return record;
 				};
 				const staged = new Map<string, IndexedSubmission>();
