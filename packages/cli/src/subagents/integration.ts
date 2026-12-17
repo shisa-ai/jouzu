@@ -656,21 +656,21 @@ export function createWorkflowIntegration(
 						type: "string",
 						enum: ["roles", "launch", "list", "read", "trace", "steer", "stop", "resume", "acknowledge"],
 						description:
-							"Fields by operation: roles: none; list: offset?; launch: role, task; read/stop: id; resume/steer: id, task; acknowledge: batchId. Trace: id? (omit for parent), query?, kind?, entryId?, offset?, limit?. Read also accepts offset.",
+							"roles: none; list: offset?; launch: role, task; read: id, offset?; stop: id; resume/steer: id, task; acknowledge: batchId; trace: id?, query?, kind?, entryId?, offset?, limit?.",
 					},
 					role: {
 						type: "string",
 						description:
-							"Role ID from op:roles. A name the user gives that op:roles does not list may be a model; choose a listed role and tell the user that role models are set in Workflow.",
+							"Use a listed role ID. For an unlisted model name, explain that users set role models in Workflow.",
 					},
 					batchId: {
 						type: "string",
-						description: "Current-run completion batch ID for op:acknowledge. Call alone when no reply is needed.",
+						description: "Delivered batch ID from this run. Acknowledge alone only if no reply is due.",
 					},
 					task: {
 						type: "string",
 						description:
-							"Assignment or follow-up in plain sentences: one objective, verified context/files, constraints, acceptance checks, and a stopping point/report. For review, name the candidate and provide requirements and check evidence without the implementer's reasoning.",
+							"Give one objective, verified files/context, constraints, checks and stopping point/report. Review: name the candidate, requirements and evidence, not the implementer's reasoning.",
 					},
 					id: {
 						type: "string",
@@ -679,13 +679,13 @@ export function createWorkflowIntegration(
 					workspace: {
 						type: "string",
 						description:
-							"Launch working directory; defaults to parent cwd. For review, selects the candidate repository. Resume keeps its saved directory; omit this field.",
+							"Launch directory (default: parent cwd). For review, select the candidate repo. Omit on resume.",
 					},
 					context: {
 						type: "string",
 						enum: ["fresh", "fork", "splice"],
 						description:
-							"Launch only. Fresh (default): assignment only. Fork: parent conversation as references. Splice: selected entryIds from the active parent branch.",
+							"Launch: fresh (default) sends only the task; fork adds parent history; splice adds selected parent entries.",
 					},
 					entryIds: {
 						type: "array",
@@ -693,7 +693,7 @@ export function createWorkflowIntegration(
 						minItems: 1,
 						maxItems: 100,
 						description:
-							"Launch with splice only: 1–100 IDs returned by parent trace. For fresh or fork, omit entryIds (or use null); never supply an empty array or placeholder IDs.",
+							"Splice only: 1–100 active-branch IDs from parent trace. Otherwise omit or pass null, never [].",
 					},
 					parentContext: {
 						type: "boolean",
@@ -726,7 +726,7 @@ export function createWorkflowIntegration(
 				exposure: "model-only",
 				label: catalogText(catalog, SUBAGENT_LABEL_ID),
 				description:
-					'Launch and control child agents. Start with {"op":"roles"} for live availability and role definitions. Omit unused fields; use null only if required by the interface. A launch needs only op, role, and task; context defaults to fresh. Never invent IDs or placeholder values. Only the user changes role models or enables subagents. Launch uses the configured model; resume keeps its saved role, workspace, and context. A same model or thinking setting follows the current main session on launch and resume. Steer queues a message; resume starts a follow-up. File access follows enabled tools and OS permissions, not a workspace fence. Launch returns immediately; unread terminal results arrive in a batch after active work and queued messages finish. Read pages use byte offsets; reading all terminal output prevents redundant completion turns. Trace searches saved messages, tool calls/results, errors, and compactions without acknowledging completion. Acknowledge only the delivered batchId, alone, when no reply is needed. You retain main-session ownership; verify child output before accepting it.',
+					'Control child agents. Start with {"op":"roles"} for available roles. Omit unused fields; use null only if required by the interface. Never invent IDs. Only users enable agents or set role models. Launch uses the configured model. Resume starts a follow-up with saved role, workspace and context; steer queues a message. On launch and resume, same model or thinking follows the main session. Tools and OS permissions govern file access, not workspace. Launch returns immediately. Unread results arrive together after active work and queued messages finish. Read by byte offset through the end to avoid duplicate notifications. Trace searches saved events without acknowledging completion. Verify child output yourself.',
 				promptSnippet:
 					"subagent: discover roles, delegate coding or fresh review, inspect results, steer/stop/resume children.",
 				parameters: schema,

@@ -64,7 +64,7 @@ const reason = {
 	type: "string",
 	minLength: 1,
 	maxLength: 4096,
-	description: "The dependency being waited for, stated so a later reader knows what unblocks the work.",
+	description: "What unblocks the work.",
 };
 const waitSchema = {
 	type: "object",
@@ -74,21 +74,19 @@ const waitSchema = {
 		work: {
 			...string,
 			type: ["string", "null"],
-			description:
-				"Work to suspend. Omit or pass null to use the current task or session. This is attribution, not permission to use a dependency.",
+			description: "Work to suspend, not authorization. Omit or pass null for the current task or session.",
 		},
 		reason,
 		deadline: {
 			type: "string",
 			pattern: "^[1-9][0-9]*(ms|s|m|h|d)$",
 			description:
-				"Hard deadline with bounded slack for the expected duration, such as 30m or 8h. The returned expiresAt is the effective deadline after the session cap; expiry is a decision point, not proof the job stopped.",
+				"Allow bounded slack, e.g. 30m or 8h. expiresAt includes the session cap. At expiry reassess; the job may still run.",
 		},
 		checkAfter: {
 			type: ["string", "null"],
 			pattern: "^[1-9][0-9]*(ms|s|m|h|d)$",
-			description:
-				"Omit or pass null unless a dependency supplies a health policy; without one the wait is deadline-only. Must be shorter than deadline.",
+			description: "Shorter than deadline. Omit or pass null unless a dependency supplies a health policy.",
 		},
 		mode: {
 			type: ["string", "null"],
@@ -99,7 +97,7 @@ const waitSchema = {
 			...string,
 			type: ["string", "null"],
 			description:
-				"Omit or pass null for a new wait ('none' also works). Unknown placeholders are ignored only when no live wait exists. A retained finished token is rejected; omit it to start a new wait. To replace a live wait, copy its exact returned token.",
+				"New wait: omit or pass null. Replace a live wait: copy its exact token. Never reuse a finished token.",
 		},
 		on: {
 			type: "array",
@@ -118,19 +116,18 @@ const waitSchema = {
 						...string,
 						type: ["string", "null"],
 						description:
-							"Copy only a health policy offered by the producer; otherwise omit or pass null. Do not copy until here. Health may end a wait early as unhealthy or health-unknown; it never extends the deadline.",
+							"Copy producer health, never until. Otherwise omit or pass null. Health can end a wait early, not extend it.",
 					},
 					work: {
 						type: ["object", "null"],
 						additionalProperties: false,
 						required: ["id", "revision"],
 						properties: { id: string, revision: { type: "integer", minimum: 1 } },
-						description: "Execution owner. Copy only when returned in the dependency; otherwise omit or pass null.",
+						description: "Execution owner. Copy if supplied; otherwise omit or pass null.",
 					},
 					scope: {
 						type: ["object", "null"],
-						description:
-							"Copy only when returned in the dependency; otherwise omit or pass null. Do not infer from session metadata.",
+						description: "Copy if supplied; otherwise omit or pass null. Never infer scope.",
 						additionalProperties: false,
 						required: ["sessionId", "branchId"],
 						properties: { sessionId: string, branchId: string },
