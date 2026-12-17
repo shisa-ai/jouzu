@@ -8,11 +8,15 @@ const read = name => readFileSync(new URL(name, import.meta.url), 'utf8');
 
 test('the custom NSIS template uses the qualified Tauri CLI and a signing-path build',()=>{
  const launcher='../../apps/launcher/';
- assert.equal(JSON.parse(read(launcher+'package.json')).devDependencies['@tauri-apps/cli'],'2.12.4');
- assert.equal(JSON.parse(read(launcher+'package-lock.json')).packages['node_modules/@tauri-apps/cli'].version,'2.12.4');
+ assert.equal(JSON.parse(read(launcher+'package.json')).devDependencies['@tauri-apps/cli'],'2.13.1');
+ assert.equal(JSON.parse(read(launcher+'package-lock.json')).packages['node_modules/@tauri-apps/cli'].version,'2.13.1');
  const template=read('installer.nsi');
- assert.ok(template.includes('!addplugindir "{{signed_plugins_path}}"'));
- assert.ok(template.includes('!define ADDITIONALPLUGINSPATH "{{additional_plugins_path}}"'));
+ assert.deepEqual(template.match(/^!addplugindir .*$/gm).map(line=>line.trim()),['!addplugindir "{{signed_plugins_path}}"','!addplugindir "{{this}}"']);
+ assert.match(template,/\{\{#if signed_plugins_path\}\}[^{]*\{\{signed_plugins_path\}\}"\s+\{\{else\}\}\s+\{\{#each additional_plugins_paths\}\}/);
+ assert.ok(!template.includes('{{additional_plugins_path}}'));
+ for(const name of ['ExistingVersionKind','Webview2DownloadResult','Webview2InstallExitCode'])assert.match(template,new RegExp(`^Var ${name}\\s*$`,'m'));
+ assert.match(template,/^!pragma warning error 6000\s*$/m);
+ assert.ok(!template.includes('choowHowToInstall'));
  assert.match(read('../../.github/workflows/launcher-checks.yml'),/node .github\/scripts\/check-nsis-signing.mjs/);
 });
 
