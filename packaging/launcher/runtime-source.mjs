@@ -2,14 +2,11 @@ import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
 export function validateRuntimeSource(run, jobs, artifacts, runId) {
-	const sources = [
-		".github/workflows/launcher-recipe.yml",
-		".github/workflows/launcher-runtime.yml",
-		".github/workflows/publish-npm.yml",
-	];
+	const publishers = [".github/workflows/publish-windows.yml", ".github/workflows/publish-npm.yml"];
+	const sources = [".github/workflows/launcher-recipe.yml", ".github/workflows/launcher-runtime.yml", ...publishers];
 	if (String(run.id) !== String(runId) || run.status !== "completed" || !sources.includes(run.path))
-		throw new Error("Runtime source must be a completed recipe, runtime, or npm publish workflow.");
-	if (run.path === ".github/workflows/publish-npm.yml") {
+		throw new Error("Runtime source must be a completed recipe, runtime, or publication workflow.");
+	if (publishers.includes(run.path)) {
 		const producers = jobs.filter((job) => job.name === "windows-update / recipe");
 		if (
 			producers.length !== 1 ||

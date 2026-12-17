@@ -8,7 +8,7 @@ function fixture() {
 			id: 42,
 			status: "completed",
 			conclusion: "failure",
-			path: ".github/workflows/publish-npm.yml",
+			path: ".github/workflows/publish-windows.yml",
 			head_sha: "commit",
 		},
 		jobs: [{ name: "windows-update / recipe", status: "completed", conclusion: "success", run_id: 42 }],
@@ -18,6 +18,13 @@ function fixture() {
 const check = ({ run, jobs, artifacts }) => validateRuntimeSource(run, jobs, artifacts, "42");
 test("a successful recipe remains usable after a later publish job fails", () => {
 	assert.doesNotThrow(() => check(fixture()));
+});
+test("a preserved npm run also requires a successful recipe", () => {
+	const f = fixture();
+	f.run.path = ".github/workflows/publish-npm.yml";
+	assert.doesNotThrow(() => check(f));
+	f.jobs = [];
+	assert.throws(() => check(f), /successful Windows recipe/u);
 });
 for (const [name, change] of [
 	[

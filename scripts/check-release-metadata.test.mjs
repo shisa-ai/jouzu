@@ -284,8 +284,13 @@ test("the Windows recipe builder supplies npm to the package exporter", () => {
 	);
 });
 
-test("the npm publish workflow passes the recipe signing key to the called workflow", () => {
-	const workflow = readFileSync(join(root, ".github", "workflows", "publish-npm.yml"), "utf8");
+test("Windows signing runs only on a separate release tag dispatch", () => {
+	const npm = readFileSync(join(root, ".github", "workflows", "publish-npm.yml"), "utf8");
+	assert.doesNotMatch(npm, /windows-update:|windows-launcher:|launcher-.*\.yml|PRIVATE_KEY/u);
+	const workflow = readFileSync(join(root, ".github", "workflows", "publish-windows.yml"), "utf8");
+	assert.match(workflow, /^on: workflow_dispatch$/mu);
+	assert.match(workflow, /github\.ref_type == 'tag'/u);
+	assert.equal(workflow.match(/jouzu_version: \$\{\{ github\.ref_name \}\}/gu)?.length, 2);
 	const recipe = readFileSync(join(root, ".github", "workflows", "launcher-recipe.yml"), "utf8");
 	// A called workflow does not inherit secrets. The key lives in the launcher-publish
 	// environment that the called job declares, and a secret can be passed by name even
@@ -299,8 +304,8 @@ test("the npm publish workflow passes the recipe signing key to the called workf
 	assert.match(recipe, /workflow_call:[\s\S]*secrets:\n\s+JOUZU_RECIPE_PRIVATE_KEY:\n\s+required: true/u);
 });
 
-test("the npm publish workflow builds and signs the launcher automatically", () => {
-	const workflow = readFileSync(join(root, ".github", "workflows", "publish-npm.yml"), "utf8");
+test("Windows publication builds and signs the launcher from this run's recipe", () => {
+	const workflow = readFileSync(join(root, ".github", "workflows", "publish-windows.yml"), "utf8");
 	const launcher = readFileSync(join(root, ".github", "workflows", "launcher-runtime.yml"), "utf8");
 	// The launcher build is chained to the recipe so every release produces a signed
 	// installer for local acceptance without a manual dispatch, and it reuses the runtime
@@ -323,6 +328,7 @@ test("the npm publish workflow builds and signs the launcher automatically", () 
 		/node packaging\/launcher\/runtime-source\.mjs\n\s+if \(\$LASTEXITCODE\) \{ exit \$LASTEXITCODE \}/u,
 	);
 	const validator = readFileSync(join(root, "packaging", "launcher", "runtime-source.mjs"), "utf8");
+	assert.match(validator, /\.github\/workflows\/publish-windows\.yml/u);
 	assert.match(validator, /\.github\/workflows\/publish-npm\.yml/u);
 	assert.match(validator, /windows-update \/ recipe/u);
 });
@@ -342,7 +348,7 @@ test("windows artifacts are named for the Jouzu release and land on it", () => {
 	assert.match(publish, /gh release upload \$tag[\s\S]*--clobber/u);
 	// The artifacts land on the Jouzu release; no separate launcher release is created.
 	assert.doesNotMatch(publish, /launcher-v\$/u);
-	assert.doesNotMatch(publish, /release create \$tag/u);
+	assert.doesNotMatch(publish, /release create \$tag|Start-Sleep/u);
 	// The launcher carries the Jouzu version: the bundle refuses another version, and the feed
 	// offers the release's version with its Jouzu changelog section.
 	assert.match(finalize, /if \(\$Version -ne \$JouzuVersion\) \{ throw/u);

@@ -1,7 +1,6 @@
 name: Sign Jouzu update recipe
 
-# Called by the npm publication workflow so a published version cannot exist without its
-# signed Windows update artifact. Manual dispatch remains for re-signing an exact version.
+# Windows publication signs the recipe first. Manual dispatch can repair an exact version.
 on:
   workflow_dispatch:
     inputs:

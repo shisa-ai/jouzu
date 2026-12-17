@@ -12,15 +12,8 @@ $updateSetup = Join-Path $Directory "$assetPrefix-update.exe"
 foreach ($file in @($fullSetup,$updateSetup,"$updateSetup.sig","$Directory/build.json","$Directory/source.json")) {
  if (-not (Test-Path -LiteralPath $file)) { throw "Missing release output: $file" }
 }
-# `finish` creates the release after npm accepts the version, and this job is usually still
-# building at that point, so wait for the release instead of racing it.
-$deadline = (Get-Date).AddMinutes(30)
-while ($true) {
- & gh release view $tag --repo $repository *> $null
- if ($LASTEXITCODE -eq 0) { break }
- if ((Get-Date) -gt $deadline) { throw "Release $tag is missing; run 'scripts/publish-npm-release.sh finish $JouzuVersion RUN_ID' and dispatch this workflow again" }
- Start-Sleep -Seconds 30
-}
+& gh release view $tag --repo $repository *> $null
+if ($LASTEXITCODE) { throw "Cannot read release $tag; check the version release before publishing the installer" }
 # These assets are replaceable: they are not the registry-verified package, and a broken installer
 # is repaired by re-running this workflow rather than by publishing another release.
 & gh release upload $tag $fullSetup $updateSetup "$updateSetup.sig" "$Directory/build.json" "$Directory/source.json" --repo $repository --clobber

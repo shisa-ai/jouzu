@@ -1,0 +1,32 @@
+name: Publish Windows updates and installer
+run-name: Publish Windows ${{ github.ref_name }}
+
+on: workflow_dispatch
+
+permissions: {}
+concurrency: publish-windows-${{ github.ref }}
+
+jobs:
+  windows-update:
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    uses: ./.github/workflows/launcher-recipe.yml
+    permissions:
+      contents: write
+    secrets:
+      JOUZU_RECIPE_PRIVATE_KEY: ${{ secrets.JOUZU_RECIPE_PRIVATE_KEY }}
+    with:
+      jouzu_version: ${{ github.ref_name }}
+      publish: true
+  windows-launcher:
+    needs: windows-update
+    uses: ./.github/workflows/launcher-runtime.yml
+    permissions:
+      contents: write
+      actions: read
+      id-token: write
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+    with:
+      jouzu_version: ${{ github.ref_name }}
+      publish: true
+      runtime_run_id: ${{ github.run_id }}

@@ -88,8 +88,7 @@ jobs:
           "jouzu_version=$version" | Out-File $env:GITHUB_OUTPUT -Append
         env:
           JOUZU_VERSION_INPUT: ${{ inputs.jouzu_version }}
-      # Validate the completed source run and artifact before download. For npm publish
-      # runs, require the recipe job to succeed even if a later installer job failed.
+      # A successful recipe remains usable even if the subsequent installer job failed.
       # The calling run uses its own artifact after the recipe dependency succeeds.
       # Both paths still verify archive integrity and the requested package version.
       - name: Restore qualified runtime from a completed run

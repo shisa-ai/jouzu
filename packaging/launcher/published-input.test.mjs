@@ -16,24 +16,24 @@ test('registry propagation retries only the missing exact input',async()=>{
  assert.deepEqual(urls,[manifest,manifest,metadata.dist.tarball,metadata.dist.tarball]);
  assert.deepEqual(delays,[5000,5000]);assert.deepEqual(result.bytes,bytes);
 });
-test('wait for npm metadata and tarball visibility beyond the initial transient retries',async()=>{
+test('short edge retries do not refetch visible metadata',async()=>{
  let elapsed=0,metadataReads=0;
  const result=await downloadPublishedInput(metadata.version,url=>{
   const tarball=url===metadata.dist.tarball;
-  if(elapsed<(tarball?540000:420000)) return new Response(null,{status:404});
+  if(elapsed<(tarball?70000:35000)) return new Response(null,{status:404});
   if(tarball) return new Response(bytes);
   metadataReads++;
   return Response.json(metadata);
  },ms=>{elapsed+=ms;});
  assert.equal(metadataReads,1);assert.deepEqual(result.bytes,bytes);
 });
-test('a missing version stops after twelve minutes without requesting another version',async()=>{
+test('a missing version stops after short retries without requesting another version',async()=>{
  let elapsed=0;
  await assert.rejects(downloadPublishedInput(metadata.version,url=>{
   assert.equal(url,'https://registry.npmjs.org/jouzu/0.1.18');
   return new Response(null,{status:404});
  },ms=>{elapsed+=ms;}),/HTTP 404/);
- assert.equal(elapsed,720000);
+ assert.equal(elapsed,35000);
 });
 test('other transient retries stop at four attempts; permanent errors fail immediately',async()=>{
  for(const [status,expected] of [[429,4],[502,4],[403,1],[301,1]]){

@@ -113,35 +113,3 @@ jobs:
           QUALIFIED_SOURCE_COMMIT: ${{ inputs.qualified-source }}
           CANDIDATE_SHA256: ${{ inputs.candidate-sha256 }}
         timeout-minutes: 5
-  windows-update:
-    # A published version must never exist without its signed Windows update artifact.
-    needs: publish
-    uses: ./.github/workflows/launcher-recipe.yml
-    permissions:
-      contents: write
-    # A called workflow does not inherit secrets. The key lives in the launcher-publish
-    # environment that the called job declares, and a secret can be passed by name even
-    # when it only exists in that environment, so name it here.
-    secrets:
-      JOUZU_RECIPE_PRIVATE_KEY: ${{ secrets.JOUZU_RECIPE_PRIVATE_KEY }}
-    with:
-      jouzu_version: ${{ inputs.ref }}
-      publish: true
-  windows-launcher:
-    # Build, sign and publish the Windows installer once the recipe exists, so every release ends
-    # with a downloadable installer on its own release page. The runtime comes from the recipe job
-    # in this run, which `needs:` already required. The job waits for `finish` to create the release
-    # before it uploads, because the release carries the tagged notes that `finish` owns.
-    needs: windows-update
-    uses: ./.github/workflows/launcher-runtime.yml
-    permissions:
-      contents: write
-      actions: read
-      id-token: write
-    # A called workflow does not inherit secrets; name the launcher signing key here.
-    secrets:
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-    with:
-      jouzu_version: ${{ inputs.ref }}
-      publish: true
-      runtime_run_id: ${{ github.run_id }}
