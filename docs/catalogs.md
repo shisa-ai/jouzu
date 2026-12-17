@@ -198,6 +198,8 @@ Set optional `metadata.policy` on a model offering to supply the Models view's [
 
 Jouzu ignores the whole policy without a valid `checkedAt`. Other missing or invalid fields are unknown, and the filter never matches an unknown value. Publish only verified values and omit the rest.
 
+Country codes must be uppercase and officially assigned, such as `JP`, `US`, or `GB`. A list that contains anything else, including `UK`, `EU`, a lowercase code, or a reserved code, is unknown as a whole.
+
 ### Endpoints of one model
 
 Offerings that set the same `canonicalModelId` share one row in the Models view, with an expandable list of endpoints. Each offering stays separately selectable. Jouzu groups offerings only by this field, and only within one catalog.

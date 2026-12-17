@@ -8,6 +8,7 @@ import {
 	catalogRoutePolicy,
 	countryName,
 	endpointGroupSizes,
+	filterPolicyRows,
 	pickerItemKey,
 	pickerItems,
 	policyFilterActive,
@@ -17,9 +18,19 @@ import {
 
 test("route policy needs a valid check date and keeps other fields independently", () => {
 	assert.deepEqual(
-		catalogRoutePolicy({ policy: { processing: ["jp", "JP"], storage: ["JP"], zdr: true, checkedAt: "2026-12-01" } }),
+		catalogRoutePolicy({ policy: { processing: ["JP", "JP"], storage: ["JP"], zdr: true, checkedAt: "2026-12-01" } }),
 		{ processing: ["JP"], storage: ["JP"], zdr: true, checkedAt: "2026-12-01" },
 	);
+	// Only exact, assigned country codes count. "ß" would uppercase to SS, a real country; AB is unassigned.
+	for (const code of ["jp", "ß", "ZZ", "EU", "EZ", "UN", "UK", "XK", "AA", "QM", "XA", "AB", "J", "JPN", 81]) {
+		assert.deepEqual(
+			catalogRoutePolicy({
+				policy: { processing: ["JP", code], storage: [code], zdr: false, checkedAt: "2026-12-01" },
+			}),
+			{ zdr: false, checkedAt: "2026-12-01" },
+			`${code} makes its whole list unknown`,
+		);
+	}
 	for (const checkedAt of [undefined, "", "2026-02-30", "2026-12-1", "yesterday", 20261201]) {
 		assert.equal(catalogRoutePolicy({ policy: { processing: ["JP"], zdr: true, checkedAt } }), undefined, checkedAt);
 	}
@@ -173,4 +184,22 @@ test("the policy fixture catalog is valid and covers each location and retention
 		[3, 2],
 		"two models offer several endpoints",
 	);
+});
+
+test("filterPolicyRows keeps matches and counts hidden rows and unknowns", () => {
+	const make = (modelId, policy) => ({ model: { provider: "p", modelId, ...(policy ? { policy } : {}) } });
+	const rows = [
+		make("jp", { processing: ["JP"], zdr: true, checkedAt: "2026-12-01" }),
+		make("us", { processing: ["US"], zdr: true, checkedAt: "2026-12-01" }),
+		make("none"),
+	];
+	const japan = filterPolicyRows(rows, { location: "JP", zdr: true });
+	assert.deepEqual(
+		japan.rows.map((row) => row.model.modelId),
+		["jp"],
+	);
+	assert.deepEqual(japan.hidden, { total: 2, unknown: 1 });
+	const all = filterPolicyRows(rows, { zdr: false });
+	assert.equal(all.rows.length, 3);
+	assert.deepEqual(all.hidden, { total: 0, unknown: 0 });
 });

@@ -1309,7 +1309,10 @@ test("Models filters by catalog location and ZDR, hides unknowns, and keeps the 
 	component.handleInput(CTRL_O);
 	text = stripSgr(component.render(120).join("\n"));
 	assert.match(text, /Location {2,}‹ Any ›/u);
-	assert.match(text, /Matching models: 6\./u);
+	assert.match(text, /6 of 6 match\./u);
+	assert.match(text, /No conditions: every model is listed\./u);
+	assert.match(text, /Filters change only this list\. They do not restrict where requests go\./u);
+	assert.doesNotMatch(text, /Data {2}processed/u, "the form hides the selected model's policy line");
 	component.handleInput(RIGHT);
 	assert.match(stripSgr(component.render(120).join("\n")), /‹ Japan ›/u, "countries come from the catalog");
 	component.handleInput("escape");
@@ -1322,7 +1325,8 @@ test("Models filters by catalog location and ZDR, hides unknowns, and keeps the 
 	component.handleInput(RIGHT);
 	text = stripSgr(component.render(120).join("\n"));
 	assert.match(text, /Retention {2,}‹ ZDR required ›/u);
-	assert.match(text, /Matching models: 3\./u);
+	assert.match(text, /3 of 6 match\./u);
+	assert.match(text, /Processed only in Japan, with no request or response data retained\./u);
 	component.handleInput("enter");
 	assert.deepEqual(calls.filters, [{ location: "JP", zdr: true }]);
 	text = stripSgr(component.render(120).join("\n"));
@@ -1333,7 +1337,8 @@ test("Models filters by catalog location and ZDR, hides unknowns, and keeps the 
 
 	const reopened = createComponent({ getRows: policyRows, initialFilter: { location: "US", zdr: true } });
 	text = stripSgr(reopened.component.render(120).join("\n"));
-	assert.match(text, /No models match the filters\. Models without location or retention data: 2\./u);
+	assert.match(text, /No models match the filters\./u);
+	assert.match(text, /Models without location or retention data: 2/u);
 	assert.match(text, /0\/6/u);
 	component.dispose();
 	reopened.component.dispose();
@@ -1354,6 +1359,8 @@ test("Models folds endpoints, expands with the right arrow, and selects an exact
 	component.handleInput("down");
 	text = stripSgr(component.render(120).join("\n"));
 	assert.match(text, /shisa\/lunaroute\/glm-5\.3/u, "the detail line names the selected endpoint");
+	assert.match(text, /← back to model/u, "← on an endpoint row returns to its model");
+	assert.doesNotMatch(text, /← collapse/u);
 	component.handleInput(LEFT);
 	component.handleInput(LEFT);
 	text = stripSgr(component.render(120).join("\n"));
@@ -1399,6 +1406,68 @@ test("Models shows a lone matching endpoint's count without an expand arrow", ()
 	component.dispose();
 });
 
+test("Models filter applies after search, so a broad query keeps every qualifying model", () => {
+	const many = Array.from({ length: 250 }, (_, index) =>
+		policyRow(`model-${String(index).padStart(3, "0")}`, index === 249 ? { processing: ["JP"], zdr: true } : undefined),
+	);
+	const { component } = createComponent({
+		// The real ranking, so its search limit, if any, applies before the filter.
+		getRows: (query) =>
+			buildPickerRows({
+				models: many.map((row) => row.model),
+				state: emptyModelPickerState(),
+				projectKey: "test",
+				query,
+			}),
+		initialFilter: { location: "JP", zdr: true },
+	});
+	component.handleInput("m");
+	const text = stripSgr(component.render(120).join("\n"));
+	assert.match(text, /model-249/u, "the only match is past the first 200 search results");
+	assert.match(text, /Filters {2}Japan · ZDR required · 249 hidden/u, "the query and the filter both apply");
+	component.dispose();
+});
+
+test("Models filter form keeps the focused field on a short terminal and drops its notes first", () => {
+	for (const rows of [10, 11, 12, 13, 14, 16, 30]) {
+		const { component } = createComponent({ getRows: policyRows, terminal: { rows } });
+		// Open the form from the search field, whose focus marker must give way to the form's.
+		component.handleInput("g");
+		component.handleInput(CTRL_O);
+		component.handleInput("down");
+		const text = stripSgr(component.render(80).join("\n"));
+		assert.match(text, /→ Retention {2,}‹ Any ›/u, `focused field visible at ${rows} rows`);
+		assert.doesNotMatch(text, /→ Search/u, "only the form shows a focus marker");
+		if (/They do not restrict/u.test(text))
+			assert.match(text, /Location {2,}‹ Any ›/u, `fields before notes at ${rows}`);
+		component.dispose();
+	}
+});
+
+test("Models filtered empty state keeps the unknown count readable on a narrow terminal", () => {
+	const { component } = createComponent({ getRows: policyRows, initialFilter: { location: "US", zdr: true } });
+	const text = stripSgr(component.render(48).join("\n"));
+	assert.match(text, /No models match the filters\./u);
+	assert.match(text.replace(/\s*(?:│\s*)+/gu, " "), /Models without location or retention data: 2/u);
+	component.dispose();
+});
+
+// Chinese catalogs are not shipped in this build and resolve to English, so only en and ja render here.
+test("Models key filter text stays visible in each shipped catalog locale", () => {
+	const expected = {
+		en: [/Location/u, /Retention/u, /‹ Japan ›/u, /Processed only in Japan/u, /do not restrict/u],
+		ja: [/場所/u, /データ保持/u, /‹ 日本 ›/u, /処理は日本国内のみ/u, /送信先は制限されません/u],
+	};
+	for (const [locale, patterns] of Object.entries(expected)) {
+		const { component } = createComponent({ catalog: resolveCatalog(locale).bundle, getRows: policyRows });
+		component.handleInput(CTRL_O);
+		component.handleInput(RIGHT);
+		const text = stripSgr(component.render(80).join("\n"));
+		for (const pattern of patterns) assert.match(text, pattern, `${locale}: ${pattern}`);
+		component.dispose();
+	}
+});
+
 test("Models policy and endpoint rows stay within terminal widths in every catalog locale", () => {
 	for (const locale of ["en", "ja", "zh-Hans", "zh-Hant"]) {
 		const { component } = createComponent({ catalog: resolveCatalog(locale).bundle, getRows: policyRows });
@@ -1419,7 +1488,10 @@ test("Models policy and endpoint rows stay within terminal widths in every catal
 		component.dispose();
 	}
 	const ja = createComponent({ catalog: resolveCatalog("ja").bundle, getRows: policyRows });
-	assert.match(stripSgr(ja.component.render(120).join("\n")), /処理: 日本/u);
+	assert.match(
+		stripSgr(ja.component.render(120).join("\n")),
+		/処理場所: 日本 · データ保持なし（ZDR） · 確認日: 2026-12-01/u,
+	);
 	ja.component.dispose();
 });
 

@@ -192,5 +192,5 @@ export function buildPickerRows(options: BuildPickerRowsOptions): PickerRow[] {
 	for (const model of remaining) add(model, "other");
 
 	if (!query) return rows.slice(0, options.maxRows ?? Number.MAX_SAFE_INTEGER);
-	return rows.filter((row) => matchesSearch(row.model, query)).slice(0, options.maxRows ?? 200);
+	return rows.filter((row) => matchesSearch(row.model, query)).slice(0, options.maxRows ?? Number.MAX_SAFE_INTEGER);
 }

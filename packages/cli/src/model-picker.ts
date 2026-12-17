@@ -64,6 +64,7 @@ import {
 	catalogRoutePolicy,
 	countryName,
 	endpointGroupSizes,
+	filterPolicyRows,
 	type ModelPolicyFilter,
 	NO_POLICY_FILTER,
 	type PickerItem,
@@ -71,7 +72,6 @@ import {
 	pickerItems,
 	policyFilterActive,
 	policyLocations,
-	policyMatch,
 } from "./model-picker-view.js";
 import { wrapModelSelectionIngress } from "./model-selection-ingress.js";
 import { hasExplicitStartupThinking, startupThinkingArgument } from "./model-thinking-startup.js";
@@ -446,17 +446,7 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 			this.appliedQuery = query;
 		}
 		this.queriedRows = this.getRows(query);
-		if (policyFilterActive(this.filter)) {
-			const verdicts = this.queriedRows.map((row) => policyMatch(row.model, this.filter));
-			this.rows = this.queriedRows.filter((_, index) => verdicts[index] === "match");
-			this.filterHidden = {
-				total: this.queriedRows.length - this.rows.length,
-				unknown: verdicts.filter((verdict) => verdict === "unknown").length,
-			};
-		} else {
-			this.rows = this.queriedRows;
-			this.filterHidden = { total: 0, unknown: 0 };
-		}
+		({ rows: this.rows, hidden: this.filterHidden } = filterPolicyRows(this.queriedRows, this.filter));
 		this.items = pickerItems(this.rows, this.expandedGroups, endpointGroupSizes(this.queriedRows));
 		this.restoreSelection(anchor);
 	}
@@ -1111,7 +1101,8 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 					this.styles.apply(
 						"palette.section",
 						` ${catalogText(this.catalog, "jouzu.cli.modelPicker.filterMatches", {
-							count: this.queriedRows.filter((row) => policyMatch(row.model, formFilter) === "match").length,
+							count: filterPolicyRows(this.queriedRows, formFilter).rows.length,
+							total: this.queriedRows.length,
 						})}`,
 					),
 				)
@@ -1120,9 +1111,7 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 						this.styles.apply(
 							"palette.empty",
 							filtering && this.queriedRows.length > 0
-								? catalogText(this.catalog, "jouzu.cli.modelPicker.filterEmpty", {
-										unknown: this.filterHidden.unknown,
-									})
+								? catalogText(this.catalog, "jouzu.cli.modelPicker.filterEmpty")
 								: catalogText(this.catalog, CatalogMessageId.modelPickerEmpty),
 						),
 					)
@@ -1142,14 +1131,17 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 						: [];
 				})
 			: [];
-		const priceLines = rates.length
-			? wrapTextWithAnsi(
-					`${this.styles.apply("palette.hint", catalogText(this.catalog, "jouzu.cli.modelPicker.prices"))}  ${rates.join(" · ")}`,
-					Math.max(1, innerWidth - 1),
-				).map((text) => line(this.theme.bg("selectedBg", padTerminalText(` ${text}`, innerWidth))))
-			: [];
+		// While the filter form is open, the selected model's price and policy would describe a row the
+		// new filter may hide, and the form needs the room for its explanation.
+		const priceLines =
+			rates.length && !formFilter
+				? wrapTextWithAnsi(
+						`${this.styles.apply("palette.hint", catalogText(this.catalog, "jouzu.cli.modelPicker.prices"))}  ${rates.join(" · ")}`,
+						Math.max(1, innerWidth - 1),
+					).map((text) => line(this.theme.bg("selectedBg", padTerminalText(` ${text}`, innerWidth))))
+				: [];
 		const policyLines =
-			selected && this.hasPolicy
+			selected && this.hasPolicy && !formFilter
 				? wrapTextWithAnsi(
 						`${this.styles.apply("palette.hint", catalogText(this.catalog, "jouzu.cli.modelPicker.policyLabel"))}  ${this.policyDetail(selected.model)}`,
 						Math.max(1, innerWidth - 1),
@@ -1177,7 +1169,8 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 				line: control(
 					catalogText(this.catalog, "jouzu.cli.modelPicker.searchLabel"),
 					this.searchInput.render(Math.max(1, innerWidth - CONTROL_LABEL_COLUMN - 3))[0] ?? "",
-					this.searchFocused,
+					// The open filter form holds focus, so the search row drops its marker.
+					this.searchFocused && !this.filterForm,
 				),
 			},
 			{ key: "detail", line: detailLine },
@@ -1211,9 +1204,11 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 		const disclosureHints: PaletteKeyHint[] =
 			selectedItem?.group && selectedItem.group.size > 1 && !selectedItem.group.expanded
 				? [{ key: "→", label: catalogText(this.catalog, "jouzu.cli.modelPicker.actionEndpoints") }]
-				: selectedItem?.endpoint || selectedItem?.group?.expanded
-					? [{ key: "←", label: catalogText(this.catalog, "jouzu.cli.modelPicker.actionCollapse") }]
-					: [];
+				: selectedItem?.endpoint
+					? [{ key: "←", label: catalogText(this.catalog, "jouzu.cli.modelPicker.actionBack") }]
+					: selectedItem?.group?.expanded
+						? [{ key: "←", label: catalogText(this.catalog, "jouzu.cli.modelPicker.actionCollapse") }]
+						: [];
 		// Moving into results preserves the query before invoking a printable favorite binding.
 		const favoriteHints: PaletteKeyHint[] =
 			this.searchFocused && favoriteNow === "Unbound"
@@ -1304,14 +1299,22 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 		const messageLines = wrappedMessage.slice(this.messageScroll, this.messageScroll + messageRoom);
 		const rowCapacity = Math.max(1, height - lines.length - keyBar.length - messageLines.length - 1);
 		this.rowsVisible = rowCapacity;
-		const formLines = this.filterForm ? this.filterFormLines(innerWidth) : undefined;
+		const formLines = this.filterForm ? this.filterFormLines(innerWidth, rowCapacity) : undefined;
+		// The empty-state count gets its own rows so a narrow terminal does not cut it off.
+		const emptyLines =
+			!formLines && filtering && this.rows.length === 0 && this.queriedRows.length > 0
+				? wrapTextWithAnsi(
+						catalogText(this.catalog, "jouzu.cli.modelPicker.filterUnknown", { unknown: this.filterHidden.unknown }),
+						Math.max(1, innerWidth - 1),
+					).map((text) => line(this.styles.apply("palette.empty", text)))
+				: undefined;
 		const viewport = paletteViewport(formLines ? 0 : this.items.length, this.selectedIndex, rowCapacity);
 		const visibleItems = formLines ? [] : this.items.slice(viewport.start, viewport.end);
 		const hasScrollbar = !formLines && this.items.length > viewport.visible;
 		for (let offset = 0; offset < rowCapacity; offset += 1) {
 			const item = visibleItems[offset];
 			if (!item) {
-				lines.push(line(formLines?.[offset] ?? ""));
+				lines.push(formLines ? line(formLines[offset] ?? "") : (emptyLines?.[offset] ?? line()));
 				continue;
 			}
 			const value = this.rowText(item, viewport.start + offset === this.selectedIndex, columns);
@@ -1353,7 +1356,11 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 	}
 
 	/** The Location and Retention fields, each showing its choice between arrows. */
-	private filterFormLines(innerWidth: number): string[] {
+	/**
+	 * Both fields, then what the chosen values require and that the filter restricts no requests.
+	 * The explanation goes first when rows run short; with one row, the focused field stays.
+	 */
+	private filterFormLines(innerWidth: number, capacity: number): string[] {
 		const form = this.filterForm;
 		if (!form) return [];
 		const values = this.filterValues(form);
@@ -1362,7 +1369,7 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 			["zdr", catalogText(this.catalog, "jouzu.cli.modelPicker.filterRetention"), values.zdr],
 		] as const;
 		const labelWidth = Math.max(...fields.map(([, label]) => terminalTextWidth(label))) + 2;
-		return fields.map(([field, label, value]) =>
+		const fieldLines = fields.map(([field, label, value]) =>
 			renderPaletteField({
 				label,
 				value: `‹ ${value} ›`,
@@ -1373,6 +1380,24 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 				styles: this.styles,
 			}),
 		);
+		if (capacity < fieldLines.length) return [fieldLines[form.field === "zdr" ? 1 : 0]];
+		const country = form.location ? countryName(form.location, this.catalog.locale) : undefined;
+		const explanation = country
+			? catalogText(
+					this.catalog,
+					form.zdr ? "jouzu.cli.modelPicker.filterExplainBoth" : "jouzu.cli.modelPicker.filterExplainLocation",
+					{ country },
+				)
+			: catalogText(
+					this.catalog,
+					form.zdr ? "jouzu.cli.modelPicker.filterExplainZdr" : "jouzu.cli.modelPicker.filterExplainAny",
+				);
+		const notes = [explanation, catalogText(this.catalog, "jouzu.cli.modelPicker.filterScope")].flatMap((text) =>
+			wrapTextWithAnsi(text, Math.max(1, innerWidth - 2)).map((wrapped) =>
+				this.styles.apply("palette.hint", ` ${wrapped}`),
+			),
+		);
+		return [...fieldLines, "", ...notes].slice(0, Math.max(fieldLines.length, capacity));
 	}
 
 	invalidate(): void {

@@ -54,6 +54,8 @@ Wide terminals also show catalog-supplied Strength (`★`), Speed (`↯`), and C
 
 Press `Ctrl+O` to open the filter form. Use `↑` / `↓` to choose a field, `←` / `→` to change it, `Enter` to apply, and `Esc` to cancel.
 
+Below the fields, the form states what the chosen values require and that the filter does not restrict requests. On a short terminal those notes go first, and the focused field always stays visible.
+
 | Field | Choices | A model matches when |
 | --- | --- | --- |
 | Location | Any, or a country that a listed catalog names as a processing location | Every processing location is that country, and the endpoint either retains no data or stores retained data only in that country |
@@ -61,6 +63,7 @@ Press `Ctrl+O` to open the filter form. Use `↑` / `↓` to choose a field, `�
 
 - A model whose catalog does not state a value the filter needs is hidden. Jouzu does not guess.
 - A line above the list names the active filters and how many models they hide. When nothing matches, the list reports how many models lack location or retention data.
+- The filter applies to every search result, however many there are.
 - A model row's count shows hidden endpoints too: `▸2/3` means two of three endpoints match. `1/3` means only one matches, so there is nothing to expand.
 - The filter changes only which models the Models view lists. It does not restrict favorite cycling, saved defaults, the model a session starts with, child agents, or requests.
 - The filter lasts until Jouzu exits.

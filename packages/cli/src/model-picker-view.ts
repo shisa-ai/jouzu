@@ -15,17 +15,30 @@ export function policyFilterActive(filter: ModelPolicyFilter): boolean {
 	return filter.location !== undefined || filter.zdr;
 }
 
-const COUNTRY_CODE = /^[A-Z]{2}$/u;
+// The 249 officially assigned ISO 3166-1 alpha-2 codes. Reserved and withdrawn codes (UK, EU, UN,
+// XK, ZZ, ...) and user-assigned ranges are not countries, so a list containing one is unknown.
+const COUNTRY_CODES: ReadonlySet<string> = new Set(
+	(
+		"AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ " +
+		"CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR " +
+		"GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT " +
+		"JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY " +
+		"MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM " +
+		"PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ " +
+		"TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW"
+	).split(" "),
+);
 const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/u;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+/** A list with any code that is not an assigned, uppercase country code is unknown as a whole. */
 function countryCodes(value: unknown): string[] | undefined {
 	if (!Array.isArray(value) || value.length === 0) return undefined;
-	const codes = value.map((code) => (typeof code === "string" ? code.toUpperCase() : ""));
-	return codes.every((code) => COUNTRY_CODE.test(code)) ? [...new Set(codes)] : undefined;
+	const valid = value.every((code) => typeof code === "string" && COUNTRY_CODES.has(code));
+	return valid ? [...new Set(value as string[])] : undefined;
 }
 
 function calendarDate(value: unknown): string | undefined {
@@ -77,6 +90,25 @@ export function policyMatch(model: Pick<PickerModel, "policy">, filter: ModelPol
 }
 
 /** Processing countries published anywhere in the inventory, sorted by code. */
+export interface PolicyFilterResult {
+	rows: PickerRow[];
+	/** Rows the filter hides, and how many of those lack a value the filter needs. */
+	hidden: { total: number; unknown: number };
+}
+
+/** Apply the filter to listed rows. The list and the filter form's match count both use this. */
+export function filterPolicyRows(rows: readonly PickerRow[], filter: ModelPolicyFilter): PolicyFilterResult {
+	if (!policyFilterActive(filter)) return { rows: [...rows], hidden: { total: 0, unknown: 0 } };
+	const kept: PickerRow[] = [];
+	let unknown = 0;
+	for (const row of rows) {
+		const verdict = policyMatch(row.model, filter);
+		if (verdict === "match") kept.push(row);
+		else if (verdict === "unknown") unknown += 1;
+	}
+	return { rows: kept, hidden: { total: rows.length - kept.length, unknown } };
+}
+
 export function policyLocations(models: readonly Pick<PickerModel, "policy">[]): string[] {
 	return [...new Set(models.flatMap((model) => model.policy?.processing ?? []))].sort();
 }
