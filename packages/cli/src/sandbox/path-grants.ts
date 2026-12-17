@@ -8,7 +8,8 @@ import { type Access, type ApprovalMode, isApprovalMode } from "./approval-mode.
 /** A saved answer. Protected names and links are refused before any grant is considered. */
 export interface PathGrant {
 	id: string;
-	scope: "project" | "global";
+	/** A session answer stays in memory and ends when Jouzu closes. */
+	scope: "session" | "project" | "global";
 	kind: "file" | "folder";
 	access: Access;
 	path: string;
@@ -56,17 +57,19 @@ function record(path: string) {
 	}
 }
 
+type SavedMode = Exclude<ApprovalMode, "auto">;
+
 /** The mode a project was left in. "auto" is never saved, so each launch has to choose it. */
 export function savedMode(paths: JouzuPaths, project: string) {
 	const path = join(paths.stateDir, "sandbox", "modes", `${project}.json`);
 	return {
-		load(): ApprovalMode | undefined {
+		load(): SavedMode | undefined {
 			const entry = record(path);
 			if (entry === undefined) return undefined;
 			// A damaged record may have said "deny", so ask rather than fall back to the default.
 			return isApprovalMode(entry?.mode) && entry.mode !== "auto" ? entry.mode : "ask";
 		},
-		save(mode: Exclude<ApprovalMode, "auto">) {
+		save(mode: SavedMode) {
 			writeFilePrivateAtomic(path, JSON.stringify({ mode }), paths.stateDir);
 		},
 	};
@@ -75,6 +78,7 @@ export function savedMode(paths: JouzuPaths, project: string) {
 /** Saved answers live in Jouzu's private state, which no file tool can reach. */
 export function pathGrants(paths: JouzuPaths, project: string) {
 	const directory = join(paths.stateDir, "sandbox", "access");
+	const temporary = new Map<string, PathGrant>();
 	function load(name: string): PathGrant | undefined {
 		const entry: PathGrant | null | undefined = record(join(directory, name));
 		// An unreadable record grants nothing. It must not block access the user saved elsewhere.
@@ -95,13 +99,15 @@ export function pathGrants(paths: JouzuPaths, project: string) {
 	}
 	function list() {
 		ensurePrivateDirectory(paths.stateDir, directory);
-		return readdirSync(directory)
+		const saved = readdirSync(directory)
 			.filter((name) => name.endsWith(".json"))
 			.flatMap((name) => load(name) ?? []);
+		return [...temporary.values(), ...saved];
 	}
 	return {
 		list,
-		add(grant: NewPathGrant): PathGrant {
+		/** `added` is false when the same answer was already there, so undoing this one must leave it. */
+		add(grant: NewPathGrant): { entry: PathGrant; added: boolean } {
 			const same = list().find(
 				(entry) =>
 					entry.scope === grant.scope &&
@@ -110,13 +116,19 @@ export function pathGrants(paths: JouzuPaths, project: string) {
 					entry.path === grant.path &&
 					entry.folder === grant.folder,
 			);
-			if (same) return same;
+			if (same) return { entry: same, added: false };
 			const entry = { ...grant, id: randomUUID(), project: grant.scope === "global" ? "*" : project };
-			writeFilePrivateExclusive(join(directory, `${entry.id}.json`), JSON.stringify(entry), paths.stateDir);
-			return entry;
+			if (grant.scope === "session") temporary.set(entry.id, entry);
+			else writeFilePrivateExclusive(join(directory, `${entry.id}.json`), JSON.stringify(entry), paths.stateDir);
+			return { entry, added: true };
 		},
 		remove(id: string): PathGrant | undefined {
 			if (!idPattern.test(id)) return;
+			const session = temporary.get(id);
+			if (session) {
+				temporary.delete(id);
+				return session;
+			}
 			const entry = load(`${id}.json`);
 			if (entry) unlinkSync(join(directory, `${id}.json`));
 			return entry;

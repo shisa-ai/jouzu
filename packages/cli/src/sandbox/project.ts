@@ -16,7 +16,7 @@ const win = process.platform === "win32";
 /** One use, a saved answer for a path, or a mode that also answers later requests. */
 export type Decision =
 	| "once"
-	| { kind: "file" | "folder"; path: string; scope: "project" | "global" }
+	| { kind: "file" | "folder"; path: string; scope: "session" | "project" | "global" }
 	| { mode: Extract<ApprovalMode, "auto-read" | "auto"> };
 export type Request = {
 	action: "read" | "list" | "write" | "edit";
@@ -175,7 +175,10 @@ export function projectPolicy(view: Inspection, paths: JouzuPaths, lifetime: Abo
 			if (!covered)
 				await enqueue(signal, async () => {
 					if (await authority.covers("read", file)) return;
-					await authority.settle(await ask({ action: "list", path: file }, signal), "read", file);
+					const answer = await ask({ action: "list", path: file }, signal);
+					// Save the answer only if it is still about the folder that was shown.
+					await verify(other, paths);
+					await authority.settle(answer, "read", file);
 				});
 			await verify(other, paths);
 			const names = await other.list(".");
@@ -226,6 +229,9 @@ export function projectPolicy(view: Inspection, paths: JouzuPaths, lifetime: Abo
 					if (!prompt) throw new Error("SANDBOX_APPROVAL_REQUIRED");
 					const action = typeof change === "string" ? "write" : "edit";
 					const answer = await ask({ action, path: file, before: original, after: content }, stop);
+					// A change that is now stale is refused, and must not leave access behind.
+					await verify(parent, paths);
+					if ((await fileVersion(file)) !== version) throw denied();
 					await authority.settle(answer, "write", file);
 				});
 			await verify(parent, paths);

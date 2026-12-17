@@ -62,6 +62,9 @@ export async function runSandbox(profile: string, args: string[], paths: JouzuPa
 	const request = selection ? invocation.slice(2) : invocation;
 	const acp = !temporary && request.length === 1 && request[0] === "acp";
 	const interactive = request.length === 1 && request[0] === "--interactive";
+	// The line prompt cannot ask project questions, and the normal interface needs no grant up front.
+	if (profile === "project" && interactive)
+		throw new Error('SANDBOX_USAGE: jz | jz --sandbox-read once|session FILE --model provider/id -p "prompt"');
 	if (interactive && (!process.stdin.isTTY || !process.stdout.isTTY || process.env.TERM === "dumb"))
 		throw new Error("SANDBOX_TERMINAL_REQUIRED");
 	if (native && profile !== "project" && (save || temporary || revoke || interactive || acp))
@@ -146,7 +149,12 @@ export async function runSandbox(profile: string, args: string[], paths: JouzuPa
 					writes: profile === "project" || "write" in view ? "workspace_write" : "none",
 					targetedEdits: profile === "project" || "edit" in view,
 					...(profile === "project"
-						? { approvalMode: access.mode(), savedAccess: access.access(), shellGrants: false }
+						? {
+								approvalMode: access.mode(),
+								approvalModeSource: access.modeSource(),
+								savedAccess: await access.inspectAccess(),
+								shellGrants: false,
+							}
 						: {}),
 					...("interpreter" in view ? { interpreter: view.interpreter, inputs: "explicit-files" } : {}),
 					network: "network" in view && view.network !== "off" ? view.network : false,

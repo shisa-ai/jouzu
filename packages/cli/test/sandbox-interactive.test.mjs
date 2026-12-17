@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { stripVTControlCharacters } from "node:util";
 import { KeybindingsManager, TUI_KEYBINDINGS } from "@earendil-works/pi-tui";
 import { resolveCatalog } from "../dist/locale-catalog.js";
 import { resolveJouzuPaths } from "../dist/paths.js";
@@ -28,12 +29,13 @@ const up = "\x1b[A",
 	esc = "\x1b",
 	pageDown = "\x1b[6~";
 
-function dialog(request = {}, { locale = "en", rows = 40, mode = "ask" } = {}) {
+function dialog(request = {}, { locale = "en", rows = 40, mode = "ask", draft } = {}) {
 	const clock = { now: 0 };
 	const answers = [];
 	const component = createApprovalDialog({
 		request: { action: "read", path: "/other/app/notes", root: "/work", folders: ["/other/app", "/other"], ...request },
 		mode,
+		draft,
 		theme,
 		keybindings: new KeybindingsManager(TUI_KEYBINDINGS),
 		catalog: resolveCatalog(locale).bundle,
@@ -54,7 +56,7 @@ function dialog(request = {}, { locale = "en", rows = 40, mode = "ask" } = {}) {
 		text: (width = 100) => component.render(width).join("\n"),
 		/** Move to the row that starts with a label, as a person reading the screen would. */
 		choose(label) {
-			for (let step = 0; step < 10; step++) {
+			for (let step = 0; step < 12; step++) {
 				if (component.render(200).some((line) => line.startsWith(`> ${label}`))) return;
 				component.handleInput(down);
 			}
@@ -66,14 +68,15 @@ function dialog(request = {}, { locale = "en", rows = 40, mode = "ask" } = {}) {
 test("approval dialog: each choice gives the decision it describes", () => {
 	const cases = [
 		[{}, "Allow once", "once"],
-		[{}, "Allow reading this file", { kind: "file", path: "/other/app/notes", scope: "project" }],
-		[{}, "Allow reading /other/app in this", { kind: "folder", path: "/other/app", scope: "project" }],
-		[{}, "Allow reading /other/app in every", { kind: "folder", path: "/other/app", scope: "global" }],
+		[{}, "Allow this folder until", { kind: "folder", path: "/other/app", scope: "session" }],
+		[{}, "Always allow this file", { kind: "file", path: "/other/app/notes", scope: "project" }],
+		[{}, "Always allow this folder", { kind: "folder", path: "/other/app", scope: "project" }],
+		[{}, "Always allow this folder everywhere", { kind: "folder", path: "/other/app", scope: "global" }],
 		[{}, "Switch to auto-read", { mode: "auto-read" }],
 		[{}, "Switch to auto until", { mode: "auto" }],
 		[
 			{ action: "write", before: null, after: "x" },
-			"Allow reading and changing /other/app",
+			"Always allow this folder",
 			{ kind: "folder", path: "/other/app", scope: "project" },
 		],
 	];
@@ -85,21 +88,22 @@ test("approval dialog: each choice gives the decision it describes", () => {
 		assert.deepEqual(view.answers, [{ allow }], label);
 	}
 	const writing = dialog({ action: "edit", before: "a", after: "b" }).text();
-	assert.doesNotMatch(writing, /every project|auto-read/);
+	assert.match(writing, /^> Allow once$/m, "the answer that allows least comes first");
+	assert.doesNotMatch(writing, /everywhere|auto-read/);
 	assert.doesNotMatch(dialog({}, { mode: "auto-read" }).text(), /Switch to auto-read/);
-	assert.doesNotMatch(dialog({ action: "list", path: "/other/app" }).text(), /this file/);
-	assert.doesNotMatch(dialog({ folders: [] }).text(), /in every project|Allow reading \//);
+	assert.doesNotMatch(dialog({ action: "list", path: "/other/app" }).text(), /this file$/m);
+	assert.doesNotMatch(dialog({ folders: [] }).text(), /this folder/);
 });
 
 test("approval dialog: the folder choice widens to a parent and back", () => {
 	const view = dialog();
 	view.ready();
 	view.press(left);
-	view.choose("Allow reading /other/app in this");
+	view.choose("Always allow this folder");
 	view.press(left, left);
-	assert.match(view.text(), /> Allow reading \/other in this project/);
+	assert.match(view.text(), /^\/other$/m);
 	view.press(right);
-	assert.match(view.text(), /> Allow reading \/other\/app in this project/);
+	assert.match(view.text(), /^\/other\/app$/m);
 	view.press(left, enter);
 	assert.deepEqual(view.answers, [{ allow: { kind: "folder", path: "/other", scope: "project" } }]);
 });
@@ -107,7 +111,6 @@ test("approval dialog: the folder choice widens to a parent and back", () => {
 test("approval dialog: deny, and deny with a note", () => {
 	for (const keys of [[esc], ["\x03"]]) {
 		const view = dialog();
-		view.ready();
 		view.press(...keys, enter);
 		assert.deepEqual(view.answers, [{ deny: undefined }], "only the first answer counts");
 	}
@@ -145,6 +148,14 @@ test("approval dialog: keys typed for something else never approve", () => {
 	assert.match(message.text(), /You were typing/);
 	message.press(down, up, enter);
 	assert.deepEqual(message.answers, [{ allow: "once" }]);
+
+	const draft = dialog({}, { draft: true });
+	draft.ready();
+	draft.press(enter);
+	assert.deepEqual(draft.answers, [], "Enter may have been meant for the unsent message");
+	assert.match(draft.text(), /You were typing/);
+	draft.press(down, up, enter);
+	assert.deepEqual(draft.answers, [{ allow: "once" }]);
 });
 
 test("approval dialog: long diffs scroll, hidden characters show, and every line fits", () => {
@@ -168,6 +179,38 @@ test("approval dialog: long diffs scroll, hidden characters show, and every line
 			assert.doesNotMatch(text, /jouzu[.-]cli/, "every message has a translation");
 			for (const line of text.split("\n")) assert.ok(terminalTextWidth(line) <= width, line);
 		}
+});
+
+test("approval dialog: the question, the selected answer and how to deny stay on screen", () => {
+	const path = `/home/someone/${"projects/".repeat(9)}repository`;
+	const after = "line\n".repeat(80);
+	for (const locale of ["en", "ja", "zh-Hans", "zh-Hant"])
+		for (const [width, rows] of [
+			[40, 16],
+			[40, 24],
+			[60, 20],
+			[80, 24],
+			[120, 40],
+		])
+			for (const request of [{}, { action: "write", before: null, after }, { action: "list", path }])
+				for (const draft of [false, true]) {
+					const view = dialog(
+						{ path: `${path}/notes`, folders: [path, "/home/someone"], ...request },
+						{ locale, rows, draft },
+					);
+					view.ready();
+					for (let step = 0; step < 9; step++) {
+						const lines = view.component.render(width);
+						const where = `${locale} ${width}x${rows} ${request.action} ${step}\n${lines.join("\n")}`;
+						assert.ok(lines.length <= rows, where);
+						if (rows >= 24 && width >= 80) assert.ok(lines.length <= rows - 6, where);
+						assert.equal(lines.filter((line) => line.startsWith("> ")).length, 1, where);
+						assert.ok(lines.join("").includes("Ctrl+C"), where);
+						assert.match(lines.join(""), /notes|repository/, where);
+						if (request.after) assert.ok(lines.includes("+ line"), where);
+						view.press(down);
+					}
+				}
 });
 
 async function host(t, { tools, cwd, mode = "tui" } = {}) {
@@ -195,6 +238,9 @@ async function host(t, { tools, cwd, mode = "tui" } = {}) {
 		notify: (message, level) => notices.push([level, message]),
 		setStatus: (key, value) => status.set(key, value),
 		answer: undefined,
+		theme,
+		draft: "",
+		getEditorText: () => ui.draft,
 		select: async () => undefined,
 		confirm: async () => true,
 		async custom(factory, options) {
@@ -226,7 +272,8 @@ async function host(t, { tools, cwd, mode = "tui" } = {}) {
 	};
 	return {
 		...{ base, root, other, file, access, handlers, commands, notices, status, ui, ctx, call },
-		start: () => handlers.get("session_start")({}, ctx),
+		...{ paths, view },
+		start: (reason = "startup") => handlers.get("session_start")({ reason }, ctx),
 		stopped: () => shutdown,
 	};
 }
@@ -267,9 +314,13 @@ test("sandbox interface: prompts, modes and commands work in a session", { skip:
 	ui.answer = (done) => done({ allow: { kind: "file", path: file, scope: "project" } });
 	await call("inspect_read", { path: file });
 	assert.equal(access.access().length, 1);
-	ui.select = async (_title, labels) => labels[0];
+	ui.select = async (title, labels) => {
+		assert.match(title, /ask, saved for this project/);
+		return labels[0];
+	};
 	await commands.get("permissions").handler("", ctx);
 	assert.equal(access.access().length, 0);
+	assert.match(notices.at(-2)[1], /Removed\. Jouzu will ask before the agent reads there/);
 
 	ui.answer = undefined;
 	const stop = new AbortController();
@@ -282,6 +333,59 @@ test("sandbox interface: prompts, modes and commands work in a session", { skip:
 
 	await handlers.get("session_shutdown")({}, ctx);
 	await assert.rejects(call("inspect_read", { path: file }), /SANDBOX_APPROVAL_REQUIRED/);
+});
+
+test("sandbox interface: a session says which mode and access it restored", { skip: !supported }, async (t) => {
+	const { start, notices, file, other, access, paths, view, commands, ctx, ui } = await host(t);
+	await start();
+	assert.deepEqual(notices, [], "nothing was saved yet");
+	await access.setMode("ask");
+	access.setApproval(async () => ({ kind: "folder", path: other, scope: "project" }));
+	await access.change(file, "second");
+	access.setApproval(async () => ({ kind: "file", path: file, scope: "project" }));
+
+	const again = async (reason, env) => {
+		const seen = [];
+		if (env) process.env.JOUZU_SANDBOX_APPROVAL = env;
+		try {
+			const next = permissions(view, paths, Date.now, "off");
+			const handlers = new Map();
+			createSandboxExtension(view, paths, next, resolveCatalog("en").bundle).factory({
+				registerTool() {},
+				registerCommand() {},
+				on: (name, handler) => handlers.set(name, handler),
+				getAllTools: () => next.tools.map((name) => ({ name, exposure: "direct" })),
+			});
+			await handlers.get("session_start")(
+				{ reason },
+				{ ...ctx, ui: { ...ui, notify: (message) => seen.push(message), setStatus() {} } },
+			);
+			await handlers.get("session_shutdown")({}, ctx);
+		} finally {
+			delete process.env.JOUZU_SANDBOX_APPROVAL;
+		}
+		return stripVTControlCharacters(seen.join("\n"));
+	};
+	assert.match(await again("startup"), /Restored \/mode ask .*\nRestored saved access for this project: 1\./);
+	assert.equal(await again("reload"), "");
+	assert.doesNotMatch(await again("startup", "auto-read"), /\/mode/, "the environment chose this mode");
+	await access.setMode("deny");
+	assert.match(
+		await again("startup"),
+		/^Restored \/mode deny [^\n]*$/,
+		"deny refuses saved access, so none is in effect",
+	);
+
+	await access.setMode("ask");
+	const answers = [];
+	ui.select = async (_title, labels) => {
+		answers.push(labels);
+		return answers.length === 1 ? labels[0] : undefined;
+	};
+	await access.setMode("auto");
+	await commands.get("permissions").handler("", ctx);
+	assert.match(answers[0][0], /Read and change .* in this project$/);
+	assert.ok(notices.some(([level, message]) => level === "warning" && /mode auto still allows it/.test(message)));
 });
 
 test("sandbox interface: host shortcuts and other folders are refused", { skip: !supported }, async (t) => {

@@ -15,6 +15,13 @@ export function startingApprovalMode(saved?: ApprovalMode, value = process.env.J
 	return value;
 }
 
+const byAccess: readonly ApprovalMode[] = ["deny", "ask", "auto-read", "auto"];
+
+/** Whichever mode allows less without asking. */
+export function stricter<Mode extends ApprovalMode>(left: Mode, right: Mode): Mode {
+	return byAccess.indexOf(left) < byAccess.indexOf(right) ? left : right;
+}
+
 export function modeAllows(mode: ApprovalMode, access: Access) {
 	return mode === "auto" || (mode === "auto-read" && access === "read");
 }

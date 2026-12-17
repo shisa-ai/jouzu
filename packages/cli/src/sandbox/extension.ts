@@ -116,6 +116,7 @@ export function createSandboxExtension(
 						return createApprovalDialog({
 							request,
 							mode: access.mode(),
+							draft: ctx.ui.getEditorText().trim() !== "",
 							theme,
 							keybindings,
 							catalog,
@@ -144,7 +145,25 @@ export function createSandboxExtension(
 			let stopped: string | undefined;
 			let unsubscribe: (() => void) | undefined;
 
-			pi.on("session_start", (_event, ctx) => {
+			const meaning = (mode: string) => text(`mode.${mode.replace("-", ".")}`);
+			const describe = (grant: { access: string; scope: string; path: string; active: boolean }) => {
+				const label = text(`grant.${grant.access}.${grant.scope}`, { path: visibleText(grant.path) });
+				return grant.active ? label : text("grant.inactive", { label });
+			};
+			/** Say what carried over, so a saved choice never applies unnoticed. */
+			async function announce(ctx: ExtensionContext) {
+				const lines: string[] = [];
+				const mode = access.mode();
+				if (access.modeSource() === "saved") lines.push(text("restored.mode", { mode, meaning: meaning(mode) }));
+				const saved = (await access.inspectAccess()).filter((grant) => grant.active && grant.scope !== "session");
+				if (saved.length && mode !== "deny") lines.push(text("restored.access", { count: saved.length }));
+				const { theme } = ctx.ui;
+				// Pi dims notices. Cancel that here, so the message stands out from the startup text.
+				const bright = (line: string) => `\x1b[22m${theme.bold(theme.fg("accent", line))}`;
+				if (lines.length) ctx.ui.notify(lines.map(bright).join("\n"), "info");
+			}
+
+			pi.on("session_start", async (event, ctx) => {
 				const callable = pi
 					.getAllTools()
 					.filter((tool) => tool.exposure !== "hidden")
@@ -160,7 +179,9 @@ export function createSandboxExtension(
 				const show = () => ctx.ui.setStatus(SANDBOX_STATUS, access.mode());
 				unsubscribe = access.onMode(show);
 				show();
-				if (ctx.mode === "tui") access.setApproval(approve(ctx));
+				if (ctx.mode !== "tui") return;
+				access.setApproval(approve(ctx));
+				if (event.reason !== "reload") await announce(ctx);
 			});
 			pi.on("session_shutdown", async () => {
 				unsubscribe?.();
@@ -195,13 +216,13 @@ export function createSandboxExtension(
 				getArgumentCompletions: (prefix) =>
 					approvalModes
 						.filter((mode) => mode.startsWith(prefix))
-						.map((mode) => ({ value: mode, label: mode, description: text(`mode.${mode.replace("-", ".")}`) })),
+						.map((mode) => ({ value: mode, label: mode, description: meaning(mode) })),
 				handler: async (args, ctx) => {
 					let next: string | undefined = args.trim();
 					if (!next) {
 						if (ctx.mode !== "tui") return ctx.ui.notify(access.mode(), "info");
 						const labels = approvalModes.map(
-							(mode) => `${mode === access.mode() ? "* " : "  "}${mode}: ${text(`mode.${mode.replace("-", ".")}`)}`,
+							(mode) => `${mode === access.mode() ? "* " : "  "}${mode}: ${meaning(mode)}`,
 						);
 						const picked = await ctx.ui.select(text("modeTitle"), labels);
 						if (picked === undefined) return;
@@ -209,10 +230,9 @@ export function createSandboxExtension(
 					}
 					if (!isApprovalMode(next)) return ctx.ui.notify(text("modeUsage"), "warning");
 					await access.setMode(next);
-					const meaning = text(`mode.${next.replace("-", ".")}`);
 					// The description of "auto" already says that it ends with the session.
 					const saved = next === "auto" ? "" : `\n${text("modeSaved")}`;
-					ctx.ui.notify(`${next}: ${meaning}${saved}`, "info");
+					ctx.ui.notify(`${next}: ${meaning(next)}${saved}`, "info");
 				},
 			});
 			pi.registerCommand("permissions", {
@@ -220,12 +240,10 @@ export function createSandboxExtension(
 				handler: async (_args, ctx) => {
 					for (;;) {
 						const grants = [
-							...access.access().map((grant) => ({
-								id: grant.id,
-								label: text(`grant.${grant.access}.${grant.scope}`, { path: visibleText(grant.path) }),
-							})),
+							...(await access.inspectAccess()).map((grant) => ({ id: grant.id, grant, label: describe(grant) })),
 							...access.rules().map((rule) => ({
 								id: rule.id,
+								grant: undefined,
 								label: text(`grant.version.${rule.active ? "active" : "inactive"}`, {
 									path: visibleText(rule.file),
 								}),
@@ -233,7 +251,8 @@ export function createSandboxExtension(
 						];
 						const summary = [
 							text("summary.root", { root: visibleText(view.root) }),
-							text("summary.mode", { mode: access.mode() }),
+							text(`summary.mode.${access.modeSource()}`, { mode: access.mode() }),
+							meaning(access.mode()),
 							text("summary.shell"),
 						].join("\n");
 						if (ctx.mode !== "tui" || grants.length === 0) {
@@ -244,8 +263,15 @@ export function createSandboxExtension(
 						const labels = grants.map((grant, index) => `${index + 1}. ${grant.label}`);
 						const picked = await ctx.ui.select(`${summary}\n${text("summary.pick")}`, labels);
 						if (picked === undefined) return;
-						const grant = grants[labels.indexOf(picked)];
-						if (await ctx.ui.confirm(text("revokeTitle"), grant.label)) access.revoke(grant.id);
+						const { id, grant, label } = grants[labels.indexOf(picked)];
+						if (!(await ctx.ui.confirm(text("revokeTitle"), label))) continue;
+						access.revoke(id);
+						if (!grant || access.mode() === "deny") continue;
+						const other = await access.remaining(grant);
+						const rule = grants.find((entry) => entry.id === other?.id);
+						if (!other) ctx.ui.notify(text(`removed.${grant.access}`), "info");
+						else if (rule) ctx.ui.notify(text("removed.rule", { label: rule.label }), "warning");
+						else ctx.ui.notify(text("removed.mode", { mode: access.mode() }), "warning");
 					}
 				},
 			});

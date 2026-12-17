@@ -35,7 +35,7 @@ The approval mode covers files outside the project. The status line shows it, fo
 | `auto` | Allowed | Allowed |
 | `deny` | Refused, including saved access | Refused, including saved access |
 
-Type `/mode` to choose from a list, or `/mode auto` to switch directly. Jouzu saves `ask`, `auto-read` or `deny` for the project and starts there next time. `auto` lasts until you close Jouzu; the next session returns to the saved mode. Other sessions already open in the project keep their own mode.
+Type `/mode` to choose from a list, or `/mode auto` to switch directly. Jouzu saves `ask`, `auto-read` or `deny` for the project and starts there next time. `auto` lasts until you close Jouzu; the next session returns to the saved mode. When a session starts with a saved mode or saved access, a highlighted message says so. Other sessions already open in the project keep their own mode.
 
 To override the saved mode for one launch, set `JOUZU_SANDBOX_APPROVAL`, for example `JOUZU_SANDBOX_APPROVAL=auto`. This does not change the saved mode.
 
@@ -43,19 +43,22 @@ To override the saved mode for one launch, set `JOUZU_SANDBOX_APPROVAL`, for exa
 
 ### Answer a question
 
-Use the arrow keys and Enter to choose an answer, or Esc to deny. The question waits until you answer.
+Use the arrow keys and Enter to choose an answer, or Esc to deny. The line below the list says what the selected answer allows and for how long. The question waits until you answer. If you had an unsent message, press an arrow key before Enter, so that Jouzu does not take your Enter as approval.
 
 - **Allow once** applies to this request only.
-- **This file** and **this folder** are saved for this project until you remove them. A folder covers its subfolders and files created later. Allowing changes also allows reading. Press ← or → on a folder answer to choose a parent folder instead.
-- **In every project** saves read access to a folder for all projects. Change access is saved for one project at a time.
+- **Allow this folder until Jouzu closes** is not saved. Use it for a task that spans two repositories.
+- **Always allow this folder** and **this file** are saved for this project until you remove them.
+- **Always allow this folder everywhere** saves read access for all projects. Change access is saved for one project at a time.
 - **Switch to `auto-read`** or **`auto`** changes the mode and allows the request. `auto-read` is saved for the project; `auto` is not.
 - **Deny and tell the agent why** sends your reason to the model provider. The audit log does not record it.
 
+A folder covers its subfolders and files created later. Allowing changes also allows reading. Press ← or → on a folder answer to choose a parent folder instead.
+
 Requests that arrive together wait in line. An answer also settles any waiting request it covers.
 
-For a change, the dialog shows removed lines with `-` and additions with `+`. Page Up and Page Down scroll. `/dev/null` means a new file. A change that needs a question must fit within 64 KiB of source text and 1,000 rows, so split a larger change into smaller edits or allow the file first. If the file changes while the question is open, Jouzu refuses the request.
+For a change, the dialog shows removed lines with `-` and additions with `+`. Page Up and Page Down scroll. `/dev/null` means a new file. A change that needs a question must fit within 64 KiB of source text and 1,000 rows, so split a larger change into smaller edits or allow the file first. If the file changes while the question is open, Jouzu refuses the request and does not save your answer.
 
-`/permissions` lists saved access and removes the entry you select. From a shell, `jz --sandbox-status` lists the same entries under `savedAccess`, and `jz --sandbox-revoke ID` removes one. Saved access belongs to the folder that existed when you allowed it. If you delete the folder and create another with the same name, Jouzu asks again.
+`/permissions` shows the mode, where it came from and the access you allowed, and removes the entry you select. It tells you if the mode or another entry still allows the same access. From a shell, `jz --sandbox-status` lists the same entries under `savedAccess`, and `jz --sandbox-revoke ID` removes one. Saved access belongs to the folder that existed when you allowed it. If you delete the folder and create another with the same name, Jouzu asks again, and `/permissions` marks the old entry as inactive.
 
 ### What stays blocked
 
@@ -67,7 +70,7 @@ These limits apply in every mode, including `auto`:
 
 The shell uses the `restricted` command backend for your system, without extra roots, shared inputs, Git integration or MCP servers. **Saved access does not reach the shell:** commands cannot see files outside the project, and file changes made by commands are discarded. The model can still copy text it has already read into a command or message.
 
-Jouzu turns off features that run outside these limits: `!` commands, child agents, background tasks, MCP servers, codemode, computer use, skills, and extensions you installed. It refuses `--extension`, `--tools`, `--skill` and `--approve`, ignores the project's `.pi` folder, and closes the session if an unexpected tool appears. `/resume` opens sessions from this project only.
+Jouzu turns off features that run outside these limits: `!` commands, child agents, host background tasks, MCP servers, codemode, computer use, skills, and extensions you installed. It refuses `--extension`, `--tools`, `--skill` and `--approve`, ignores the project's `.pi` folder, and closes the session if an unexpected tool appears. `/resume` opens sessions from this project only. On Linux, the agent can still run sandboxed background commands with `workspace_job`; they stop when its turn ends.
 
 Jouzu itself still reads `AGENTS.md` and `CLAUDE.md` from the project and its parent folders at startup, in every mode, and sends them to the model provider. The policy governs the model's tools, not Jouzu's configuration, provider requests or private state.
 

@@ -10,7 +10,7 @@ import {
 import { catalogText } from "../cli-messages.js";
 import { formatEffectiveKeybinding } from "../keybinding-hints.js";
 import type { CatalogBundle } from "../locale-catalog.js";
-import { fitTerminalText } from "../terminal-layout.js";
+import { fitTerminalText, terminalTextWidth } from "../terminal-layout.js";
 import type { ApprovalMode } from "./approval-mode.js";
 import { changePreview } from "./preview.js";
 import type { Decision, Request } from "./project.js";
@@ -18,7 +18,7 @@ import type { Decision, Request } from "./project.js";
 /** Allow with a decision, or refuse with an optional note for the model. */
 export type ApprovalAnswer = { allow: Decision } | { deny: string | undefined };
 
-type Choice = "once" | "file" | "folder" | "everywhere" | "autoRead" | "auto" | "deny" | "note";
+type Choice = "once" | "session" | "folder" | "file" | "everywhere" | "autoRead" | "auto" | "deny" | "note";
 
 /** Keys typed before the question was visible must not answer it. */
 export const quietMs = 400;
@@ -46,9 +46,27 @@ function isText(data: string) {
 	return decodePrintableKey(data) !== undefined || /^\P{Cc}/u.test(data) || data.startsWith("\x1b[200~");
 }
 
+/** Shorten a path in the middle, where losing text matters least: both the start and the name stay. */
+function shortPath(path: string, width: number) {
+	if (terminalTextWidth(path) <= width) return path;
+	const characters = [...path];
+	let start = "",
+		end = "";
+	while (characters.length) {
+		const front = terminalTextWidth(start) <= terminalTextWidth(end);
+		const next = (front ? characters.shift() : characters.pop()) ?? "";
+		if (terminalTextWidth(start) + terminalTextWidth(end) + terminalTextWidth(next) >= width) break;
+		if (front) start += next;
+		else end = next + end;
+	}
+	return `${start}…${end}`;
+}
+
 export interface ApprovalDialogOptions {
 	request: Readonly<Request>;
 	mode: ApprovalMode;
+	/** The editor holds an unsent message, so the next Enter may have been meant for it. */
+	draft?: boolean;
 	theme: Pick<Theme, "fg" | "bold">;
 	keybindings: KeybindingsManager;
 	catalog: CatalogBundle;
@@ -66,8 +84,8 @@ export function createApprovalDialog(options: ApprovalDialogOptions): Component 
 	const writing = request.action === "write" || request.action === "edit";
 	const choices: Choice[] = [
 		"once",
+		...(request.folders.length ? (["session", "folder"] as const) : []),
 		...(request.action === "list" ? [] : (["file"] as const)),
-		...(request.folders.length ? (["folder"] as const) : []),
 		...(request.folders.length && !writing ? (["everywhere"] as const) : []),
 		...(writing || options.mode === "auto-read" ? [] : (["autoRead"] as const)),
 		"auto",
@@ -78,14 +96,16 @@ export function createApprovalDialog(options: ApprovalDialogOptions): Component 
 	const note = new Input({ prompt: "> " });
 	let selected = 0;
 	let folder = 0;
-	let scroll = 0;
+	let scroll: number | undefined;
+	/** Where the diff starts until the user scrolls. */
+	let opened = 0;
 	let page = 1;
 	let noting = false;
 	let quietSince = now();
 	let accepting = false;
 	let finished = false;
 	// Someone writing a message when the question opens must not send "yes" with it.
-	let typing = false;
+	let typing = options.draft ?? false;
 	let wrapped: { width: number; lines: string[] } | undefined;
 
 	const finish = (answer: ApprovalAnswer) => {
@@ -93,16 +113,18 @@ export function createApprovalDialog(options: ApprovalDialogOptions): Component 
 		finished = true;
 		done(answer);
 	};
-	const widens = (choice: Choice) => choice === "folder" || choice === "everywhere";
-	function label(choice: Choice) {
-		const path = visibleText(request.folders[folder] ?? "");
-		if (choice === "file" || choice === "folder") return text(`${choice}.${writing ? "write" : "read"}`, { path });
-		return text(choice, { path });
-	}
+	const widens = (choice: Choice) => choice === "session" || choice === "folder" || choice === "everywhere";
+	/** What the choice allows and for how long. The label alone is too short to say. */
+	const detail = (choice: Choice) =>
+		text(`detail.${choice}${choice === "session" || choice === "folder" || choice === "file" ? access : ""}`);
+	const access = writing ? ".write" : ".read";
+	/** Answers that outlast this request everywhere, or this launch, stand out from the rest. */
+	const lasts = (choice: Choice) => !["once", "session", "deny", "note"].includes(choice);
 	function choose(choice: Choice) {
 		const path = request.folders[folder];
 		if (choice === "once") finish({ allow: "once" });
 		else if (choice === "file") finish({ allow: { kind: "file", path: request.path, scope: "project" } });
+		else if (choice === "session") finish({ allow: { kind: "folder", path, scope: "session" } });
 		else if (choice === "folder") finish({ allow: { kind: "folder", path, scope: "project" } });
 		else if (choice === "everywhere") finish({ allow: { kind: "folder", path, scope: "global" } });
 		else if (choice === "autoRead") finish({ allow: { mode: "auto-read" } });
@@ -141,6 +163,8 @@ export function createApprovalDialog(options: ApprovalDialogOptions): Component 
 		},
 		handleInput(data: string) {
 			if (finished) return;
+			// Refusing is safe at any moment, so it does not wait for the quiet period.
+			if (!noting && keybindings.matches(data, "tui.select.cancel")) return finish({ deny: undefined });
 			if (!noting && isText(data) && !dialogKeys.some((key) => keybindings.matches(data, key))) typing = true;
 			if (!accepting) {
 				const time = now();
@@ -152,8 +176,6 @@ export function createApprovalDialog(options: ApprovalDialogOptions): Component 
 			}
 			if (noting) {
 				note.handleInput(data);
-			} else if (keybindings.matches(data, "tui.select.cancel")) {
-				finish({ deny: undefined });
 			} else if (keybindings.matches(data, "tui.select.up")) {
 				selected = (selected + choices.length - 1) % choices.length;
 				typing = false;
@@ -161,9 +183,9 @@ export function createApprovalDialog(options: ApprovalDialogOptions): Component 
 				selected = (selected + 1) % choices.length;
 				typing = false;
 			} else if (keybindings.matches(data, "tui.select.pageUp")) {
-				scroll -= page;
+				scroll = (scroll ?? opened) - page;
 			} else if (keybindings.matches(data, "tui.select.pageDown")) {
-				scroll += page;
+				scroll = (scroll ?? opened) + page;
 			} else if (keybindings.matches(data, "tui.select.confirm")) {
 				if (!typing) choose(choices[selected]);
 			} else if (widens(choices[selected])) {
@@ -176,55 +198,93 @@ export function createApprovalDialog(options: ApprovalDialogOptions): Component 
 		render(width: number) {
 			const wrap = (value: string, role: Parameters<Theme["fg"]>[0]) =>
 				wrapTextWithAnsi(value, width).map((line) => theme.fg(role, line));
-			const title = wrapTextWithAnsi(text(`title.${request.action}`), width).map((line) =>
-				theme.bold(theme.fg("accent", line)),
-			);
-			const head = [...title, ...wrap(visibleText(request.path), "text")];
-			if (!writing) head.push(...wrap(text("provider"), "dim"));
-			const menu: string[] = [];
-			if (noting) {
-				menu.push(...wrap(text("notePrompt"), "text"), ...note.render(width));
-				menu.push(
-					...wrap(text("noteHint", { confirm: hint("tui.input.submit"), cancel: hint("tui.select.cancel") }), "dim"),
+			let level = 0;
+			// Leave room for the status line, the footer and the end of the conversation while it fits.
+			const space = () => options.rows() - (level === 3 ? 2 : 6);
+			const changes = diff.length ? diffLines(width) : [];
+			const choice = choices[selected];
+			/** Everything except the choices and the diff, which scroll. Each level uses fewer lines. */
+			function fixed() {
+				const path = (value: string) =>
+					wrap(
+						level === 0 ? visibleText(value) : shortPath(visibleText(value), level === 1 ? width * 2 : width),
+						"text",
+					);
+				const gap = level < 2 ? [""] : [];
+				const head = wrapTextWithAnsi(text(`title.${request.action}`), width).map((line) =>
+					theme.bold(theme.fg("accent", line)),
 				);
-			} else {
-				for (const [index, choice] of choices.entries()) {
-					const current = index === selected;
-					const lines = wrapTextWithAnsi(label(choice), Math.max(1, width - 2));
-					for (const [row, line] of lines.entries())
-						menu.push(theme.fg(current ? "accent" : "text", `${current && row === 0 ? "> " : "  "}${line}`));
-				}
-				const arrows = `${hint("tui.select.up")}/${hint("tui.select.down")}`;
-				if (typing) menu.push("", ...wrap(text("typing", { keys: arrows }), "warning"));
-				const hints = [
-					text("hint.select", { keys: arrows }),
-					text("hint.confirm", { keys: hint("tui.select.confirm") }),
-					...(widens(choices[selected]) && request.folders.length > 1 ? [text("hint.folder", { keys: "←/→" })] : []),
-					text("hint.deny", { keys: hint("tui.select.cancel") }),
-				];
-				menu.push("", ...wrap(hints.join(" · "), "dim"));
-			}
-			const body: string[] = [];
-			if (diff.length) {
-				const lines = diffLines(width);
-				const space = Math.max(3, options.rows() - head.length - menu.length - 6);
-				page = Math.max(1, Math.min(space, lines.length));
-				scroll = Math.max(0, Math.min(scroll, lines.length - page));
-				body.push("", ...lines.slice(scroll, scroll + page));
-				if (lines.length > page)
-					body.push(
-						...wrap(
-							text("hint.scroll", {
-								first: scroll + 1,
-								last: scroll + page,
-								total: lines.length,
-								keys: `${hint("tui.select.pageUp")}/${hint("tui.select.pageDown")}`,
-							}),
+				head.push(...path(request.path));
+				if (!writing && level < 2) head.push(...wrap(text("provider"), "dim"));
+				if (noting)
+					return {
+						head: [...head, ...gap, ...wrap(text("notePrompt"), "text"), ...note.render(width)],
+						foot: wrap(
+							text("noteHint", { confirm: hint("tui.input.submit"), cancel: hint("tui.select.cancel") }),
 							"dim",
 						),
-					);
+					};
+				const arrows = `${hint("tui.select.up")}/${hint("tui.select.down")}`;
+				const foot = [...gap];
+				if (widens(choice)) foot.push(...path(request.folders[folder] ?? ""));
+				foot.push(...wrap(detail(choice), lasts(choice) ? "warning" : "muted"));
+				if (typing) foot.push(...wrap(text("typing", { keys: arrows }), "warning"));
+				const hints = [
+					text("hint.select", { keys: arrows }),
+					...(widens(choice) && request.folders.length > 1 ? [text("hint.folder", { keys: "←/→" })] : []),
+					text("hint.confirm", { keys: hint("tui.select.confirm") }),
+					text("hint.deny", { keys: hint("tui.select.cancel") }),
+				];
+				foot.push(...gap, ...wrap(hints.join(" · "), "dim"));
+				return { head: [...head, ...gap], foot };
 			}
-			return [...head, ...body, "", ...menu].map((line) => fitTerminalText(line, width));
+			const position = (first: number) =>
+				wrap(
+					text("hint.scroll", {
+						first: first + 1,
+						last: first + page,
+						total: changes.length,
+						keys: `${hint("tui.select.pageUp")}/${hint("tui.select.pageDown")}`,
+					}),
+					"dim",
+				);
+			let frame = fixed();
+			const free = () => space() - frame.head.length - frame.foot.length;
+			const total = noting ? 0 : choices.length;
+			const fewest = () => Math.min(total, [total, 4, 3, 3][level]);
+			// The first three diff lines only name the file and position, so always show more than that.
+			const diffFloor = () => Math.min(changes.length, [8, 6, 6, 1][level]) + (changes.length ? 2 : 0);
+			while (level < 3 && free() < fewest() + diffFloor()) {
+				level++;
+				frame = fixed();
+			}
+
+			const shown = Math.max(fewest(), Math.min(total, free() - diffFloor()));
+			const from = Math.max(0, Math.min(selected - Math.floor(shown / 2), total - shown));
+			const menu = noting
+				? []
+				: choices.slice(from, from + shown).map((item, row) => {
+						const index = from + row;
+						const more = (row === 0 && from > 0 && "↑ ") || (row === shown - 1 && index < total - 1 && "↓ ") || "  ";
+						return theme.fg(
+							index === selected ? "accent" : "text",
+							`${index === selected ? "> " : more}${text(`choice.${item}`)}`,
+						);
+					});
+			const body: string[] = [];
+			if (changes.length) {
+				const gap = level < 2 ? 1 : 0;
+				const room = free() - menu.length - gap;
+				page = changes.length <= room ? changes.length : Math.max(1, room - 1);
+				// With little room, open at the change. Page Up shows the file names and position above it.
+				opened = page < 6 ? 3 : 0;
+				const first = Math.max(0, Math.min(scroll ?? opened, changes.length - page));
+				if (scroll !== undefined) scroll = first;
+				body.push(...changes.slice(first, first + page));
+				if (changes.length > page) body.push(...position(first));
+				if (gap) body.push("");
+			}
+			return [...frame.head, ...body, ...menu, ...frame.foot].map((line) => fitTerminalText(line, width));
 		},
 	};
 }

@@ -5,7 +5,7 @@ import { realpath } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import type { JouzuPaths } from "../paths.js";
 import { ensurePrivateDirectory, writeFilePrivateAtomic, writeFilePrivateExclusive } from "../private-fs.js";
-import { type Access, type ApprovalMode, modeAllows, startingApprovalMode } from "./approval-mode.js";
+import { type Access, type ApprovalMode, modeAllows, startingApprovalMode, stricter } from "./approval-mode.js";
 import { type Inspection, openInspection } from "./inspect.js";
 import { anchor, grantCovers, lasting, type PathGrant, pathGrants, savedMode } from "./path-grants.js";
 import { type Approval, type Change, type Decision, fileVersion, pinned, projectPolicy, target } from "./project.js";
@@ -28,6 +28,8 @@ interface Grant {
 }
 /** What allowed an operation: a saved grant, or the approval mode, which has no grant ID. */
 type Source = { id?: string; scope: string };
+/** Why the current mode applies: this launch's environment, the project's saved mode, a choice, or neither. */
+type ModeSource = "environment" | "saved" | "session" | "default";
 // Only nested approval and grant receipts share the enclosing tool's operation ID.
 const operations = new AsyncLocalStorage<{ id: string; grant?: Source; interactive?: boolean }>();
 const denied = () => new Error("SANDBOX_PATH_DENIED");
@@ -52,7 +54,10 @@ export function permissions(
 		view.projectMode && view.lifetime ? projectPolicy(view, paths, view.lifetime, { covers, settle }) : undefined;
 	const lastingProject = digest([view.root, lasting(view.identity)]);
 	const remembered = savedMode(paths, lastingProject);
-	let mode: ApprovalMode = boundary ? startingApprovalMode(remembered.load()) : "deny";
+	const startingMode = remembered.load();
+	let mode: ApprovalMode = boundary ? startingApprovalMode(startingMode) : "deny";
+	let modeSource: ModeSource =
+		process.env.JOUZU_SANDBOX_APPROVAL !== undefined ? "environment" : startingMode ? "saved" : "default";
 	const modeListeners = new Set<(mode: ApprovalMode) => void>();
 	const access = pathGrants(paths, lastingProject);
 	const projectOnly = process.platform !== "linux" && !boundary;
@@ -227,12 +232,15 @@ export function permissions(
 		if (mode === "deny") throw new Error("SANDBOX_EXTERNAL_DISABLED");
 		if (modeAllows(mode, kind)) return { scope: "mode" };
 		for (const grant of access.list()) {
-			if (!grantCovers(grant, kind, file)) continue;
-			const folder = await pinned(anchor(grant), paths).catch(() => undefined);
-			if (!folder) continue;
-			await folder.close();
-			if (lasting(folder.identity) === grant.folder) return grant;
+			if (grantCovers(grant, kind, file) && (await applies(grant))) return grant;
 		}
+	}
+	/** Whether the approved folder is still the one at that path. */
+	async function applies(grant: PathGrant) {
+		const folder = await pinned(anchor(grant), paths).catch(() => undefined);
+		if (!folder) return false;
+		await folder.close();
+		return lasting(folder.identity) === grant.folder;
 	}
 	async function covers(kind: Access, file: string) {
 		const source = await authority(kind, file);
@@ -255,27 +263,48 @@ export function permissions(
 		const folder = await pinned(anchor({ kind: shape, path }), paths);
 		await folder.close();
 		const finish = begin(`grant_${kind}`, { scope, kind: shape, path });
-		let saved: PathGrant;
+		let saved: ReturnType<typeof access.add>;
 		try {
 			saved = access.add({ scope, kind: shape, access: kind, path, folder: lasting(folder.identity) });
 		} catch (error) {
 			finish("failed", undefined, undefined, error);
 			throw error;
 		}
-		finish("success", saved);
+		try {
+			finish("success", saved.entry);
+		} catch (error) {
+			if (saved.added) access.remove(saved.entry.id);
+			throw error;
+		}
 		const operation = operations.getStore();
-		if (operation) operation.grant = saved;
+		if (operation) operation.grant = saved.entry;
 	}
 	async function setMode(next: ApprovalMode) {
 		if (!boundary) throw denied();
-		const keep = next !== "auto" && remembered.load() !== next;
+		const previous = mode;
+		const saved = remembered.load();
+		const keep = next !== "auto" && saved !== next;
 		if (next === mode && !keep) return;
-		await record("approval_mode", { mode: next }, async () => {
-			if (keep) remembered.save(next);
-			mode = next;
-			return next;
-		});
-		for (const listener of modeListeners) listener(next);
+		try {
+			await record("approval_mode", { mode: next }, async () => {
+				if (keep) remembered.save(next);
+				mode = next;
+				return next;
+			});
+			modeSource = next === "auto" ? "session" : "saved";
+		} catch (error) {
+			// A change without a receipt may only reduce access, now and at the next launch.
+			mode = stricter(previous, next);
+			if (mode !== previous) modeSource = "session";
+			try {
+				if (keep) remembered.save(saved ? stricter(saved, next) : next);
+			} catch {
+				/* Report the first failure. The state folder is probably not writable. */
+			}
+			throw error;
+		} finally {
+			if (mode !== previous) for (const listener of modeListeners) listener(mode);
+		}
 	}
 	async function readExternal(file: string, attribution?: (rule: Source) => void, signal?: AbortSignal) {
 		if (boundary && (await covers("read", file))) {
@@ -470,8 +499,15 @@ export function permissions(
 		change,
 		/** Saved answers for files and folders outside the project. */
 		access: () => (boundary ? access.list() : []),
+		/** The same answers, with whether each still applies to the folder at its path. */
+		inspectAccess: async () =>
+			Promise.all((boundary ? access.list() : []).map(async (grant) => ({ ...grant, active: await applies(grant) }))),
+		/** What else allows the same access once an answer has been removed. */
+		remaining: async (grant: Pick<PathGrant, "access" | "path">) =>
+			mode === "deny" ? undefined : authority(grant.access, grant.path),
 		covers,
 		mode: () => mode,
+		modeSource: () => modeSource,
 		setMode,
 		onMode(listener: (mode: ApprovalMode) => void) {
 			modeListeners.add(listener);

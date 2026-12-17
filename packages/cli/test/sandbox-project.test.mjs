@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
 	existsSync,
 	linkSync,
@@ -13,8 +14,10 @@ import {
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { createInterface } from "node:readline";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { resolveJouzuPaths } from "../dist/paths.js";
@@ -136,6 +139,128 @@ test("project: cancelled and stale answers save nothing", { skip: !supported }, 
 	const receipts = receiptsIn(paths);
 	assert.ok(receipts.some((r) => r.tool === "approve_read" && r.outcome === "cancelled"));
 	assert.doesNotMatch(JSON.stringify(receipts), /updated secret|app-other/);
+});
+
+test("project: a change that went stale during the question leaves no access behind", {
+	skip: !supported,
+}, async (t) => {
+	const { other, file, access, write, call } = await fixture(t);
+	for (const answer of [project("file", file), project("folder", other), { mode: "auto" }]) {
+		writeFileSync(file, "first");
+		access.setApproval(async () => {
+			writeFileSync(file, "someone else");
+			return answer;
+		});
+		await assert.rejects(write(file, "mine"), /SANDBOX_PATH_DENIED/);
+		assert.equal(readFileSync(file, "utf8"), "someone else");
+		assert.deepEqual(access.access(), []);
+		assert.equal(access.mode(), "ask");
+	}
+	access.setApproval(async () => {
+		renameSync(other, `${other}-old`);
+		mkdirSync(other);
+		return project("folder", other);
+	});
+	await assert.rejects(call("inspect_list", { path: other }), /SANDBOX_PATH_DENIED/);
+	assert.deepEqual(access.access(), []);
+});
+
+test("project: access that cannot be recorded does not take effect", { skip: !supported }, async (t) => {
+	const { other, file, paths, view } = await fixture(t);
+	const audit = join(paths.stateDir, "sandbox", "audit");
+	// Each receipt reads the clock when it starts and again when it ends. Break the folder in between.
+	let fail = -1;
+	const access = permissions(
+		view,
+		paths,
+		() => {
+			if (fail-- === 0) {
+				rmSync(audit, { recursive: true, force: true });
+				writeFileSync(audit, "");
+			}
+			return Date.now();
+		},
+		"off",
+	);
+	const shown = [];
+	access.onMode((mode) => shown.push(mode));
+	const broken = async (run) => {
+		fail = 1;
+		await assert.rejects(run(), /SANDBOX_RECEIPT_FAILED/);
+		fail = -1;
+		rmSync(audit, { force: true });
+	};
+	await broken(() => access.setMode("auto"));
+	assert.deepEqual([access.mode(), shown], ["ask", []]);
+	await broken(() => access.setMode("auto-read"));
+	assert.equal(access.mode(), "ask");
+	assert.equal(permissions(view, paths, Date.now, "off").mode(), "ask", "the saved mode is put back");
+	await broken(() => access.setMode("deny"));
+	assert.deepEqual([access.mode(), shown], ["deny", ["deny"]], "a stricter mode stays");
+	assert.equal(permissions(view, paths, Date.now, "off").mode(), "deny");
+
+	await access.setMode("ask");
+	let answered = false;
+	access.setApproval(async () => {
+		answered = true;
+		return project("folder", other);
+	});
+	// The question has its own receipt: start, end, then the grant's start and end.
+	fail = 3;
+	await assert.rejects(access.change(file, "second"), /SANDBOX_RECEIPT_FAILED/);
+	fail = -1;
+	rmSync(audit, { force: true });
+	assert.ok(answered);
+	assert.deepEqual(access.access(), []);
+	assert.equal(readFileSync(file, "utf8"), "first");
+});
+
+test("project: access for this launch is never saved", { skip: !supported }, async (t) => {
+	const { other, file, access, view, paths, read, write } = await fixture(t);
+	let asked = 0;
+	access.setApproval(async () => {
+		asked++;
+		return { kind: "folder", path: other, scope: "session" };
+	});
+	await write(file, "second");
+	await write(join(other, "new"), "new");
+	assert.equal(await read(file), "second");
+	assert.equal(asked, 1);
+	const [grant] = access.access();
+	assert.equal(grant.scope, "session");
+	const next = permissions(view, paths, Date.now, "off");
+	assert.deepEqual(next.access(), []);
+	await assert.rejects(next.read(file), /SANDBOX_APPROVAL_REQUIRED/);
+	assert.ok(receiptsIn(paths).some((r) => r.tool === "workspace_write" && r.source === "session"));
+	access.revoke(grant.id);
+	assert.deepEqual(access.access(), []);
+	access.setApproval(undefined);
+	await assert.rejects(write(file, "no"), /SANDBOX_APPROVAL_REQUIRED/);
+});
+
+test("project: saved access shows when its folder changed and what else allows the same", {
+	skip: !supported,
+}, async (t) => {
+	const { other, file, access, read } = await fixture(t);
+	access.setApproval(async () => project("file", file));
+	await read(file);
+	const [single] = await access.inspectAccess();
+	assert.equal(single.active, true);
+	mkdirSync(join(other, "sub"));
+	writeFileSync(join(other, "sub", "inner"), "inner");
+	access.setApproval(async () => project("folder", other));
+	await read(join(other, "sub", "inner"));
+	access.revoke(single.id);
+	const [folder] = access.access();
+	assert.equal((await access.remaining(single)).id, folder.id);
+	access.revoke(folder.id);
+	assert.equal(await access.remaining(single), undefined);
+	await access.setMode("auto-read");
+	assert.deepEqual(await access.remaining(single), { scope: "mode" });
+	await access.setMode("ask");
+	await read(file);
+	renameSync(other, `${other}-old`);
+	assert.equal((await access.inspectAccess())[0].active, false);
 });
 
 test("project: saved answers cover later sessions until they are revoked", { skip: !supported }, async (t) => {
@@ -333,6 +458,7 @@ test("project: disabled options fail closed and do not affect ordinary launches"
 	});
 	assert.equal(status.status, 0, status.stderr);
 	assert.equal(JSON.parse(status.stdout).approvalMode, "ask");
+	assert.equal(JSON.parse(status.stdout).approvalModeSource, "environment");
 	assert.deepEqual(JSON.parse(status.stdout).savedAccess, []);
 	for (const setting of ["NETWORK", "SHARED", "MCP", "GIT", "READ_ROOTS"]) {
 		const result = spawnSync(process.execPath, [cli, "--sandbox-status"], {
@@ -452,6 +578,113 @@ test("project: editor initialization advertises sandbox restrictions", { skip: !
 	const reply = JSON.parse(result.stdout);
 	assert.equal(reply.result.agentCapabilities.loadSession, false);
 	assert.equal(reply.result.agentCapabilities.promptCapabilities.image, false);
+});
+
+test("project: print, RPC and editor sessions start in the saved mode", { skip: !supported }, async (t) => {
+	const { root, file, paths, access } = await fixture(t);
+	// Answers the first message with one read of the outside file, then repeats what the tool returned.
+	const server = createServer(async (request, response) => {
+		let body = "";
+		for await (const chunk of request) body += chunk;
+		const last = JSON.parse(body).messages.at(-1);
+		const send = (delta, finish_reason = null) =>
+			response.write(
+				`data: ${JSON.stringify({ id: "x", model: "m", choices: [{ index: 0, delta, finish_reason }] })}\n\n`,
+			);
+		response.writeHead(200, { "content-type": "text/event-stream" });
+		if (last.role === "tool") {
+			const text = typeof last.content === "string" ? last.content : last.content.map((part) => part.text).join("");
+			send({ role: "assistant", content: `tool said: ${text}` });
+			send({}, "stop");
+		} else {
+			const call = { name: "inspect_read", arguments: JSON.stringify({ path: file }) };
+			send({ role: "assistant", tool_calls: [{ index: 0, id: "c1", type: "function", function: call }] });
+			send({}, "tool_calls");
+		}
+		response.end("data: [DONE]\n\n");
+	}).listen(0, "127.0.0.1");
+	await once(server, "listening");
+	t.after(() => server.close());
+	mkdirSync(paths.agentDir, { recursive: true });
+	writeFileSync(
+		join(paths.agentDir, "models.json"),
+		JSON.stringify({
+			providers: {
+				fake: {
+					baseUrl: `http://127.0.0.1:${server.address().port}/v1`,
+					api: "openai-completions",
+					apiKey: "none",
+					models: [{ id: "m", name: "m", contextWindow: 100000, maxTokens: 4096 }],
+				},
+			},
+		}),
+	);
+	const env = { ...process.env, JOUZU_HOME: paths.configDir, JOUZU_SANDBOX: "project" };
+	delete env.JOUZU_SANDBOX_APPROVAL;
+	/** Run one session kind and return everything it printed, once the model has answered. */
+	async function session(args, messages) {
+		const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
+		const child = spawn(process.execPath, [cli, "--model", "fake/m", ...args], { cwd: root, env });
+		const timer = setTimeout(() => child.kill(), 30000);
+		let errors = "";
+		child.stderr.on("data", (chunk) => {
+			errors += chunk;
+		});
+		const closed = once(child, "close");
+		const seen = [];
+		const send = () => {
+			const next = messages.shift();
+			if (next) child.stdin.write(`${JSON.stringify(next(seen))}\n`);
+			else child.stdin.end();
+		};
+		send();
+		for await (const line of createInterface({ input: child.stdout })) {
+			seen.push(line);
+			const value = args[0] === "-p" ? undefined : JSON.parse(line);
+			if (value?.type === "agent_settled" || (value?.id !== undefined && value.result)) send();
+		}
+		await closed;
+		clearTimeout(timer);
+		assert.match(seen.join("\n"), /tool said: /, `${args.join(" ")}: ${errors}`);
+		return seen.join("\n");
+	}
+	const kinds = {
+		print: () => session(["-p", "go"], []),
+		rpc: () => session(["--mode", "rpc"], [() => ({ type: "prompt", message: "go" })]),
+		editor: () => {
+			const request = (id, method, params) => ({ jsonrpc: "2.0", id, method, params });
+			const prompt = [{ type: "text", text: "go" }];
+			return session(
+				["acp"],
+				[
+					() => request(1, "initialize", { protocolVersion: 1, clientCapabilities: {} }),
+					() => request(2, "session/new", { cwd: root, mcpServers: [] }),
+					(seen) => {
+						const { sessionId } = seen.map((line) => JSON.parse(line)).find((line) => line.id === 2).result;
+						return request(3, "session/prompt", { sessionId, prompt });
+					},
+				],
+			);
+		},
+	};
+	for (const [mode, expected] of [
+		["deny", /SANDBOX_EXTERNAL_DISABLED/],
+		["ask", /SANDBOX_APPROVAL_REQUIRED/],
+		["auto-read", /tool said: first/],
+	]) {
+		await access.setMode(mode);
+		for (const [kind, run] of Object.entries(kinds)) assert.match(await run(), expected, `${kind} in ${mode}`);
+	}
+	const mixed = spawnSync(
+		process.execPath,
+		[
+			...[fileURLToPath(new URL("../dist/cli.js", import.meta.url)), "--sandbox-read", "once", file],
+			...["--model", "fake/m", "--interactive"],
+		],
+		{ cwd: root, env, encoding: "utf8", timeout: 15000 },
+	);
+	assert.equal(mixed.status, 1);
+	assert.match(mixed.stderr, /SANDBOX_USAGE: jz \|/);
 });
 
 test("project: approval cannot authorize changed targets or links", {
