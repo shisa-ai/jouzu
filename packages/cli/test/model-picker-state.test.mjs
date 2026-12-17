@@ -27,9 +27,9 @@ import {
 	ModelPickerStore,
 	modelReferenceKey,
 	modelReferencesEqual,
+	preferredModelThinkingLevel,
 	previousModelStack,
 	projectDefaultAppliesAtStartup,
-	savedModelThinkingLevel,
 } from "../dist/model-picker-state.js";
 import { resolveJouzuPaths } from "../dist/paths.js";
 
@@ -323,7 +323,7 @@ test("model thinking preferences persist without changing recency or another mod
 		store.setModelThinkingLevel(a, "high");
 		assert.equal(store.load().state.last, undefined);
 		assert.deepEqual(store.load().state.recents.global, [], "a preference is not a dispatch");
-		assert.equal(savedModelThinkingLevel(store.load().state, a), "high");
+		assert.equal(preferredModelThinkingLevel(store.load().state, a), "high");
 		store.recordDispatch(a, "project-one", { thinkingLevel: "high" });
 		store.recordDispatch(a, "project-two", { thinkingLevel: "high" });
 		store.recordDispatch(b, "project-one", { thinkingLevel: "low" });
@@ -331,8 +331,8 @@ test("model thinking preferences persist without changing recency or another mod
 		store.setModelThinkingLevel(a, "max");
 		const state = new ModelPickerStore(paths).load().state;
 		assert.equal(state.last.thinkingLevel, "low");
-		assert.equal(savedModelThinkingLevel(state, a), "max");
-		assert.equal(savedModelThinkingLevel(state, b), "low");
+		assert.equal(preferredModelThinkingLevel(state, a), "max");
+		assert.equal(preferredModelThinkingLevel(state, b, "high"), "high");
 		for (const [records, previous] of [
 			[state.recents.global, before.global],
 			[state.recents.projects["project-one"], before.projects["project-one"]],
@@ -347,7 +347,7 @@ test("model thinking preferences persist without changing recency or another mod
 		assert.equal(store.load().state.last.thinkingLevel, "off");
 		store.clearRecents("all");
 		assert.equal(
-			savedModelThinkingLevel(store.load().state, a),
+			preferredModelThinkingLevel(store.load().state, a),
 			"max",
 			"clearing recents preserves explicit preferences",
 		);
@@ -395,8 +395,10 @@ test("thinking state accepts missing fields and rejects invalid preferences and 
 			path,
 			JSON.stringify({ ...legacy, last: { ...reference, usedAt: "2026-08-23T00:00:00.000Z", thinkingLevel: "max" } }),
 		);
-		assert.equal(savedModelThinkingLevel(loadModelPickerState(paths).state, reference), "max");
-		assert.deepEqual(loadModelPickerState(paths).state.thinkingLevels, []);
+		const { state } = loadModelPickerState(paths);
+		assert.equal(state.last.thinkingLevel, "max");
+		assert.deepEqual(state.thinkingLevels, []);
+		assert.equal(preferredModelThinkingLevel(state, reference, "low"), "low");
 		for (const fields of [
 			{ thinkingLevels: {} },
 			{ thinkingLevels: [{ ...reference, thinkingLevel: "invalid" }] },
@@ -429,7 +431,7 @@ test("thinking preferences remain distinct across providers and catalog offering
 		for (const [index, reference] of references.entries()) store.setModelThinkingLevel(reference, levels[index]);
 		const state = new ModelPickerStore(paths).load().state;
 		assert.deepEqual(
-			references.map((reference) => savedModelThinkingLevel(state, reference)),
+			references.map((reference) => preferredModelThinkingLevel(state, reference)),
 			levels,
 		);
 	} finally {

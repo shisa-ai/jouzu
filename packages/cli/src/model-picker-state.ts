@@ -389,17 +389,6 @@ export function loadModelPickerState(
 	}
 }
 
-export function savedModelThinkingLevel(
-	state: ModelPickerState,
-	reference: ModelReference,
-): ModelPickerThinkingLevel | undefined {
-	return (
-		state.thinkingLevels.find((record) => modelReferencesEqual(record, reference))?.thinkingLevel ??
-		(modelReferencesEqual(state.last, reference) ? state.last?.thinkingLevel : undefined) ??
-		state.recents.global.find((record) => modelReferencesEqual(record, reference))?.thinkingLevel
-	);
-}
-
 export function preferredModelThinkingLevel(
 	state: ModelPickerState,
 	reference: ModelReference,

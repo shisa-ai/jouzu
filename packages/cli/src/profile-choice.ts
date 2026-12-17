@@ -1,8 +1,7 @@
 import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { createInterface } from "node:readline/promises";
 import type { ProfileId } from "./args.js";
-import { CatalogMessageId, catalogText, defaultCatalog } from "./cli-messages.js";
+import { catalogText, defaultCatalog } from "./cli-messages.js";
 import type { CatalogBundle } from "./locale-catalog.js";
 import { validatePrivateDirectory, writeFilePrivateAtomic } from "./private-fs.js";
 
@@ -76,28 +75,4 @@ export function writeProfileChoice(path: string, profile: ProfileId, now = new D
 	const choice: ProfileChoice = { schemaVersion: 1, profile, chosenAt: now.toISOString() };
 	writeFilePrivateAtomic(path, `${JSON.stringify(choice, null, 2)}\n`);
 	return choice;
-}
-
-export function parseJapaneseSupportAnswer(answer: string): ProfileId {
-	return /^(?:y|yes|はい)$/iu.test(answer.trim()) ? "ja" : "core";
-}
-
-export async function promptForJapaneseSupport(
-	input: NodeJS.ReadableStream = process.stdin,
-	output: NodeJS.WritableStream = process.stdout,
-	catalog: CatalogBundle = defaultCatalog(),
-): Promise<ProfileId> {
-	output.write(
-		`${catalogText(catalog, CatalogMessageId.profileChoiceIntro)}\n` +
-			`${catalogText(catalog, CatalogMessageId.profileChoiceConflict)}\n`,
-	);
-	const readline = createInterface({ input, output });
-	try {
-		// The trailing space separates the prompt from the typed answer and stays
-		// in the renderer, because Fluent drops trailing whitespace from a value.
-		const answer = await readline.question(`${catalogText(catalog, CatalogMessageId.profileChoiceQuestion)} `);
-		return parseJapaneseSupportAnswer(answer);
-	} finally {
-		readline.close();
-	}
 }

@@ -7,12 +7,7 @@ import { CatalogSourceStore } from "../dist/catalog-sources.js";
 import { MODEL_CATALOG_MEDIA_TYPE } from "../dist/model-catalog.js";
 import { refreshCatalogSource } from "../dist/model-catalog-sync.js";
 import { catalogThinkingLevel, createJouzuModelPicker } from "../dist/model-picker.js";
-import {
-	deriveProjectKey,
-	ModelPickerStore,
-	preferredModelThinkingLevel,
-	savedModelThinkingLevel,
-} from "../dist/model-picker-state.js";
+import { deriveProjectKey, ModelPickerStore, preferredModelThinkingLevel } from "../dist/model-picker-state.js";
 import { resolveJouzuPaths } from "../dist/paths.js";
 
 function harness(root, options = {}, { delayThinking = false } = {}) {
@@ -169,7 +164,7 @@ for (const explicit of [false, true]) {
 			await h.emit("session_start", { reason: "startup" });
 			assert.equal(h.ctx.model.id, "a");
 			assert.equal(h.ctx.thinkingLevel, explicit ? "off" : "high");
-			assert.equal(savedModelThinkingLevel(h.store.load().state, a), "high");
+			assert.equal(preferredModelThinkingLevel(h.store.load().state, a), "high");
 			assert.deepEqual(h.notifications, []);
 		} finally {
 			rmSync(root, { recursive: true, force: true });
@@ -191,11 +186,11 @@ test("delayed thinking notifications do not persist a startup flag as a model pr
 		await h.emit("session_start", { reason: "startup" });
 		await h.flushThinking();
 		assert.equal(h.ctx.thinkingLevel, "off");
-		assert.equal(savedModelThinkingLevel(h.store.load().state, b), "high");
+		assert.equal(h.store.load().state.last.thinkingLevel, "high");
 		assert.deepEqual(h.store.load().state.thinkingLevels, []);
 		h.api.setThinkingLevel("low");
 		await h.flushThinking();
-		assert.equal(savedModelThinkingLevel(h.store.load().state, b), "low", "later user overrides still save");
+		assert.equal(preferredModelThinkingLevel(h.store.load().state, b), "low", "later user overrides still save");
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
@@ -264,7 +259,10 @@ test("resume, model restore, and scoped reasoning pins retain precedence", async
 		h.ctx.scopedModels = [{ model: h.models[1], thinkingLevel: "low" }];
 		await h.api.setModel(h.models[1], "cycle");
 		assert.equal(h.ctx.thinkingLevel, "low");
-		assert.equal(savedModelThinkingLevel(h.store.load().state, { provider: "p", modelId: "b" }), "high");
+		const { state } = h.store.load();
+		assert.equal(state.last.modelId, "b");
+		assert.equal(state.last.thinkingLevel, "high");
+		assert.equal(preferredModelThinkingLevel(state, state.last), undefined);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

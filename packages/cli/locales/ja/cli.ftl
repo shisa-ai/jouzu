@@ -562,9 +562,6 @@ jouzu-cli-help-overlay-close = { $key } 閉じる
 jouzu-cli-help-overlay-shortcutSeparator = {" "}または{" "}
 jouzu-cli-help-overlay-shortcutDescription = Jouzu ヘルプを開く
 
-jouzu-cli-profile-choice-intro = Jouzu は、日本語向けの指示とスキルを含む任意の日本語サポートプロファイルを追加できます。
-jouzu-cli-profile-choice-conflict = Jouzu が書き込む前に、既存のプロファイルファイルとの競合を確認します。
-jouzu-cli-profile-choice-question = 日本語サポートを有効にしますか？ [y/N]
 
 # The remaining pre-launch literals. Same message IDs and placeholders as
 # `en/cli.ftl`. Terminology follows the localization glossary. Messages marked

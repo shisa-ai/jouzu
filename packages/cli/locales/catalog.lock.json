@@ -1,10 +1,10 @@
 {
   "version": "2",
   "locales": {
-    "en": "801ff513c9b77e2f3f2c231b053b0dd77acc54601db64ab5684673083447de58",
-    "ja": "490fb3b0acb4042df27fc31aef2fdecc541d8947b68dec1bf67a60d7527f392d",
-    "zh-Hans": "8f99f5db74c61ab9ad38160df8703d82a9b5041452bdc5634d8d8f53c4a9f051",
-    "zh-Hant": "23bf329dceec9834b12eed7cdc80971098d352bce28068e07a94d804e6da0c86"
+    "en": "bda3aaa4b146036912d321dbb9adec730167b5691cedec0716b107c6fb323d39",
+    "ja": "2683e0bcd9d3e532b74b38733eca0625534828cf87a9daca627a0f15ecc5b579",
+    "zh-Hans": "6e0c2c8f3aa4d5d8ba8436694e574f5fa6f2e19c76b4bb1d5af3136ea4c0b337",
+    "zh-Hant": "c7d626e3c1dcda1763d1cebca7f240b7e83b9d5ff66b7fe2ed4f41dcf60abf65"
   },
   "extra": {
     "en/btw.ftl": "8e662b39a0e65e70338c1ee5e64f3021705ba5760f482b5d858a9c57a76a67c5",

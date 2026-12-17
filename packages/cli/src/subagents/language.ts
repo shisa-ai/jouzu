@@ -150,11 +150,6 @@ export function buildRoleLanguageSection(contract: LanguageContract): string {
 	return lines.join("\n");
 }
 
-/** Build the child result note for a limitation report. */
-export function buildLanguageLimitationReport(limitation: LanguageLimitation): string {
-	return `${LANGUAGE_LIMITATION_TAG}: contract ${limitation.contractId}; requested ${limitation.requested}; ${limitation.detail}`;
-}
-
 /**
  * Read a limitation report out of a child result, or `undefined` when the text
  * carries none. The marker must lead a line, so ordinary prose that mentions the
@@ -172,11 +167,6 @@ export function parseLanguageLimitation(text: string | undefined): LanguageLimit
 		requested: match[2] as LanguageContractReturnLanguage,
 		detail: match[3].trim(),
 	};
-}
-
-/** Whether a result text carries a limitation report. */
-export function hasLanguageLimitation(text: string | undefined): boolean {
-	return parseLanguageLimitation(text) !== undefined;
 }
 
 /** Resolve caller preferences without widening the role's artifact or structured-output contract. */

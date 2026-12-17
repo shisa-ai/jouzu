@@ -28,11 +28,9 @@ import { resolveCatalog } from "../dist/locale-catalog.js";
 import { createWorkflowIntegration } from "../dist/subagents/integration.js";
 import {
 	BACKGROUND_MONITOR_LANGUAGE_CONTRACT,
-	buildLanguageLimitationReport,
 	buildRoleLanguageSection,
 	COMPACTOR_LANGUAGE_CONTRACT,
 	forbidsHistoryRewrite,
-	hasLanguageLimitation,
 	LANGUAGE_LIMITATION_TAG,
 	parseLanguageLimitation,
 	roleLanguageContract,
@@ -680,16 +678,11 @@ test("a child can report a language limitation and the parent surfaces it", asyn
 	// The role section tells the child to report a limitation instead of translating.
 	assert.match(buildRoleLanguageSection(contract), new RegExp(LANGUAGE_LIMITATION_TAG));
 
-	const report = buildLanguageLimitationReport({
-		contractId: contract.contractId,
-		requested: contract.returnLanguage,
-		detail: "the model cannot produce reliable Japanese",
-	});
+	const report = `${LANGUAGE_LIMITATION_TAG}: contract ${contract.contractId}; requested ${contract.returnLanguage}; the model cannot produce reliable Japanese`;
 	const parsed = parseLanguageLimitation(report);
 	assert.equal(parsed.contractId, contract.contractId);
 	assert.equal(parsed.requested, "parent-response-language");
 	assert.equal(parsed.detail, "the model cannot produce reliable Japanese");
-	assert.equal(hasLanguageLimitation(report), true);
 	// Prose that merely names the tag is not a report.
 	assert.equal(parseLanguageLimitation(`see ${LANGUAGE_LIMITATION_TAG} docs`), undefined);
 

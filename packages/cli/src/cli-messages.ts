@@ -361,9 +361,6 @@ export const CatalogMessageId = {
 	helpOverlayClose: "jouzu.cli.help.overlay.close",
 	helpOverlayShortcutSeparator: "jouzu.cli.help.overlay.shortcutSeparator",
 	helpOverlayShortcutDescription: "jouzu.cli.help.overlay.shortcutDescription",
-	profileChoiceIntro: "jouzu.cli.profile.choice.intro",
-	profileChoiceConflict: "jouzu.cli.profile.choice.conflict",
-	profileChoiceQuestion: "jouzu.cli.profile.choice.question",
 	// The work dashboard's flow units. A unit label is a short state word in a
 	// narrow column, so it stays a phrase rather than a sentence.
 	workWithheldRequest: "jouzu.cli.work.withheldRequest",

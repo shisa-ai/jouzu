@@ -521,9 +521,6 @@ jouzu-cli-help-overlay-close = { $key } 關閉
 jouzu-cli-help-overlay-shortcutSeparator = {" "}或{" "}
 jouzu-cli-help-overlay-shortcutDescription = 開啟 Jouzu 說明
 
-jouzu-cli-profile-choice-intro = Jouzu 可以新增選用的日文支援設定檔，內含以日文為主的指示與技能。
-jouzu-cli-profile-choice-conflict = 在 Jouzu 寫入任何內容之前，會先檢查現有設定檔是否衝突。
-jouzu-cli-profile-choice-question = Enable Japanese support? / 日本語サポートを有効にしますか？ [y/N]
 
 jouzu-cli-doctor-note-isolation = 隔離: 不會匯入原版 Pi 的全域設定、驗證、套件與工作階段。專案資源與 ~/.agents/skills 仍為共用的 Pi 相容表面。
 jouzu-cli-doctor-value-unavailable = 無法取得

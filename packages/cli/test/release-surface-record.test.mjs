@@ -10,9 +10,19 @@ import {
 import {
 	RELEASE_SURFACE_PI_PROVENANCE,
 	RELEASE_SURFACES,
-	releaseSurfacesNeedingRecheck,
 	summarizeReleaseSurfaces,
 } from "../dist/release-surface-record.js";
+
+function releaseSurfacesNeedingRecheck(versions, surfaces = RELEASE_SURFACES) {
+	return surfaces
+		.filter(({ owner, version }) => owner !== "service" && versions[owner] !== version)
+		.map(({ surfaceId, owner, version }) => ({
+			surfaceId,
+			owner,
+			recordedVersion: version,
+			currentVersion: versions[owner],
+		}));
+}
 
 const MANIFEST = JSON.parse(readFileSync(new URL("../release-extensions.json", import.meta.url), "utf8"));
 const PI_LOCK = JSON.parse(readFileSync(new URL("../../../upstream/pi.lock.json", import.meta.url), "utf8"));

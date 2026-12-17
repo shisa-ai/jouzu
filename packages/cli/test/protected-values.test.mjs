@@ -14,7 +14,6 @@ import {
 	resolveHumanMessage,
 } from "../dist/human-messages.js";
 import { handleMainCliError } from "../dist/main-cli.js";
-import { protectedJouzuPaths } from "../dist/paths.js";
 
 test("protected value constructors carry a distinguishing kind", () => {
 	const values = {
@@ -85,7 +84,7 @@ test("a locale without a table falls back to English", () => {
 	assert.equal(resolveHumanMessage(message, "zh-Hant"), resolveHumanMessage(message));
 });
 
-test("protectedJouzuPaths marks all seven Jouzu paths as protected", () => {
+test("protectedPath preserves all seven Jouzu path values", () => {
 	const paths = {
 		configDir: "/home/user/.config/jouzu",
 		agentDir: "/home/user/.config/jouzu/agent",
@@ -95,9 +94,8 @@ test("protectedJouzuPaths marks all seven Jouzu paths as protected", () => {
 		profileStatePath: "/home/user/.local/state/jouzu/profile-state.json",
 		backupDir: "/home/user/.local/state/jouzu/backups",
 	};
-	const protectedPaths = protectedJouzuPaths(paths);
-	assert.deepEqual(Object.keys(protectedPaths), Object.keys(paths));
-	for (const [key, value] of Object.entries(protectedPaths)) {
+	for (const [key, path] of Object.entries(paths)) {
+		const value = protectedPath(path);
 		assert.equal(value.kind, "path", `${key} is a protected path`);
 		assert.equal(value.value, paths[key], `${key} keeps its value`);
 	}

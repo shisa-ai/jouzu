@@ -1,7 +1,7 @@
 import { FlowLedgerError } from "./receipt-ledger.js";
 import type { FlowAuthorityExecution } from "./wait-authority.js";
 import type { FlowWaitClock } from "./wait-deadlines.js";
-import { assessFlowHealth, type FlowHealthPolicy } from "./wait-health.js";
+import { assessFlowHealth, type FlowHealthPolicy, nextFlowHealthCheck } from "./wait-health.js";
 import type { FlowWaitHandle, FlowWaitState } from "./wait-state.js";
 import type { FlowWaitStore } from "./wait-store.js";
 
@@ -153,7 +153,8 @@ export class FlowWaitHealthMonitor {
 				}
 				if (now < staleAt) this.probed.delete(probeKey);
 				if (verdict.state === "healthy") {
-					if (verdict.nextCheckAt < wait.expiresAt) next = Math.min(next, verdict.nextCheckAt);
+					const check = nextFlowHealthCheck(verdict, wait.expiresAt);
+					if (check !== undefined) next = Math.min(next, check);
 					continue;
 				}
 				// End this wait's dependency assessment without changing the producer's exit state.

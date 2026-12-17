@@ -2,16 +2,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Readable, Writable } from "node:stream";
 import { test } from "node:test";
-import { resolveCatalog } from "../dist/locale-catalog.js";
-import {
-	ProfileChoiceError,
-	parseJapaneseSupportAnswer,
-	promptForJapaneseSupport,
-	readProfileChoice,
-	writeProfileChoice,
-} from "../dist/profile-choice.js";
+import { ProfileChoiceError, readProfileChoice, writeProfileChoice } from "../dist/profile-choice.js";
 
 function temporaryChoicePath() {
 	const root = mkdtempSync(join(tmpdir(), "jouzu-profile-choice-"));
@@ -32,48 +24,6 @@ test("profile choice is absent until explicit first-run input is persisted", () 
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
-});
-
-test("Japanese support requires an affirmative answer and defaults to Core", () => {
-	for (const answer of ["y", "YES", "はい", " yes "]) assert.equal(parseJapaneseSupportAnswer(answer), "ja");
-	for (const answer of ["", "n", "no", "later", "いいえ"]) assert.equal(parseJapaneseSupportAnswer(answer), "core");
-});
-
-test("the first-run prompt explains the optional profile before accepting consent", async () => {
-	let output = "";
-	const profile = await promptForJapaneseSupport(
-		Readable.from(["yes\n"]),
-		new Writable({
-			write(chunk, _encoding, callback) {
-				output += chunk.toString();
-				callback();
-			},
-		}),
-	);
-	assert.equal(profile, "ja");
-	assert.match(output, /optional Japanese-support profile/);
-	assert.match(output, /Existing profile files are checked for conflicts/);
-	assert.match(output, /\[y\/N\]/);
-});
-
-test("the first-run prompt renders the Japanese catalog and keeps the answer meaning", async () => {
-	let output = "";
-	const ja = resolveCatalog("ja").bundle;
-	const profile = await promptForJapaneseSupport(
-		Readable.from(["はい\n"]),
-		new Writable({
-			write(chunk, _encoding, callback) {
-				output += chunk.toString();
-				callback();
-			},
-		}),
-		ja,
-	);
-	assert.equal(profile, "ja");
-	assert.ok(output.includes(ja.format("jouzu.cli.profile.choice.intro")));
-	assert.ok(output.includes(ja.format("jouzu.cli.profile.choice.conflict")));
-	assert.ok(output.includes(`${ja.format("jouzu.cli.profile.choice.question")} `));
-	assert.doesNotMatch(output, /optional Japanese-support profile/);
 });
 
 test("profile choice parsing rejects malformed and unsafe state", () => {

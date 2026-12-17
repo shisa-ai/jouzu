@@ -576,9 +576,6 @@ jouzu-cli-help-overlay-close = { $key } 关闭
 jouzu-cli-help-overlay-shortcutSeparator = {" "}或{" "}
 jouzu-cli-help-overlay-shortcutDescription = 打开 Jouzu 帮助
 
-jouzu-cli-profile-choice-intro = Jouzu 可以添加一个可选的日语支持配置档案，包含面向日语的指令和技能。
-jouzu-cli-profile-choice-conflict = 在 Jouzu 写入任何内容之前，会先检查现有配置档案文件是否存在冲突。
-jouzu-cli-profile-choice-question = 启用日语支持？ / 日本語サポートを有効にしますか？ [y/N]
 
 # The remaining pre-launch literals. The doctor field values are status
 # and channel words a user reads, so they are text; the report keeps the English

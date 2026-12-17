@@ -175,28 +175,6 @@ export const RELEASE_SURFACES: readonly ReleaseSurface[] = [
 	serviceSurface("service.account.signIn"),
 ];
 
-export interface ReleaseSurfaceRecheck {
-	surfaceId: string;
-	owner: string;
-	recordedVersion: string;
-	currentVersion?: string;
-}
-
-/** Missing or changed owners need inspection; this never updates the recorded evidence. */
-export function releaseSurfacesNeedingRecheck(
-	versions: Readonly<Record<string, string | undefined>>,
-	surfaces: readonly ReleaseSurface[] = RELEASE_SURFACES,
-): ReleaseSurfaceRecheck[] {
-	return surfaces
-		.filter((surface) => surface.owner !== "service" && versions[surface.owner] !== surface.version)
-		.map((surface) => ({
-			surfaceId: surface.surfaceId,
-			owner: surface.owner,
-			recordedVersion: surface.version,
-			currentVersion: versions[surface.owner],
-		}));
-}
-
 export interface ReleaseSurfaceSummary {
 	/** Every record passed in, including one with an unknown disposition. */
 	total: number;
