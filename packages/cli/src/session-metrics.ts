@@ -107,7 +107,8 @@ export function measureTrace(ctx: ExtensionContext, runs: AgentRun[], trace: Ses
 	};
 	// The longest single step, apart from waiting for the user, usually explains a slow session.
 	let longest: { turn: number; ms: number; category: TimeCategory; tool: string | null } | null = null;
-	for (const gap of timeline(trace, selection)) {
+	const gaps = timeline(trace, selection);
+	for (const gap of gaps) {
 		budget[gap.category] += gap.ms;
 		if (gap.category === "user" || gap.ms <= (longest?.ms ?? 0)) continue;
 		const { entry } = trace.entries[gap.index];
@@ -295,7 +296,7 @@ export function measureTrace(ctx: ExtensionContext, runs: AgentRun[], trace: Ses
 		turns,
 		persistentTurns,
 		compactions,
-		startedAt: times[0] ?? null,
+		startedAt: gaps.length ? Math.min(times[0] ?? gaps[0].start, gaps[0].start) : (times[0] ?? null),
 		endedAt: times.at(-1) ?? null,
 		wallMs: turns ? wallMs : null,
 		longest,

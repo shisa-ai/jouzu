@@ -162,7 +162,7 @@ export function evidenceBrief(
 	const { calls } = callsById(trace);
 	const selected = trace.entries.filter((item) => selection.includes(item));
 	const timed = selected.filter(({ entry }) => entry.type === "message" && entry.message.role !== "system");
-	const first = entryTime(timed[0]?.entry ?? selected[0]?.entry);
+	const first = metrics.startedAt ?? entryTime(timed[0]?.entry ?? selected[0]?.entry);
 	const last = timed.length ? entryTime(timed[timed.length - 1].entry) : first;
 
 	const requests: string[] = [];
@@ -227,6 +227,8 @@ export function evidenceBrief(
 	const checks: string[] = [];
 	const commits: string[] = [];
 	const milestones: string[] = [];
+	// Tool calls are requests, not proof that the task store accepted a change.
+	const tasks = new Map<string, { status: string; turn: number }>();
 	const edits = new Map<string, { writes: number; edits: number; firstTurn: number; lastTurn: number }>();
 	let thinking: string | undefined;
 	let model: string | undefined;
@@ -272,18 +274,34 @@ export function evidenceBrief(
 				}
 				if (/^(?:update_goal|multiloop_log|compact_context|agent_wait|bg_task|subagent)$/.test(part.name))
 					note(item, detail);
-				if (part.name === "TaskUpdate" && args.status === "completed") note(item, `task ${args.taskId} completed`);
-				if (part.name === "TaskCreateMany" && Array.isArray(args.tasks))
-					note(
-						item,
-						`planned ${args.tasks.length} tasks: ${excerpt(args.tasks.map((t) => (t as { subject?: string })?.subject ?? "").join("; "), 400)}`,
-					);
 			}
 		}
 		if (message.role !== "toolResult") continue;
 		const call = calls.get(message.toolCallId);
 		const output = messageText(message.content);
 		const detail = call ? callDetail(call, 200) : message.toolName;
+		if (!message.isError && call && call.name === message.toolName) {
+			if (call.name === "TaskCreate" || call.name === "TaskCreateMany") {
+				const ids =
+					call.name === "TaskCreate"
+						? (/^Task #(\d+) created successfully:/.exec(output)?.slice(1) ?? [])
+						: [...output.matchAll(/^ {2}#(\d+) /gm)].map((m) => m[1]);
+				for (const id of ids) tasks.set(id, { status: "pending", turn });
+				if (ids.length) note(item, excerpt(output, 400));
+			} else if (call.name === "TaskUpdate") {
+				const id = /^Updated task #(\d+) (?:status|deleted)\b/.exec(output)?.[1];
+				const status = call.args.status;
+				if (
+					id &&
+					id === String(call.args.taskId) &&
+					typeof status === "string" &&
+					["pending", "in_progress", "completed", "deleted"].includes(status)
+				) {
+					tasks.set(id, { status, turn });
+					note(item, `task #${id} ${status}`);
+				}
+			}
+		}
 		if (message.isError)
 			failures.push(`- T${turn} ${stamp(entryTime(entry))} · ${detail} → ${excerpt(output, 240, "end")}`);
 		const command = typeof call?.args.command === "string" ? call.args.command : "";
@@ -321,6 +339,11 @@ export function evidenceBrief(
 			workspaceCommits.map((commit) => `- ${commit}`),
 			40,
 		),
+		list(
+			"Last recorded task changes in scope (check delivery separately)",
+			[...tasks].map(([id, t]) => `- T${t.turn} · #${id} ${t.status}`),
+			20,
+		),
 		list("Milestones", milestones, 45),
 		list(
 			"Files written or edited with file tools (shell commands can change others)",
@@ -344,6 +367,8 @@ export function evidenceBrief(
 			responseP90Ms: metrics.p90Ms,
 			peakPromptTokens: metrics.peakPrompt,
 			slowestTurns: metrics.slowest.map(({ turn, ms, output, tools }) => ({ turn, ms, output, tools })),
+			...(Object.keys(metrics.actions).length ? { requestedActions: metrics.actions } : {}),
+			...(Object.keys(metrics.flow).length ? { deliveries: metrics.flow } : {}),
 			loops: metrics.loops,
 			children: metrics.children.slice(0, 20),
 			persistentTurns: metrics.persistentTurns,

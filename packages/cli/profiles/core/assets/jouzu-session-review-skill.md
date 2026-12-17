@@ -45,10 +45,10 @@ The overview tells you where to look, not why something happened. Open the turns
 
 1. **The longest intervals.** Read the turns around each one. What was it waiting for, what ended it, and could it have been avoided?
 2. **Every request the user made.** Did it add scope, correct a mistake, or restart stalled work? Corrections and prods show where autonomy broke down.
-3. **The closing claim.** Compare each part of the original request with evidence that it was done. Look for planned tasks that were never completed, requested tests that were never written, and checks that never ran.
+3. **The closing claim.** Check each deliverable at handover, including unfinished tasks and omitted tests. Verify the claim that most affects the verdict against an artifact, a check or the code that defines success. What did it actually measure? If a program marks every item verified, inspect an exception or a missing match. Qualify the opening if the evidence falls short.
 4. **Groups of failures.** Separate normal exploration from repeated attempts at the same problem. Find what finally fixed it, then read that change: it shows the actual cause, which is often not the first explanation given.
 5. **Rework.** Files written again, approaches dropped, results that changed after a fix.
-6. **Changes of model, thinking level or mode, compactions, goals, loops and child agents.** Did each help, and what did it cost? A child run that finished is not proof that its result was used.
+6. **Autonomy.** Did the agent finish without a correction or restart? Compare the last recorded task states with the delivered work. Look for a review finding that reached the fix, duplicated investigation, or a background job that blocked progress. A finished child run does not prove its result was used. Overlap alone does not prove time saved.
 
 Use `view: "search"` with a `query` to find when something first appeared, came back or was fixed: an error message, a file name, a decision. It searches messages, commands and output.
 
@@ -94,7 +94,7 @@ Use `read` and `ls`, if available, to confirm that a claimed file exists and con
 **Other rules**
 
 - Keep a table cell under about 12 words and use four columns or fewer, so tables fit in a terminal.
-- Phases must cover the reviewed turns in order without gaps or overlaps. Give a long stall its own row, so it does not hide how long the real work took. Leave time spent waiting for the user out of "Took".
+- Cover the selected turns once in order, with a separate row for a long stall. Split at exclusions. In `session_report`, start each row with `| {{phase:1-40}} |` instead of writing the first two cells. Jouzu inserts the range and working time, excluding user waits. To preview or write in chat, call `session_stats` with `phases: "1-40,41-95"` and the same scope. In chat, use the returned times directly.
 - Write durations as in the header, such as 3h 37m.
 - Do not repeat the header's figures or explain them one by one. Mention one only to explain its cause.
 - State each fact once. A table and the text below it must say different things.
@@ -114,7 +114,9 @@ finding that matters most. Someone who stops here should have the right picture.
 
 | Requested | Status | Evidence | Turn |
 | --- | --- | --- | --- |
-| {{one part of the request}} | {{Delivered, Partial, Missing or Unchecked}} | {{one result}} | {{T40}} |
+| {{one part of the request}} | {{Delivered, Partial, Missing or Unchecked at handover}} | {{one result}} | {{T40}} |
+
+{{Only if later evidence changes the picture, add short “After handover” bullets here. Give the later turn or identify the current artifact.}}
 
 ## Results
 
@@ -126,7 +128,7 @@ finding that matters most. Someone who stops here should have the right picture.
 
 | Turns | Took | Work | Result |
 | --- | ---: | --- | --- |
-| {{T1-T40}} | {{25m}} | {{one phase, including dead ends}} | {{what it left behind}} |
+| {{phase:1-40}} | {{one phase, including dead ends}} | {{what it left behind}} |
 
 ## What went wrong
 
@@ -146,9 +148,13 @@ each problem in the table that needs explaining.}}
 {{If a goal or loop started the work, quote its prompt by writing the mark {{prompt:P1}} on a line of
 its own, with the number of that request. Jouzu replaces it with the exact text.}}
 
+{{If autonomy mattered, say in one sentence whether the agent finished unaided and what remained open. Include only interventions that changed the result or pace.}}
+
 | Turn | The user said | What it changed |
 | --- | --- | --- |
 | {{T115}} | {{short quote}} | {{effect}} |
+
+{{If workflow choices changed the outcome, give one or two short bullets here. For several distinct effects use a compact Workflow / Result table instead. Omit routine tool counts, unused features and empty sections.}}
 
 ## Next time
 
@@ -159,6 +165,8 @@ prevents or settles}}
 - **Two sentences at most for each problem**, including the bold one. Put the prevention in "Next time", not here.
 - **"Next time" is the only closing section**, with up to five one-line items. Include claims that were never checked as checks to run. Do not add separate sections for open questions, follow-up or recommendations.
 - **"What went well" has at most three bullets.** Leave it out if nothing stands out.
+- If unusual resource use mattered, give one line under what went well or wrong about what it produced or wasted. Check the responsible turns first.
+- If Jouzu could have prevented a specific failure, use one of the “Next time” bullets for **Harness:** and name the safeguard. Distinguish it from what the agent should do.
 - **In a conversation**, quote the goal's prompt yourself instead of using the mark.
 
 ## 5. Keep it accurate

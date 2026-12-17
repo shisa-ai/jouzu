@@ -7,7 +7,7 @@ import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { loadCatalog } from "../dist/locale-catalog.js";
 import { createAnalysisExtension } from "../dist/session-analysis.js";
 import { composeReport } from "../dist/session-report.js";
-import { checkReport, crowdedCells, fitMessages, quoteRequests } from "../dist/session-review.js";
+import { checkReport, crowdedCells, fillPhases, fitMessages, quoteRequests } from "../dist/session-review.js";
 import { selectTurns, timeline, traceSession } from "../dist/session-trace.js";
 import { assembledSession, capturedNotices } from "./fixtures/flow-assembly.mjs";
 
@@ -226,6 +226,8 @@ test("turn ranges include, exclude and stay within the session", () => {
 	assert.deepEqual(turns(null, "2"), [1, 3]);
 	assert.deepEqual(turns("1-3", "3"), [1, 2]);
 	assert.throws(() => turns("4"), /outside/);
+	assert.throws(() => turns("1-999"), /outside/);
+	assert.throws(() => turns(null, "2-4"), /outside/);
 	assert.throws(() => turns("later"), /Invalid turn range/);
 	assert.throws(() => turns("2", "1-3"), /leaves no turns/);
 });
@@ -241,7 +243,67 @@ test("elapsed time is divided by cause and omits intervals that cross an exclude
 	// Parallel calls are recorded in request order; the slowest one explains the wait.
 	assert.deepEqual(budget(), { model: 6000, tool: 60_000, user: 100_000 });
 	assert.deepEqual(budget("1-2"), { model: 4000, tool: 60_000 });
+	assert.deepEqual(budget("2"), { model: 2000 });
+	assert.deepEqual(budget("2-3"), { model: 4000, user: 100_000 });
 	assert.deepEqual(budget(null, "2"), { model: 4000, tool: 60_000 });
+});
+
+test("scope boundaries keep measured work, not prior delays, even after failure", () => {
+	const branch = sampleBranch();
+	const reply = branch[5].message;
+	reply.stopReason = "error";
+	reply.durationMs = 1500;
+	const trace = traceSession(branch);
+	const gaps = (scope) => timeline(trace, selectTurns(trace, scope));
+	assert.deepEqual(
+		gaps("2").map((g) => [g.category, g.start, g.ms]),
+		[["model", 63500, 1500]],
+	);
+	assert.equal(gaps().find((g) => g.category === "other").ms, 500);
+	assert.equal(gaps().find((g) => g.category === "user").ms, 100_000);
+	delete reply.durationMs;
+	reply.timestamp = 64_000;
+	assert.equal(gaps("2")[0].ms, 1000);
+});
+
+test("phase rows cover selected turns once, without counting user waits or summing parallel tools", () => {
+	const trace = traceSession(sampleBranch());
+	const fill = (ranges, exclude) =>
+		fillPhases(
+			ranges.map((range) => `| {{phase:${range}}} | work | result |`).join("\n"),
+			trace,
+			selectTurns(trace, null, exclude),
+		);
+	assert.equal(fill(["1", "2-3"]), "| T1 | 1m 2s | work | result |\n| T2-T3 | 4.0s | work | result |");
+	assert.match(fill(["1", "3"], "2"), /T3 \| 2.0s/);
+	for (const ranges of [["1", "3"], ["1-2", "2-3"], ["2", "1", "3"], ["1-2"], ["1-4"]])
+		assert.throws(() => fill(ranges), /phase/i);
+	assert.throws(() => fill(["1-3"], "2"), /phase/i);
+	assert.equal(
+		fillPhases("| T1-T3 | 10m 5s | Fix | Done |", trace, selectTurns(trace)),
+		"| T1-T3 | 1m 6s | Fix | Done |",
+	);
+});
+
+test("the phase preview and submitted report agree on scope and timing", async (t) => {
+	const report = `${REPORT}\n\n## Phases\n\n| Turns | Took | Work | Result |\n| --- | --- | --- | --- |\n| {{phase:1}} | Tested | Failed |\n| {{phase:2}} | Reported | Unverified |`;
+	const f = fixture(t, {
+		replies: [{ calls: [["session_report", { report, turns: "1-2", scopeNote: "Parser only." }]] }],
+	});
+	const preview = await f.tool.execute("id", { turns: "1-2", phases: "1,2" }, undefined, undefined, f.ctx);
+	const rows = JSON.parse(preview.content[0].text);
+	assert.deepEqual(
+		rows.map((r) => [r.turns, r.workingMs, r.calls, r.output]),
+		[
+			["T1", 62000, 2, 20],
+			["T2", 2000, 0, 20],
+		],
+	);
+	await f.run("Parser only");
+	const [saved] = f.reports();
+	assert.match(saved, /T1 \| 1m 2s \| Tested/);
+	assert.match(saved, /T2 \| 2.0s \| Reported/);
+	assert.doesNotMatch(saved, /\{\{phase/);
 });
 
 test("a compaction that runs when the user returns does not absorb the wait", () => {
@@ -462,6 +524,35 @@ test("a temporary provider error is retried and a permanent one keeps the measur
 	assert.match(failed.notifications.at(-2).text, /did not finish · 401 invalid key · Showing/);
 	assert.match(failed.notifications.at(-1).text, /## Measurements/);
 	assert.equal(failed.reports().length, 1);
+});
+
+test("the review sees only acknowledged task changes through the selected handover", async (t) => {
+	const f = fixture(t);
+	const brief = async (turns) => (await f.tool.execute("id", { turns }, undefined, undefined, f.ctx)).content[0].text;
+	assert.doesNotMatch(await brief("1-2"), /Last recorded task changes|task undefined completed/);
+	const first = f.entries[2].message.content[1];
+	Object.assign(first, { name: "TaskCreateMany", arguments: { tasks: [{ subject: "Test" }, { subject: "Build" }] } });
+	Object.assign(f.entries[4].message, {
+		toolName: "TaskCreateMany",
+		content: "Created 2 tasks:\n  #1 Test\n  #2 Build",
+	});
+	const update = (turn, id, status, result) => {
+		const entry = f.entries.find((e) => e.id === `e${turn}`);
+		entry.message.content.push({ type: "toolCall", name: "TaskUpdate", id, arguments: { taskId: id, status } });
+		f.entries.splice(f.entries.indexOf(entry) + 1, 0, {
+			type: "message",
+			id: `result-${id}`,
+			timestamp: entry.timestamp,
+			message: { role: "toolResult", toolName: "TaskUpdate", toolCallId: id, content: result },
+		});
+	};
+	update(5, "1", "completed", "Task #1 not found");
+	update(8, "2", "completed", "Updated task #2 status");
+	const before = await brief("1-2");
+	assert.match(before, /#1 pending/);
+	assert.match(before, /#2 pending/);
+	assert.doesNotMatch(before, /#2 completed/);
+	assert.match(await brief("1-3"), /#2 completed/);
 });
 
 test("search finds messages, commands and output within the selected turns", async (t) => {

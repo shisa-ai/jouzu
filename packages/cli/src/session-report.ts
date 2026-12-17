@@ -123,7 +123,7 @@ export function reportHeader(
 	const waited = user >= total / 100;
 	const duration = (name: string, ms: number, working = true) => [
 		name,
-		ms < 1000 ? "0s" : formatDuration(ms),
+		ms === 0 ? "0s" : formatDuration(ms),
 		share(ms, total),
 		...(waited ? [working ? share(ms, work) : ""] : []),
 	];

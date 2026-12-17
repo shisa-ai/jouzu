@@ -66,6 +66,8 @@ export function traceSession(branch: readonly SessionEntry[]): SessionTrace {
 		prompt = 0;
 	for (const entry of branch) {
 		let turn = turns + 1;
+		// End-of-run cards describe the preceding work, not the next request.
+		if (entry.type === "custom" && entry.customType === "multiloop-run-summary") turn = Math.max(1, turns);
 		if (entry.type === "message") {
 			const message = entry.message;
 			if (message.role === "user") prompt++;
@@ -87,7 +89,7 @@ function parseRanges(value: string, turns: number): TurnRange[] {
 		}
 		const from = match[1] ? Number(match[1]) : 1;
 		const through = match[3] ? Number(match[3]) : match[2] ? Number.POSITIVE_INFINITY : from;
-		if (from < 1 || through < from || from > turns) {
+		if (from < 1 || through < from || from > turns || (match[3] && through > turns)) {
 			throw new Error(`Turn range "${part.trim()}" is outside this session's turns 1-${turns}.`);
 		}
 		return [from, through] as const;
@@ -158,7 +160,13 @@ export function timeline(trace: SessionTrace, selection: TraceSelection): TraceG
 		// Compaction often runs when the user returns, so a long wait before it belongs to what comes next.
 		if (entry.type === "compaction" && previous && at - previous.at > MAX_COMPACTION_MS) continue;
 		const included = selection.includes(item);
-		if (previous?.included && included && at > previous.at) {
+		if (included && !previous?.included && message?.role === "assistant") {
+			// The first response of a slice still did work. Do not charge the delay since
+			// the excluded entry. Older responses may only have a request timestamp.
+			const recorded = message.durationMs ?? (message.timestamp > 0 ? at - message.timestamp : 0);
+			const ms = previous ? Math.min(at - previous.at, recorded) : recorded;
+			if (Number.isFinite(ms) && ms > 0) gaps.push({ category: "model", ms, start: at - ms, turn, index });
+		} else if (previous?.included && included && at > previous.at) {
 			const ms = at - previous.at;
 			const longest = message?.role === "toolResult" ? slowest.get(turn) : undefined;
 			const push = (category: TimeCategory, size: number, start: number) =>
@@ -166,12 +174,12 @@ export function timeline(trace: SessionTrace, selection: TraceSelection): TraceG
 			if (message?.role === "assistant" || message?.role === "toolResult") {
 				const recorded = message.durationMs === undefined ? undefined : (longest?.ms ?? message.durationMs);
 				const active = typeof recorded === "number" && recorded >= 0 ? Math.min(ms, recorded) : ms;
-				const rest = ms - active > 1000 ? ms - active : 0;
+				const rest = ms - active;
 				push(previous.failed && message.role === "assistant" ? "failure" : "other", rest, previous.at);
 				push(message.role === "assistant" ? "model" : "tool", ms - rest, previous.at + rest);
 			} else if (entry.type === "compaction") push("compaction", ms, previous.at);
-			else if (previous.failed) push("failure", ms, previous.at);
 			else if (message?.role === "user" || goalObjective(entry) !== undefined) push("user", ms, previous.at);
+			else if (previous.failed) push("failure", ms, previous.at);
 			else push("wake", ms, previous.at);
 		}
 		previous = { at, included, failed: message?.role === "assistant" && message.stopReason === "error" };

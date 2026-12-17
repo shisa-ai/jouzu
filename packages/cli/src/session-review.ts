@@ -14,9 +14,9 @@ import {
 	type SessionMessageEntry,
 } from "@earendil-works/pi-coding-agent";
 import { loadBundledProfile } from "./profiles.js";
-import { evidenceBrief, requestText, searchTrace, turnLog } from "./session-evidence.js";
+import { evidenceBrief, formatDuration, requestText, searchTrace, turnLog } from "./session-evidence.js";
 import type { SessionMetrics } from "./session-metrics.js";
-import { entryTime, type SessionTrace, selectTurns, type TraceSelection } from "./session-trace.js";
+import { entryTime, type SessionTrace, selectTurns, type TraceSelection, timeline } from "./session-trace.js";
 import { sanitizeTerminalText } from "./terminal-layout.js";
 
 const MAX_REPORT_CHARS = 200_000;
@@ -76,6 +76,11 @@ export const statsParameters = {
 	properties: {
 		view: { type: ["string", "null"], enum: ["brief", "turns", "search", null], description: 'Default "brief".' },
 		query: { type: ["string", "null"], description: 'Text to find with view "search". Plain text, any case.' },
+		phases: {
+			type: ["string", "null"],
+			description:
+				'Optional preview instead of the brief: comma-separated phase ranges covering the selection once in order, e.g. "1-12,13-40". Returns working time, calls and output per phase.',
+		},
 		...scopeProperties,
 	},
 };
@@ -182,12 +187,75 @@ export interface SessionSource {
 
 /** Answer a `session_stats` call for one frozen trace. */
 export function readSession({ trace, measure, cwd, commits, header }: SessionSource, params: unknown): string {
-	const { view, query, turns, exclude } = (params ?? {}) as Record<string, string | null | undefined>;
+	const { view, query, turns, exclude, phases } = (params ?? {}) as Record<string, string | null | undefined>;
 	const selection = selectTurns(trace, turns, exclude);
 	if (view === "search") return searchTrace(trace, selection, query ?? "");
 	if (view === "turns") return turnLog(trace, selection);
+	if (phases?.trim()) return JSON.stringify(measurePhases(trace, selection, phases.split(",")));
 	const metrics = measure(selection);
 	return `${evidenceBrief(trace, selection, metrics, cwd, commits)}\n\n## Report header\nAdded to a submitted report automatically. Copy it into a report written in chat.\n\n${header(metrics)}`;
+}
+
+/** Partition one timeline, not separate slices: a phase boundary must not lose a retry or queue interval. */
+function measurePhases(trace: SessionTrace, selection: TraceSelection, ranges: string[]) {
+	const turns = trace.entries.filter(
+		(item) => item.entry.type === "message" && item.entry.message.role === "assistant" && selection.includes(item),
+	);
+	const work = new Map<number, number>();
+	for (const gap of timeline(trace, selection))
+		if (gap.category !== "user") work.set(gap.turn, (work.get(gap.turn) ?? 0) + gap.ms);
+	let cursor = 0;
+	const rows = ranges.map((raw) => {
+		const match = /^T?(\d+)(?:\s*[-–]\s*T?(\d+))?$/i.exec(raw.trim());
+		const start = Number(match?.[1]),
+			end = Number(match?.[2] ?? start);
+		if (!match || start < 1 || end < start || end > trace.turns)
+			throw new Error(`Invalid phase "${raw}". Use a turn or closed range within T1-T${trace.turns}.`);
+		let workingMs = 0,
+			calls = 0,
+			output = 0,
+			missing = 0;
+		for (let turn = start; turn <= end; turn++) {
+			const item = turns[cursor++];
+			if (!item) throw new Error(`Extra phase at T${turn}. All selected turns are already covered.`);
+			if (item.turn !== turn)
+				throw new Error(
+					`Phase coverage error at T${turn}: expected T${item.turn}. Cover only selected turns, once in order.`,
+				);
+			workingMs += work.get(turn) ?? 0;
+			const entry = item.entry;
+			if (entry.type === "message" && entry.message.role === "assistant") {
+				const message = entry.message;
+				calls += message.content.filter((p) => p.type === "toolCall").length;
+				if (typeof message.usage?.output === "number") output += message.usage.output;
+				else missing++;
+			}
+		}
+		return {
+			turns: start === end ? `T${start}` : `T${start}-T${end}`,
+			workingMs,
+			calls,
+			output,
+			missingOutputTurns: missing,
+		};
+	});
+	if (cursor < turns.length) throw new Error(`Phase coverage ends early. Continue from T${turns[cursor].turn}.`);
+	return rows;
+}
+
+/** A phase mark occupies the first two cells: range and working time. */
+export function fillPhases(report: string, trace: SessionTrace, selection: TraceSelection): string {
+	// Also recalculate the familiar four-column form if the reviewer filled in a time by hand.
+	const marker =
+		/^([ \t]*\|[ \t]*)(?:\{\{phase:([^{}\n]+)\}\}|(T\d+(?:[ \t]*[-–][ \t]*T?\d+)?)[ \t]*\|[ \t]*(?:\d+(?:\.\d+)?(?:ms|[hms])[ \t]*)+(?=\|[^|\n]*\|[^|\n]*\|[ \t]*$))(?=[ \t]*\|)/gm;
+	const ranges = [...report.matchAll(marker)].map((m) => m[2] ?? m[3]);
+	if (!ranges.length) return report;
+	const rows = measurePhases(trace, selection, ranges);
+	let i = 0;
+	return report.replace(marker, (_mark, prefix, _range, handwritten) => {
+		const row = rows[i++];
+		return `${prefix}${row.turns} | ${formatDuration(row.workingMs)}${handwritten ? " " : ""}`;
+	});
 }
 
 /** Reject a draft the reader could not use. Wording and judgment stay with the model. */
@@ -297,7 +365,11 @@ export async function reviewSession(input: ReviewInput): Promise<SessionReview> 
 		parameters: {
 			type: "object",
 			properties: {
-				report: { type: "string", description: "The complete review, starting with a level-one heading." },
+				report: {
+					type: "string",
+					description:
+						"The complete review, starting with a level-one heading. Start each phase row with | {{phase:1-12}} | to insert turn range and working time. Cover selected turns once in order.",
+				},
 				...scopeProperties,
 				scopeNote: {
 					type: ["string", "null"],
@@ -309,7 +381,7 @@ export async function reviewSession(input: ReviewInput): Promise<SessionReview> 
 		execute: async (_id: string, params: unknown) => {
 			const draft = params as { report: string; turns?: string; exclude?: string; scopeNote?: string | null };
 			const selection = selectTurns(trace, draft.turns, draft.exclude);
-			const report = cleanMarkdown(draft.report.trim());
+			const report = fillPhases(cleanMarkdown(draft.report.trim()), trace, selection);
 			const scopeNote = sanitizeTerminalText((draft.scopeNote ?? "").replace(/\s+/g, " ").trim());
 			checkReport(report, trace.turns);
 			if ((selection.turns || selection.exclude) && !scopeNote)
