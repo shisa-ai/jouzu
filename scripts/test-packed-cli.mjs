@@ -252,6 +252,36 @@ function assertPackedSurfaces(installedCli, probe, cwd, env, profile) {
 	assert.equal(rpcResponse(result.stdout, "commands").success, true);
 }
 
+async function assertPackedPiDependencies(root) {
+	const pi = resolve(root, "node_modules/@earendil-works/pi-coding-agent");
+	const fromPi = createRequire(join(pi, "package.json"));
+	const load = (name) => import(pathToFileURL(fromPi.resolve(name)).href);
+	const semver = await load("semver");
+	assert.ok(semver.satisfies(piVersion, `^${piVersion}`));
+	assert.equal(semver.valid(piVersion), piVersion);
+	assert.deepEqual((await load("yaml")).parse("tools: [read, edit]"), { tools: ["read", "edit"] });
+	const { Agent, fetch } = await load("undici");
+	const dispatcher = new Agent();
+	try {
+		assert.equal(await (await fetch("data:text/plain,packed", { dispatcher })).text(), "packed");
+	} finally {
+		await dispatcher.close();
+	}
+	for (const path of ["undici/lib/dispatcher/client.js", "semver/classes/semver.js"])
+		assert.ok(!existsSync(join(pi, "node_modules", path)));
+	for (const path of ["milo/LICENSE.md", "web/fetch/LICENSE"])
+		assert.ok(existsSync(join(pi, "node_modules/undici/lib", path)));
+	for (const owner of ["pi-coding-agent", "pi-agent-core", "pi-ai", "pi-mcp"]) {
+		const dist = resolve(pi, "..", owner, "node_modules/@earendil-works/pi-schema/dist");
+		assert.ok(!existsSync(join(dist, "compiler.js")));
+		const { compile } = await import(pathToFileURL(join(dist, "index.js")).href);
+		const { formats } = await import(pathToFileURL(join(dist, "formats/index.js")).href);
+		const validator = compile({ type: "string", format: "date" }, { formats });
+		assert.equal(validator.check("2024-02-29"), true);
+		assert.equal(validator.check("2023-02-29"), false);
+	}
+}
+
 async function assertPackedPdf(pdfRequire) {
 	const root = resolve(pdfRequire.resolve("pdf-parse"), "../..");
 	assert.equal(existsSync(join(root, "web")), false);
@@ -485,6 +515,7 @@ try {
 		assert.equal(webaioRequire.resolve("wreq-js"), jouzuRequire.resolve("wreq-js"));
 		const pdfRequire = createRequire(webaioRequire.resolve("pdf-parse"));
 		assert.equal(pdfRequire.resolve("@napi-rs/canvas"), jouzuRequire.resolve("@napi-rs/canvas"));
+		await assertPackedPiDependencies(installedRoot);
 		await assertPackedPdf(pdfRequire);
 		const png = pdfRequire("@napi-rs/canvas").createCanvas(8, 8).toBuffer("image/png");
 		assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");

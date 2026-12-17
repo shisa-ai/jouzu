@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { applyInstalledBackgroundFlow } from "./apply-background-flow.mjs";
 import { applyInstalledMultiloopWaitSkill } from "./apply-multiloop-wait-skill.mjs";
 import { applyInstalledDefuddleDiagnostics } from "./apply-webaio-defuddle-quiet.mjs";
+import { bundlePiDependencies } from "./bundle-pi-dependencies.mjs";
 import { bundleTypebox } from "./bundle-typebox.mjs";
 import { externalizeBundledCanvas } from "./canvas-package-boundary.mjs";
 import {
@@ -122,6 +123,7 @@ async function installReleaseBundle() {
 	if (!sourceOnly) {
 		externalizeBundledCanvas(cli);
 		await bundleTypebox(bundledTypeboxTarget);
+		await bundlePiDependencies(cli);
 	}
 	await applyInstalledBackgroundFlow();
 	await applyInstalledMultiloopWaitSkill();
