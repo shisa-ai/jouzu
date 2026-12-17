@@ -5,10 +5,12 @@ import {
 	createExtensionRuntime,
 	defineTool,
 	type EditToolInput,
+	type ExtensionContext,
 	ModelRuntime,
 	type ResourceLoader,
 	SessionManager,
 	SettingsManager,
+	type ToolDefinition,
 	withFileMutationQueue,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
@@ -57,20 +59,54 @@ function isolatedResources(): ResourceLoader {
 		async reload() {},
 	};
 }
-export async function sandboxSession(
-	view: Inspection | Restricted | NativeCommand | Project,
+type View = Inspection | Restricted | NativeCommand | Project;
+type Tools = ToolDefinition[];
+type Provider = { model: ReturnType<ModelRuntime["getModel"]>; modelRuntime: ModelRuntime };
+
+/** A session with exactly these tools, no discovered resources and no saved history. */
+async function openIsolated(
+	view: View,
 	paths: JouzuPaths,
-	selection?: string,
-	access: ReturnType<typeof permissions> = permissions(view, paths),
+	definitions: Tools,
+	allowed: readonly string[],
+	{ model, modelRuntime }: Provider,
+) {
+	const names = definitions.map((tool) => tool.name);
+	const matches = (actual: string[]) =>
+		actual.length === allowed.length && allowed.every((name) => actual.includes(name));
+	if (!matches(names)) throw new Error("SANDBOX_TOOL_MISMATCH");
+	const { session } = await createAgentSession({
+		cwd: view.root,
+		agentDir: paths.agentDir,
+		modelRuntime,
+		model,
+		resourceLoader: isolatedResources(),
+		settingsManager: SettingsManager.inMemory(),
+		sessionManager: SessionManager.inMemory(view.root),
+		tools: names,
+		customTools: definitions,
+	});
+	if (!matches(session.getActiveToolNames()) || !matches(session.getCallableToolNames())) {
+		await session.dispose();
+		throw new Error("SANDBOX_TOOL_MISMATCH");
+	}
+	return session;
+}
+
+/** The tools a sandbox profile gives the model, for any session that hosts them. */
+export function sandboxTools(
+	view: View,
+	paths: JouzuPaths,
+	access: ReturnType<typeof permissions>,
+	provider: (ctx: ExtensionContext) => Promise<Provider>,
 ) {
 	const project = "projectMode" in view;
-	type Tools = import("@earendil-works/pi-coding-agent").ToolDefinition[];
 	function inspectionTools(child: boolean): Tools {
 		const shared = !child && "shared" in view ? view.shared : undefined;
 		const roots = !child && "readRoots" in view ? view.readRoots : [];
 		const hint =
 			project && !child
-				? " Use canonical absolute paths outside the project. Access requires user approval."
+				? " Use canonical absolute paths outside the project. Jouzu asks the user first when the approval mode requires it."
 				: roots.length
 					? ` Additional read-only directories (use absolute paths): ${JSON.stringify(roots.map((input) => input.root))}.`
 					: "";
@@ -286,14 +322,16 @@ export async function sandboxSession(
 				name: edit,
 				label: edit,
 				description: project
-					? "Edit one existing text file using unique, non-overlapping matches. For an external file, use its canonical absolute path. The edit requires read permission and separate local approval of the exact change."
+					? "Edit one existing text file using unique, non-overlapping matches. For an external file, use its canonical absolute path. Jouzu asks the user first when the approval mode requires it."
 					: "Make targeted persistent edits to one existing project text file. Match unique, non-overlapping text in the original file.",
 				parameters: createEditTool("/").parameters,
 				async execute(id, input, signal) {
 					const { path, edits } = input;
 					await access.record(edit, input, (attribute) =>
 						withFileMutationQueue(queue, async () => {
-							if (project && target(view.root, path, true).external) checkEditBudget(edits);
+							// A change the user will not be shown needs no preview, so its size is not limited.
+							if (project && target(view.root, path, true).external && !(await access.covers("write", path)))
+								checkEditBudget(edits);
 							const transform = (original: Buffer) => applyEdits(id, original, edits, signal);
 							if (project) await access.change(path, transform, signal, attribute);
 							else await view.edit(path, transform, signal);
@@ -307,7 +345,7 @@ export async function sandboxSession(
 				name: write,
 				label: write,
 				description: project
-					? "Create or replace one text file in an existing directory. Use an absolute path for an external change and wait for local approval."
+					? "Create or replace one text file in an existing directory. Use an absolute path for a file outside the project. Jouzu asks the user first when the approval mode requires it."
 					: "Create or replace a project text file, creating missing parent directories. Changes persist on the host.",
 				parameters: Type.Object({ path: Type.String(), content: Type.String() }),
 				async execute(_id, { path, content }, signal) {
@@ -358,37 +396,7 @@ export async function sandboxSession(
 			}),
 		);
 	}
-	const modelRuntime = await ModelRuntime.create({
-		authPath: join(paths.agentDir, "auth.json"),
-		modelsPath: join(paths.agentDir, "models.json"),
-	});
-	const split = selection?.indexOf("/") ?? -1;
-	const model =
-		selection && split > 0 ? modelRuntime.getModel(selection.slice(0, split), selection.slice(split + 1)) : undefined;
-	if (selection && !model) throw new Error("SANDBOX_UNKNOWN_MODEL");
-	async function open(definitions: Tools, allowed: readonly string[]) {
-		const names = definitions.map((tool) => tool.name);
-		const matches = (actual: string[]) =>
-			actual.length === allowed.length && allowed.every((name) => actual.includes(name));
-		if (!matches(names)) throw new Error("SANDBOX_TOOL_MISMATCH");
-		const { session } = await createAgentSession({
-			cwd: view.root,
-			agentDir: paths.agentDir,
-			modelRuntime,
-			model,
-			resourceLoader: isolatedResources(),
-			settingsManager: SettingsManager.inMemory(),
-			sessionManager: SessionManager.inMemory(view.root),
-			tools: names,
-			customTools: definitions,
-		});
-		if (!matches(session.getActiveToolNames()) || !matches(session.getCallableToolNames())) {
-			await session.dispose();
-			throw new Error("SANDBOX_TOOL_MISMATCH");
-		}
-		return session;
-	}
-	if (access.reviewer === "read" && model) {
+	if (access.reviewer === "read") {
 		let busy = false;
 		const name = "workspace_review";
 		tools.push(
@@ -398,13 +406,15 @@ export async function sandboxSession(
 				description:
 					"Ask a fresh read-only reviewer using the same model to inspect project files. Supply a self-contained task. No parent history or external file grants are inherited.",
 				parameters: Type.Object({ task: Type.String({ minLength: 1, maxLength: 16000 }) }),
-				async execute(_id, { task }, signal) {
+				async execute(_id, { task }, signal, _update, ctx) {
 					const text = await access.record(name, { task }, async () => {
 						if (busy) throw new Error("SANDBOX_REVIEW_BUSY");
 						if (signal?.aborted) throw new Error("SANDBOX_CANCELLED");
 						busy = true;
 						try {
-							const child = await open(inspectionTools(true), access.reviewerTools);
+							const reviewer = await provider(ctx);
+							if (!reviewer.model) throw new Error("SANDBOX_UNKNOWN_MODEL");
+							const child = await openIsolated(view, paths, inspectionTools(true), access.reviewerTools, reviewer);
 							const limit = AbortSignal.timeout(120000);
 							const stop = signal ? AbortSignal.any([signal, limit]) : limit;
 							const cancel = () => child.agent.abort();
@@ -434,7 +444,28 @@ export async function sandboxSession(
 			}),
 		);
 	}
-	const session = await open(tools, access.tools);
+	return { tools, jobs };
+}
+
+export const loadModels = (paths: JouzuPaths) =>
+	ModelRuntime.create({
+		authPath: join(paths.agentDir, "auth.json"),
+		modelsPath: join(paths.agentDir, "models.json"),
+	});
+
+export async function sandboxSession(
+	view: View,
+	paths: JouzuPaths,
+	selection?: string,
+	access: ReturnType<typeof permissions> = permissions(view, paths),
+) {
+	const modelRuntime = await loadModels(paths);
+	const split = selection?.indexOf("/") ?? -1;
+	const model =
+		selection && split > 0 ? modelRuntime.getModel(selection.slice(0, split), selection.slice(split + 1)) : undefined;
+	if (selection && !model) throw new Error("SANDBOX_UNKNOWN_MODEL");
+	const { tools, jobs } = sandboxTools(view, paths, access, async () => ({ model, modelRuntime }));
+	const session = await openIsolated(view, paths, tools, access.tools, { model, modelRuntime });
 	if (jobs)
 		session.agent.subscribe(async (event) => {
 			if (event.type === "agent_end") await jobs.finish();

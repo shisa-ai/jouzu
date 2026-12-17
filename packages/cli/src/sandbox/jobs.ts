@@ -6,7 +6,7 @@ interface Job {
 	controller: AbortController;
 	result: Promise<{ id: string; state: string; output?: string; error?: string }>;
 }
-interface Request {
+export interface JobRequest {
 	action: string;
 	command?: string;
 	network?: "off";
@@ -16,7 +16,7 @@ interface Request {
 // Jobs only retain an operation on the current view, never a separate execution backend.
 export function turnJobs(view: Restricted, access: ReturnType<typeof permissions>) {
 	const jobs = new Map<string, Job>();
-	async function request(input: Request, signal?: AbortSignal) {
+	async function request(input: JobRequest, signal?: AbortSignal) {
 		const { action, command, id, network } = input;
 		if (action === "start" && command?.trim() && id === undefined) {
 			if (signal?.aborted) throw new Error("SANDBOX_CANCELLED");

@@ -2,40 +2,84 @@
 
 Sandboxing is an **opt-in preview**. Leave `JOUZU_SANDBOX` unset or set it to `off` for an ordinary launch. If you request a profile on a system that cannot enforce it, Jouzu stops rather than starting an ordinary session.
 
-Choose a profile before starting a session. `inspect` provides read-only project tools. `restricted` adds offline commands on Linux, macOS and Windows. Choose `project` for persistent edits on all three systems and interactive approval outside the launch directory. `workspace` requires Linux.
+Choose a profile before starting a session. `inspect` provides read-only project tools. `restricted` adds offline commands on Linux, macOS and Windows. Choose `project` for persistent edits on all three systems and a say in what the agent may use outside the launch directory. `workspace` requires Linux.
 
 | `JOUZU_SANDBOX` | Main agent file access by default | Shell network by default |
 | --- | --- | --- |
 | `inspect` | Read the project | No shell |
 | `restricted` | Read the project; run commands in disposable storage; edit the project on Linux only | Off |
-| `project` | Read and edit the launch directory; ask before external file operations | Off |
+| `project` | Read and edit the launch directory; read other eligible folders; ask before changing files outside the project | Off |
 | `workspace` | Read the project and its parent directory tree; edit only the project | Public IPv4 via a port 443 proxy |
 
-## Ask before accessing files outside the project
+## Work in one project and approve outside changes
 
 Start in the directory you want the agent to edit. Jouzu uses that directory, not the enclosing Git repository. On Linux or macOS:
 
 ```sh
 JOUZU_SANDBOX=project jz --sandbox-status
-JOUZU_SANDBOX=project jz --model provider/id --interactive
+JOUZU_SANDBOX=project jz
 ```
 
-In Windows PowerShell, set `$env:JOUZU_SANDBOX = 'project'` and run the same `jz` commands without the prefix. Use `Remove-Item Env:JOUZU_SANDBOX` afterward to return to the default. Replace `provider/id` with your model. Check `root` before sending a prompt. Use `/permissions` to review the tools and read grants.
+In Windows PowerShell, set `$env:JOUZU_SANDBOX = 'project'` and run the same `jz` commands without the prefix. Use `Remove-Item Env:JOUZU_SANDBOX` afterward to return to the default. Check `root` in the status before sending a prompt.
 
-The main agent can read and edit eligible project text files without prompting. File changes persist. Use existing parent directories. For a file elsewhere, give its exact absolute path without links or `..`. The parent directory must qualify as an inspection root. Jouzu refuses files directly in your home directory, directly in `/tmp` on Linux, or directly in a top-level directory on Windows or macOS. Use a dedicated subdirectory outside system folders and Jouzu storage. Protected names include `.env`, `.ssh`, `.gemini`, `.terraform.d` and `gradle.properties`. Name checks cannot detect every secret.
+This opens the regular Jouzu interface, with `/model`, themes, saved sessions and `/resume`. The agent gets only the sandbox's file tools and an offline shell. It can read and edit eligible project text files without asking, and those changes persist.
 
-`--interactive` uses a line prompt. It shows the assistant’s text before tool calls, tool names and approval questions, not a live transcript. Parallel requests wait their turn. Each question has two minutes from when it appears. Leave the answer blank to deny it; a wrong code also denies it. To tell the model why, enter `deny` and a short reason, for example `deny use the fixture in tests instead`. The reason goes to the model provider, not the audit log. Ctrl+C stops the turn and closes the session.
+### Choose when Jouzu asks
 
-- **Read:** Type the displayed code to allow one read. To reuse that version, type the code, a space and `session`, `project` or `global`. See [read grant scopes](#grant-one-additional-file). File contents can reach the model provider.
-- **List:** The code shares names in one directory once. It does not grant access to the files.
-- **Create or replace:** Review the path and the proposed change. Jouzu reads the original locally for comparison without granting the model a read. Type the code to apply only this change.
-- **Targeted edit:** Matching text can reveal file contents, so Jouzu first checks for read permission and asks if needed. The change still needs its own confirmation.
+The approval mode covers files outside the project. The status line shows it, for example `/mode auto-read`.
 
-The preview marks removed lines with `-` and additions with `+`. It omits unchanged lines before and after the change. `/dev/null` means a new file. Jouzu checks the combined size of the requested matches and replacements before asking for a read. The limit is 64 KiB. The final preview, including lines between edits, must fit within 64 KiB of source text and 1,000 rows. Split large changes into smaller edits. Cancellation before final confirmation stops the change. Once Jouzu tells the native helper to publish, it waits for the result. Check the file before retrying an interrupted change.
+| Mode | Reading outside the project | Changing files outside the project |
+| --- | --- | --- |
+| `ask` | Asks | Asks |
+| `auto-read` (default) | Allowed | Asks |
+| `auto` | Allowed | Allowed |
+| `deny` | Refused, including saved access | Refused, including saved access |
 
-These rules apply inside and outside the project: Linux and macOS create files with owner-only permissions and retain ordinary permission bits on replacement. Windows uses directory permissions for new files and copies the existing file’s access list on replacement. Other metadata can change. Avoid concurrent edits: revision checks are not a lock against other processes.
+Type `/mode` to choose from a list, or `/mode auto` to switch directly. The mode lasts until you close Jouzu. To start in another mode, set `JOUZU_SANDBOX_APPROVAL`, for example `JOUZU_SANDBOX_APPROVAL=ask`.
 
-Print, RPC and editor sessions cannot approve requests. Preapprove exact reads or expect denial. Protected paths remain blocked. The reviewer cannot ask. The offline shell uses the `restricted` command backend for your system, without extra roots, shared inputs, Git integration or MCP servers. File grants do not mount paths in the shell. The model can still copy text it has already read into a command or message. The policy governs model tools, not Jouzu's own configuration, provider requests or private state.
+**In `auto`, the agent can change files in other repositories without showing you first.** File contents it reads can reach the model provider in any mode.
+
+### Answer a question
+
+Use the arrow keys and Enter to choose an answer, or Esc to deny. The question waits until you answer.
+
+- **Allow once** applies to this request only.
+- **This file** and **this folder** are saved for this project until you remove them. A folder covers its subfolders and files created later. Allowing changes also allows reading. Press ← or → on a folder answer to choose a parent folder instead.
+- **In every project** saves read access to a folder for all projects. Change access is saved for one project at a time.
+- **Switch to `auto-read`** or **`auto`** changes the mode and allows the request.
+- **Deny and tell the agent why** sends your reason to the model provider. The audit log does not record it.
+
+Requests that arrive together wait in line. An answer also settles any waiting request it covers.
+
+For a change, the dialog shows removed lines with `-` and additions with `+`. Page Up and Page Down scroll. `/dev/null` means a new file. A change that needs a question must fit within 64 KiB of source text and 1,000 rows, so split a larger change into smaller edits or allow the file first. If the file changes while the question is open, Jouzu refuses the request.
+
+`/permissions` lists saved access and removes the entry you select. From a shell, `jz --sandbox-status` lists the same entries under `savedAccess`, and `jz --sandbox-revoke ID` removes one. Saved access belongs to the folder that existed when you allowed it. If you delete the folder and create another with the same name, Jouzu asks again.
+
+### What stays blocked
+
+These limits apply in every mode, including `auto`:
+
+- Protected names such as `.env`, `.ssh`, `.git`, `.gemini`, `.terraform.d` and `gradle.properties`. Name checks cannot detect every secret.
+- Jouzu's own configuration and state, links, and paths containing `..`.
+- Files directly in your home directory, directly in `/tmp` on Linux, or directly in a top-level directory on Windows or macOS. Use a dedicated subdirectory outside system folders.
+
+The shell uses the `restricted` command backend for your system, without extra roots, shared inputs, Git integration or MCP servers. **Saved access does not reach the shell:** commands cannot see files outside the project, and file changes made by commands are discarded. The model can still copy text it has already read into a command or message.
+
+Jouzu turns off features that run outside these limits: `!` commands, child agents, background tasks, MCP servers, codemode, computer use, skills, and extensions you installed. It refuses `--extension`, `--tools`, `--skill` and `--approve`, ignores the project's `.pi` folder, and closes the session if an unexpected tool appears. `/resume` opens sessions from this project only.
+
+Jouzu itself still reads `AGENTS.md` and `CLAUDE.md` from the project and its parent folders at startup, in every mode, and sends them to the model provider. The policy governs the model's tools, not Jouzu's configuration, provider requests or private state.
+
+### Use the project profile without the interface
+
+Print, RPC and editor sessions cannot ask questions. They follow the same mode and saved access, and refuse a request that would need an answer with `SANDBOX_APPROVAL_REQUIRED`. With the default `auto-read`, they can read eligible files outside the project. Set `JOUZU_SANDBOX_APPROVAL=ask` to limit them to saved access, or `deny` to keep them inside the project:
+
+```sh
+JOUZU_SANDBOX=project JOUZU_SANDBOX_APPROVAL=deny jz --model provider/id -p 'Summarize the project'
+```
+
+### File changes
+
+These rules apply inside and outside the project. Linux and macOS create files with owner-only permissions and retain ordinary permission bits on replacement. Windows uses directory permissions for new files and copies the existing file’s access list on replacement. Other metadata can change. Outside the project, the parent directory must exist. Avoid concurrent edits: revision checks are not a lock against other processes. Once Jouzu tells the native helper on Windows or macOS to publish a change, it waits for the result. Check the file before retrying an interrupted change.
 
 ## Inspect a project on Windows or macOS
 

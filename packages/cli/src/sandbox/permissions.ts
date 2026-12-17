@@ -5,8 +5,10 @@ import { realpath } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import type { JouzuPaths } from "../paths.js";
 import { ensurePrivateDirectory, writeFilePrivateAtomic, writeFilePrivateExclusive } from "../private-fs.js";
+import { type Access, type ApprovalMode, modeAllows, startingApprovalMode } from "./approval-mode.js";
 import { type Inspection, openInspection } from "./inspect.js";
-import { type Approval, approvalStopped, type Change, fileVersion, pinned, projectPolicy, target } from "./project.js";
+import { anchor, grantCovers, lasting, type PathGrant, pathGrants } from "./path-grants.js";
+import { type Approval, type Change, type Decision, fileVersion, pinned, projectPolicy, target } from "./project.js";
 
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 // Older lossy decoders could produce U+FFFD from invalid bytes. Keep unambiguous approvals valid.
@@ -24,8 +26,10 @@ interface Grant {
 	settings: string;
 	expires: number;
 }
+/** What allowed an operation: a saved grant, or the approval mode, which has no grant ID. */
+type Source = { id?: string; scope: string };
 // Only nested approval and grant receipts share the enclosing tool's operation ID.
-const operations = new AsyncLocalStorage<{ id: string; grant?: Grant; interactive?: boolean }>();
+const operations = new AsyncLocalStorage<{ id: string; grant?: Source; interactive?: boolean }>();
 const denied = () => new Error("SANDBOX_PATH_DENIED");
 const idPattern = /^[0-9a-f-]{36}$/;
 
@@ -44,7 +48,11 @@ export function permissions(
 ) {
 	if (reviewer !== "off" && reviewer !== "read") throw new Error("SANDBOX_INVALID_REVIEWER");
 	const session = randomUUID();
-	const boundary = view.projectMode && view.lifetime ? projectPolicy(view, paths, view.lifetime) : undefined;
+	const boundary =
+		view.projectMode && view.lifetime ? projectPolicy(view, paths, view.lifetime, { covers, settle }) : undefined;
+	let mode: ApprovalMode = boundary ? startingApprovalMode() : "deny";
+	const modeListeners = new Set<(mode: ApprovalMode) => void>();
+	const access = pathGrants(paths, digest([view.root, lasting(view.identity)]));
 	const projectOnly = process.platform !== "linux" && !boundary;
 	const native = "nativeCommand" in view && "backend" in view;
 	const profile: Profile = boundary
@@ -184,6 +192,15 @@ export function permissions(
 	}
 	function revoke(id: string, targetProfile: Profile = profile) {
 		if (!idPattern.test(id)) throw denied();
+		const path = targetProfile === "project" ? access.remove(id) : undefined;
+		if (path) {
+			try {
+				begin("revoke_access", { id })("success", path);
+			} catch {
+				/* Access has already been removed. */
+			}
+			return;
+		}
 		const entry = (targetProfile === profile ? temporary.get(id) : undefined) ?? saved(id, targetProfile)[0];
 		if (!entry) throw denied();
 		remove(entry);
@@ -194,14 +211,74 @@ export function permissions(
 			/* Access has already been removed. */
 		}
 	}
-	async function read(path: string, attribution?: (rule: Grant) => void, signal?: AbortSignal) {
+	async function read(path: string, attribution?: (rule: Source) => void, signal?: AbortSignal) {
 		if (projectOnly || (boundary && !target(view.root, path).external)) return view.read(path);
 		const file = resolve(view.root, path);
 		if (file === view.root || file.startsWith(`${view.root}/`)) return view.read(path);
 		const run = () => readExternal(file, attribution, signal);
-		return boundary ? boundary.enqueue(signal, run) : run();
+		// Files that are already allowed do not wait behind an open question.
+		if (!boundary || (await covers("read", file))) return run();
+		return boundary.enqueue(signal, run);
 	}
-	async function readExternal(file: string, attribution?: (rule: Grant) => void, signal?: AbortSignal) {
+	/** Checked again whenever a queued request reaches the front, so one answer can settle several. */
+	async function authority(kind: Access, file: string): Promise<Source | undefined> {
+		if (mode === "deny") throw new Error("SANDBOX_EXTERNAL_DISABLED");
+		if (modeAllows(mode, kind)) return { scope: "mode" };
+		for (const grant of access.list()) {
+			if (!grantCovers(grant, kind, file)) continue;
+			const folder = await pinned(anchor(grant), paths).catch(() => undefined);
+			if (!folder) continue;
+			await folder.close();
+			if (lasting(folder.identity) === grant.folder) return grant;
+		}
+	}
+	async function covers(kind: Access, file: string) {
+		const source = await authority(kind, file);
+		const operation = operations.getStore();
+		if (source && operation) operation.grant = source;
+		return source !== undefined;
+	}
+	/** Put the user's answer into effect. The interface offers choices; this decides whether they apply. */
+	async function settle(decision: Decision, kind: Access, file: string) {
+		if (decision === "once") return;
+		if ("mode" in decision) {
+			if (!modeAllows(decision.mode, kind)) throw denied();
+			await setMode(decision.mode);
+			return;
+		}
+		const { kind: shape, path, scope } = decision;
+		if (!grantCovers({ kind: shape, access: kind, path }, kind, file)) throw denied();
+		// Changing files in every project is never saved by one answer.
+		if (scope === "global" && kind !== "read") throw denied();
+		const folder = await pinned(anchor({ kind: shape, path }), paths);
+		await folder.close();
+		const finish = begin(`grant_${kind}`, { scope, kind: shape, path });
+		let saved: PathGrant;
+		try {
+			saved = access.add({ scope, kind: shape, access: kind, path, folder: lasting(folder.identity) });
+		} catch (error) {
+			finish("failed", undefined, undefined, error);
+			throw error;
+		}
+		finish("success", saved);
+		const operation = operations.getStore();
+		if (operation) operation.grant = saved;
+	}
+	async function setMode(next: ApprovalMode) {
+		if (!boundary) throw denied();
+		if (next === mode) return;
+		await record("approval_mode", { mode: next }, async () => {
+			mode = next;
+			return next;
+		});
+		for (const listener of modeListeners) listener(next);
+	}
+	async function readExternal(file: string, attribution?: (rule: Source) => void, signal?: AbortSignal) {
+		if (boundary && (await covers("read", file))) {
+			const value = await external(file);
+			if (signal?.aborted || view.lifetime?.aborted) throw new Error("SANDBOX_CANCELLED");
+			return value;
+		}
 		const candidates = rules().filter((entry) => entry.active && entry.file === file);
 		const value = candidates.length ? await external(file) : undefined;
 		const content = value === undefined ? undefined : textDigest(value);
@@ -214,13 +291,11 @@ export function permissions(
 				if ((await realpath(file).catch(() => null)) !== file) throw denied();
 				const version = await fileVersion(file);
 				if (version === null) throw denied();
-				const scope = await boundary.ask({ action: "read", path: file }, signal);
+				const answer = await boundary.ask({ action: "read", path: file }, signal);
 				const value = await parent.read(file);
 				if ((await fileVersion(file)) !== version) throw denied();
-				if (signal?.aborted || view.lifetime?.aborted) throw denied();
-				const rule = await grant(scope, file, textDigest(value), signal);
-				if (scope === "once") temporary.delete(rule.id);
-				attribution?.(rule);
+				if (signal?.aborted || view.lifetime?.aborted) throw new Error("SANDBOX_CANCELLED");
+				await settle(answer, "read", file);
 				return value;
 			} finally {
 				await parent.close();
@@ -269,6 +344,7 @@ export function permissions(
 			profile: revoked?.profile ?? profile,
 			policy: revoked ? digest([revoked.settings, project]) : policy,
 			tool,
+			...(boundary ? { approvalMode: mode } : {}),
 			input: digest(input),
 			stdoutTarget:
 				tool === "workspace_shell" &&
@@ -288,10 +364,11 @@ export function permissions(
 			backend,
 		};
 		writeFilePrivateExclusive(path, JSON.stringify({ ...base, outcome: "pending" }), paths.stateDir);
-		return (outcome: string, rule?: Grant, result?: string, error?: unknown) => {
-			const source = tool.startsWith("approve_")
-					? "interactive"
-					: (rule?.scope ?? (operation?.interactive ? "interactive" : "profile")),
+		return (outcome: string, rule?: Source, result?: string, error?: unknown) => {
+			const source =
+					tool.startsWith("approve_") || (operation?.interactive && rule?.scope === "mode")
+						? "interactive"
+						: (rule?.scope ?? (operation?.interactive ? "interactive" : "profile")),
 				grantId = rule?.id;
 			const raw = error instanceof Error ? error.message : "";
 			const message = raw.startsWith("SANDBOX_APPROVAL_DECLINED:") ? "SANDBOX_APPROVAL_DECLINED" : raw;
@@ -302,7 +379,7 @@ export function permissions(
 				"SANDBOX_INELIGIBLE_DIRECTORY",
 				"SANDBOX_APPROVAL_REQUIRED",
 				"SANDBOX_APPROVAL_DECLINED",
-				"SANDBOX_APPROVAL_TIMEOUT",
+				"SANDBOX_EXTERNAL_DISABLED",
 				"SANDBOX_PREVIEW_TOO_LARGE",
 			].includes(message);
 			if (denial) outcome = "denied";
@@ -337,7 +414,7 @@ export function permissions(
 			}
 		};
 	}
-	async function record<T>(tool: string, input: unknown, execute: (attribute: (grant: Grant) => void) => Promise<T>) {
+	async function record<T>(tool: string, input: unknown, execute: (attribute: (grant: Source) => void) => Promise<T>) {
 		const approval = tool.startsWith("approve_");
 		const operation = (approval && operations.getStore()) || { id: randomUUID() };
 		if (approval) operation.interactive = true;
@@ -362,15 +439,14 @@ export function permissions(
 				? (request, signal) =>
 						record(`approve_${request.action}`, request, async () => {
 							const decision = await channel(request, signal);
-							if (signal.aborted) throw approvalStopped(signal);
-							if (!decision || (request.action !== "read" && decision !== "once"))
-								throw new Error("SANDBOX_APPROVAL_DECLINED");
+							if (signal.aborted) throw new Error("SANDBOX_CANCELLED");
+							if (!decision) throw new Error("SANDBOX_APPROVAL_DECLINED");
 							return decision;
 						})
 				: undefined,
 		);
 	}
-	async function change(path: string, change: Change, signal?: AbortSignal, attribute?: (rule: Grant) => void) {
+	async function change(path: string, change: Change, signal?: AbortSignal, attribute?: (rule: Source) => void) {
 		if (!boundary) throw denied();
 		return boundary.change(path, change, (file) => read(file, attribute, signal), signal);
 	}
@@ -388,6 +464,15 @@ export function permissions(
 		reviewerTools,
 		setApproval,
 		change,
+		/** Saved answers for files and folders outside the project. */
+		access: () => (boundary ? access.list() : []),
+		covers,
+		mode: () => mode,
+		setMode,
+		onMode(listener: (mode: ApprovalMode) => void) {
+			modeListeners.add(listener);
+			return () => modeListeners.delete(listener);
+		},
 		list: boundary?.list ?? view.list,
 		root: view.root,
 	};

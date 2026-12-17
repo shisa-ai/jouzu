@@ -30,14 +30,14 @@
 	{
 		"file": "packages/cli/src/sandbox/pi.ts",
 		"kind": "conditional-branch",
-		"text": " Use canonical absolute paths outside the project. Access requires user approval.",
+		"text": " Use canonical absolute paths outside the project. Jouzu asks the user first when the approval mode requires it.",
 		"category": "model-facing",
 		"reason": "Explains external paths to the model in project file tool descriptions."
 	},
 	{
 		"file": "packages/cli/src/sandbox/pi.ts",
 		"kind": "conditional-branch",
-		"text": "Edit one existing text file using unique, non-overlapping matches. For an external file, use its canonical absolute path. The edit requires read permission and separate local approval of the exact change.",
+		"text": "Edit one existing text file using unique, non-overlapping matches. For an external file, use its canonical absolute path. Jouzu asks the user first when the approval mode requires it.",
 		"category": "model-facing",
 		"reason": "Describes project edits and external approvals to the model."
 	},
@@ -51,7 +51,7 @@
 	{
 		"file": "packages/cli/src/sandbox/pi.ts",
 		"kind": "conditional-branch",
-		"text": "Create or replace one text file in an existing directory. Use an absolute path for an external change and wait for local approval.",
+		"text": "Create or replace one text file in an existing directory. Use an absolute path for a file outside the project. Jouzu asks the user first when the approval mode requires it.",
 		"category": "model-facing",
 		"reason": "Describes the project write tool to the model."
 	},

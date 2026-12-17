@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { lstat, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import type { JouzuPaths } from "../paths.js";
+import type { Access, ApprovalMode } from "./approval-mode.js";
 import { type Inspection, openInspection, openWorkspace, privateName, readOnlyName } from "./inspect.js";
 import { openNativeCommand, validateOfflineSettings } from "./native-command.js";
 import { nativePrivateName, publishNative } from "./native-inspect.js";
@@ -10,25 +11,38 @@ import { openRestricted } from "./restricted.js";
 
 const denied = () => new Error("SANDBOX_PATH_DENIED");
 const invalid = () => new Error("SANDBOX_INVALID_PATH");
-export function approvalStopped(signal: AbortSignal) {
-	return new Error(signal.reason?.name === "TimeoutError" ? "SANDBOX_APPROVAL_TIMEOUT" : "SANDBOX_CANCELLED");
-}
+const cancelled = () => new Error("SANDBOX_CANCELLED");
 const win = process.platform === "win32";
-export type Decision = "once" | "session" | "project" | "global";
+/** One use, a saved answer for a path, or a mode that also answers later requests. */
+export type Decision =
+	| "once"
+	| { kind: "file" | "folder"; path: string; scope: "project" | "global" }
+	| { mode: Extract<ApprovalMode, "auto-read" | "auto"> };
 export type Request = {
 	action: "read" | "list" | "write" | "edit";
 	path: string;
 	root: string;
+	/** Folders the user can allow, nearest first. */
+	folders: readonly string[];
 	before?: string | null;
 	after?: string;
 };
 export type Approval = (request: Readonly<Request>, signal: AbortSignal) => Promise<Decision | undefined>;
 export type Change = string | ((original: Buffer) => Promise<string>);
+export interface Authority {
+	/** Whether the mode or a saved answer already allows this. Throws when external access is off. */
+	covers(access: Access, path: string): Promise<boolean>;
+	settle(decision: Decision, access: Access, path: string): Promise<void>;
+}
+/** A folder grant can widen to a parent folder, such as the root of another repository. */
+const maxFolders = 6;
 
 export async function openProject(directory: string, paths: JouzuPaths) {
-	if (process.platform === "linux") validateOfflineSettings();
+	if (process.platform === "linux") validateOfflineSettings(true);
 	const view =
-		process.platform === "linux" ? await openRestricted(directory, paths) : await openNativeCommand(directory, paths);
+		process.platform === "linux"
+			? await openRestricted(directory, paths)
+			: await openNativeCommand(directory, paths, true);
 	const lifetime = new AbortController();
 	return {
 		...view,
@@ -102,17 +116,17 @@ async function verify(view: Inspection, paths: JouzuPaths) {
 	}
 }
 
-export function projectPolicy(view: Inspection, paths: JouzuPaths, lifetime: AbortSignal) {
+export function projectPolicy(view: Inspection, paths: JouzuPaths, lifetime: AbortSignal, authority: Authority) {
 	let prompt: Approval | undefined;
 	let tail = Promise.resolve();
-	// Queue the entire decision, including saving a read grant, so the next
-	// request can reuse it. Waiting in line does not spend the user's timeout.
+	// Queue the entire decision, including saving it, so one answer can settle
+	// every waiting request it covers.
 	function enqueue<T>(signal: AbortSignal | undefined, run: () => Promise<T>) {
 		const channel = prompt;
 		const stop = signal ? AbortSignal.any([signal, lifetime]) : lifetime;
-		if (stop.aborted) return Promise.reject<T>(approvalStopped(stop));
+		if (stop.aborted) return Promise.reject<T>(cancelled());
 		return new Promise<T>((resolve, reject) => {
-			const cancel = () => reject(approvalStopped(stop));
+			const cancel = () => reject(cancelled());
 			stop.addEventListener("abort", cancel, { once: true });
 			tail = tail.then(async () => {
 				stop.removeEventListener("abort", cancel);
@@ -127,29 +141,45 @@ export function projectPolicy(view: Inspection, paths: JouzuPaths, lifetime: Abo
 			});
 		});
 	}
-	async function ask(request: Omit<Request, "root">, signal?: AbortSignal) {
+	async function eligible(folder: string) {
+		const folders: string[] = [];
+		for (let at = folder; folders.length < maxFolders; at = dirname(at)) {
+			const handle = await pinned(at, paths).catch(() => undefined);
+			if (!handle) break;
+			await handle.close();
+			folders.push(at);
+		}
+		return folders;
+	}
+	async function ask(request: Omit<Request, "root" | "folders">, signal?: AbortSignal) {
 		const channel = prompt;
 		if (!channel) throw new Error("SANDBOX_APPROVAL_REQUIRED");
 		await verify(view, paths);
-		const stop = AbortSignal.any([lifetime, AbortSignal.timeout(120000), ...(signal ? [signal] : [])]);
-		if (stop.aborted) throw approvalStopped(stop);
-		const answer = await channel(Object.freeze({ ...request, root: view.root }), stop);
-		if (stop.aborted) throw approvalStopped(stop);
-		if (!answer || channel !== prompt || (request.action !== "read" && answer !== "once")) throw denied();
+		const stop = signal ? AbortSignal.any([lifetime, signal]) : lifetime;
+		const folders = await eligible(request.action === "list" ? request.path : dirname(request.path));
+		if (stop.aborted) throw cancelled();
+		const answer = await channel(Object.freeze({ ...request, root: view.root, folders }), stop);
+		if (stop.aborted) throw cancelled();
+		if (!answer || channel !== prompt) throw denied();
 		await verify(view, paths);
-		if (stop.aborted) throw approvalStopped(stop);
+		if (stop.aborted) throw cancelled();
 		return answer;
 	}
 	async function list(path: string, signal?: AbortSignal) {
 		const { file, external } = target(view.root, path);
 		if (!external) return view.list(path);
-		if (!prompt) throw new Error("SANDBOX_APPROVAL_REQUIRED");
+		const covered = await authority.covers("read", file);
+		if (!covered && !prompt) throw new Error("SANDBOX_APPROVAL_REQUIRED");
 		const other = await pinned(file, paths);
 		try {
-			await enqueue(signal, () => ask({ action: "list", path: file }, signal));
+			if (!covered)
+				await enqueue(signal, async () => {
+					if (await authority.covers("read", file)) return;
+					await authority.settle(await ask({ action: "list", path: file }, signal), "read", file);
+				});
 			await verify(other, paths);
 			const names = await other.list(".");
-			if (signal?.aborted || lifetime.aborted) throw denied();
+			if (signal?.aborted || lifetime.aborted) throw cancelled();
 			return names;
 		} finally {
 			await other.close();
@@ -158,8 +188,9 @@ export function projectPolicy(view: Inspection, paths: JouzuPaths, lifetime: Abo
 	async function change(path: string, change: Change, read: (path: string) => Promise<string>, signal?: AbortSignal) {
 		const { file, external } = target(view.root, path, true);
 		const stop = signal ? AbortSignal.any([signal, lifetime]) : lifetime;
-		if (stop.aborted) throw new Error("SANDBOX_CANCELLED");
-		if (external && !prompt) throw new Error("SANDBOX_APPROVAL_REQUIRED");
+		if (stop.aborted) throw cancelled();
+		const covered = !external || (await authority.covers("write", file));
+		if (!covered && !prompt) throw new Error("SANDBOX_APPROVAL_REQUIRED");
 		const parent = external ? await pinned(dirname(file), paths) : view;
 		try {
 			// Check the parent before path-based lstat. The version is a stale-change
@@ -173,27 +204,33 @@ export function projectPolicy(view: Inspection, paths: JouzuPaths, lifetime: Abo
 				if (checked !== parent) await checked.close();
 			}
 			if (version === null && typeof change !== "string") throw denied();
-			// A replacement needs the original only for local review and comparison.
-			// Targeted edit errors can expose matches, so they still require a read grant.
-			const original =
-				version === null ? null : external && typeof change === "string" ? await parent.read(file) : await read(file);
-			if (original?.includes("\0")) throw denied();
-			const content = typeof change === "string" ? change : await change(Buffer.from(original ?? ""));
-			if (content.includes("\0") || /\p{Cs}/u.test(content) || Buffer.byteLength(content) > 4 << 20) throw denied();
-			if (external) {
-				changePreview(original, content);
+			// The original stays local: it is compared and shown to the user, not returned to the model.
+			const original = version === null ? null : await parent.read(file);
+			let content: string;
+			try {
+				if (original?.includes("\0")) throw denied();
+				content = typeof change === "string" ? change : await change(Buffer.from(original ?? ""));
+				if (content.includes("\0") || /\p{Cs}/u.test(content) || Buffer.byteLength(content) > 4 << 20) throw denied();
+				if (!covered) changePreview(original, content);
+			} catch (error) {
+				// Why an edit failed reveals whether its text is in the file, so the model
+				// learns that only with permission to read it.
+				if (external && typeof change !== "string" && !stop.aborted) await read(file);
+				throw error;
+			}
+			if (external && !(await authority.covers("write", file)))
 				await enqueue(stop, async () => {
 					await verify(parent, paths);
 					if ((await fileVersion(file)) !== version) throw denied();
-					return ask(
-						{ action: typeof change === "string" ? "write" : "edit", path: file, before: original, after: content },
-						stop,
-					);
+					if (await authority.covers("write", file)) return;
+					if (!prompt) throw new Error("SANDBOX_APPROVAL_REQUIRED");
+					const action = typeof change === "string" ? "write" : "edit";
+					const answer = await ask({ action, path: file, before: original, after: content }, stop);
+					await authority.settle(answer, "write", file);
 				});
-			}
 			await verify(parent, paths);
 			if (external && (await fileVersion(file)) !== version) throw denied();
-			if (stop.aborted) throw new Error("SANDBOX_CANCELLED");
+			if (stop.aborted) throw cancelled();
 			if (process.platform === "linux") {
 				const workspace = await openWorkspace(parent.root, paths);
 				try {

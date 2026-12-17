@@ -4,6 +4,8 @@ export interface SessionActivityInput {
 	/** Status text the multiloop extension publishes for this session, for example "multiloop: 1 running". */
 	loopStatus?: string;
 	persistent?: boolean;
+	/** The sandbox approval mode, shown while the session runs inside a project boundary. */
+	approvalMode?: string;
 	/** Child runs that are queued, starting, or running in this session. */
 	activeAgents: number;
 	/** Running background jobs the dashboard shows in place of the producer's widget. */
@@ -24,6 +26,7 @@ const LOOP_RUNNING = /\b\d+ running\b/;
  */
 export function sessionActivity(input: SessionActivityInput): SessionUiActivity | undefined {
 	const parts: string[] = [];
+	if (input.approvalMode) parts.push(`/mode ${input.approvalMode}`);
 	if (input.persistent) parts.push("/persistent");
 	const loop = input.loopStatus?.trim();
 	if (loop) parts.push(loop);

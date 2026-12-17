@@ -1,8 +1,11 @@
+import { parseJouzuArgs } from "../args.js";
 import { CatalogMessageId, catalogText } from "../cli-messages.js";
+import { isInteractivePiStartup } from "../interactive-startup.js";
 import type { CatalogBundle } from "../locale-catalog.js";
 import { loadMetadata } from "../metadata.js";
-import type { JouzuPaths } from "../paths.js";
+import { type JouzuPaths, resolveJouzuPaths } from "../paths.js";
 import { configurePiProcess } from "../runtime.js";
+import { startingApprovalMode } from "./approval-mode.js";
 import { type Inspection, openInspection } from "./inspect.js";
 import type { NativeCommand } from "./native-command.js";
 import { permissions } from "./permissions.js";
@@ -13,12 +16,43 @@ function inputRoots(view: Inspection | Restricted) {
 	return "readRoots" in view ? { shared: view.shared?.root, readRoots: view.readRoots.map((input) => input.root) } : {};
 }
 
+/** The normal interface with the project profile's tools in place of Jouzu's own. */
+async function runProjectInterface(args: string[], home: string | undefined, catalog: CatalogBundle) {
+	const paths = resolveJouzuPaths({ homeOverride: home });
+	const { createSandboxExtension, refusedSandboxFlag, SANDBOX_STATUS, sandboxExtensions, sandboxPiArguments } =
+		await import("./extension.js");
+	const refused = refusedSandboxFlag(args);
+	if (refused) throw new Error(`SANDBOX_UNSUPPORTED_SETTING: ${refused}`);
+	startingApprovalMode();
+	const view = await openProject(process.cwd(), paths);
+	try {
+		const access = permissions(view, paths);
+		const extension = createSandboxExtension(view, paths, access, catalog);
+		const { runMainCli } = await import("../main-cli.js");
+		await runMainCli(args, {
+			statusKey: SANDBOX_STATUS,
+			extensions: (bundled) => sandboxExtensions(bundled, extension),
+			arguments: (piArgs) => sandboxPiArguments(piArgs, access.tools),
+		});
+	} finally {
+		await view.close();
+	}
+}
+
 export async function runSandbox(profile: string, args: string[], paths: JouzuPaths, catalog: CatalogBundle) {
 	if (profile !== "inspect" && profile !== "restricted" && profile !== "workspace" && profile !== "project")
 		throw new Error("SANDBOX_UNKNOWN_PROFILE: JOUZU_SANDBOX=inspect | restricted | workspace | project | off");
 	const native = process.platform === "win32" || process.platform === "darwin";
 	if (process.platform !== "linux" && (!native || profile === "workspace"))
 		throw new Error(`SANDBOX_BACKEND_UNAVAILABLE: ${catalogText(catalog, CatalogMessageId.sandboxLinux)}`);
+	if (profile === "project") {
+		const start = args.filter((arg) => arg !== "--interactive");
+		const parsed = parseJouzuArgs(start);
+		if (parsed.kind === "pi" && !parsed.args.some((arg) => arg.startsWith("--sandbox-"))) {
+			if (isInteractivePiStartup(parsed.args)) return runProjectInterface(start, parsed.options.home, catalog);
+			if (start.length !== args.length) throw new Error("SANDBOX_TERMINAL_REQUIRED");
+		}
+	}
 	const status = args.length === 1 && args[0] === "--sandbox-status";
 	const save = args.length === 3 && args[0] === "--sandbox-grant-read" && ["project", "global"].includes(args[1]);
 	const revoke = args.length === 2 && args[0] === "--sandbox-revoke";
@@ -111,7 +145,9 @@ export async function runSandbox(profile: string, args: string[], paths: JouzuPa
 					...("omittedDirectories" in view ? { omittedDirectories: view.omittedDirectories } : {}),
 					writes: profile === "project" || "write" in view ? "workspace_write" : "none",
 					targetedEdits: profile === "project" || "edit" in view,
-					...(profile === "project" ? { externalAccess: "ask-interactive-only", shellGrants: false } : {}),
+					...(profile === "project"
+						? { approvalMode: access.mode(), savedAccess: access.access(), shellGrants: false }
+						: {}),
 					...("interpreter" in view ? { interpreter: view.interpreter, inputs: "explicit-files" } : {}),
 					network: "network" in view && view.network !== "off" ? view.network : false,
 					hosts: "hosts" in view ? view.hosts : undefined,

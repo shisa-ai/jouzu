@@ -32,7 +32,7 @@ Relative to `paths.stateDir`:
 | `subagents/` | Child runs, one folder per parent session |
 | `subagent-writers/` | Locks that keep writing children from sharing a workspace |
 | `flow/` | Parent flow-control state |
-| `sandbox/` | Saved file-read permissions in `grants/` and tool receipts in `audit/`. Grants contain full paths and content digests. |
+| `sandbox/` | Saved file and folder access in `access/`, permissions to read one version of a file in `grants/`, and tool receipts in `audit/`. Access and grant records contain full paths; grants also contain content digests. |
 
 Locks: `*.lock`, every `owner.sqlite`, and `subagent-writers/*.sqlite`, plus any `<name>-journal` file SQLite leaves beside one. Never delete one while Jouzu could be running; `jz doctor` checks the state-root locks. Titles are not filenames. Child history is never deleted automatically. Do not rewrite runtime state or restore the whole directory to undo one setting.
 

@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { InlineExtension } from "@earendil-works/pi-coding-agent";
 import { formatHelp, isBlockedPiSelfUpdate, parseJouzuArgs, UsageError, usageErrorMessage } from "./args.js";
 import { createAstraCompatibilityExtension } from "./astra-compatibility.js";
 import {
@@ -108,7 +109,14 @@ async function loadPiRuntime(): Promise<typeof import("@earendil-works/pi-coding
 	return import("@earendil-works/pi-coding-agent");
 }
 
-export async function runMainCli(args: string[]): Promise<void> {
+/** A sandbox profile hosted in the normal interface. It supplies the only tools the model gets. */
+export interface SandboxHost {
+	extensions(bundled: InlineExtension[]): InlineExtension[];
+	arguments(args: readonly string[]): string[];
+	statusKey: string;
+}
+
+export async function runMainCli(args: string[], sandbox?: SandboxHost): Promise<void> {
 	const parsed = parseJouzuArgs(args);
 	if (parsed.kind === "self-update") throw new Error("self-update must be handled by the lightweight CLI bootstrap");
 	if (parsed.kind === "pi" && isBlockedPiSelfUpdate(parsed.args)) {
@@ -576,10 +584,13 @@ export async function runMainCli(args: string[]): Promise<void> {
 	ensureReleaseRuntimeCompatibility(releaseExtensionStatus);
 	const displayCatalog = createDisplayCatalog(preRuntime.catalog.bundle);
 	preRuntime = { ...preRuntime, catalog: { ...preRuntime.catalog, bundle: displayCatalog.bundle } };
-	const piArgs = withReleaseExtensionArguments(parsed.args, releaseExtensionStatus, preRuntime.catalog.bundle);
+	const releaseExtensions = !sandbox && usesReleaseExtensions(parsed.args);
+	const piArgs = sandbox
+		? sandbox.arguments(parsed.args)
+		: withReleaseExtensionArguments(parsed.args, releaseExtensionStatus, preRuntime.catalog.bundle);
 	const runtimeDiagnostics = createRuntimeDiagnostics(
 		metadata,
-		usesReleaseExtensions(parsed.args) ? releaseExtensionStatus.resolvedPackageRoots : {},
+		releaseExtensions ? releaseExtensionStatus.resolvedPackageRoots : {},
 		{},
 		preRuntime.catalog.bundle,
 	);
@@ -732,10 +743,12 @@ export async function runMainCli(args: string[]): Promise<void> {
 		// both read on the Session Line while the status bar keeps workspace, branch, and context.
 		getActivity: ({ extensionStatuses }) => {
 			const loopStatus = extensionStatuses.get("multiloop");
+			const approvalMode = sandbox && extensionStatuses.get(sandbox.statusKey);
 			const snapshot = dashboardController.getSnapshot();
 			const selection = snapshot ? selectWork(snapshot, Date.now(), 0) : undefined;
 			const activity = sessionActivity({
 				persistent: extensionStatuses.has("jouzu-persistent"),
+				...(approvalMode ? { approvalMode } : {}),
 				...(loopStatus ? { loopStatus } : {}),
 				activeAgents: (snapshot && activeChildCount(snapshot)) ?? modelPicker.activeAgentCount(),
 				activeJobs: snapshot?.sources.jobs?.units.filter((unit) => unit.state === "running").length ?? 0,
@@ -767,7 +780,8 @@ export async function runMainCli(args: string[]): Promise<void> {
 	// whose behaviour it gets wrong. `/flow` shows what it is holding and releases it.
 	// Imported lazily so `doctor` and `--help` keep working when the Pi runtime is unavailable.
 	const flow =
-		process.env.JOUZU_FLOW_CONTROL !== "0"
+		// Waits, background jobs and child agents run on the host, so a sandboxed session has none to track.
+		!sandbox && process.env.JOUZU_FLOW_CONTROL !== "0"
 			? (await import("./flow-control/flow-runtime.js")).createFlowControlRuntime({
 					root: join(paths.stateDir, "flow"),
 					agentDir: paths.agentDir,
@@ -800,6 +814,7 @@ export async function runMainCli(args: string[]): Promise<void> {
 				})
 			: undefined;
 	const cua =
+		!sandbox &&
 		interactiveStartup &&
 		process.platform === "darwin" &&
 		process.env.JOUZU_CUA === "1" &&
@@ -811,6 +826,7 @@ export async function runMainCli(args: string[]): Promise<void> {
 		!flags.noBuiltinTools
 			? await import("./cua-driver-adapter.js")
 			: undefined;
+	const hostExtensions = (bundled: InlineExtension[]) => sandbox?.extensions(bundled) ?? bundled;
 	const startPi = () =>
 		pi.main(piArgs, {
 			sessionInfoFooter: runtimeDiagnostics.summary,
@@ -820,7 +836,7 @@ export async function runMainCli(args: string[]): Promise<void> {
 			contentPolicyFactory: nativeTextguard.createPolicy,
 			flowIngressFactory: async (context) =>
 				modelPicker.wrapSessionIngress(scrollbackSession.wrap(await flow?.flowIngressFactory(context))),
-			extensionFactories: [
+			extensionFactories: hostExtensions([
 				...classicHostBuiltinOverrides(
 					cua?.createCuaAttachment({
 						stateDir: paths.stateDir,
@@ -858,7 +874,7 @@ export async function runMainCli(args: string[]): Promise<void> {
 					...(startupSessions ? { startupSections: [startupSessions] } : {}),
 					responseLanguageSection: () => languageContract.currentSection(),
 					promptFeatures: () => ({
-						subagentsEnabled: modelPicker.workflowService.subagentsEnabled(),
+						subagentsEnabled: !sandbox && modelPicker.workflowService.subagentsEnabled(),
 						flowEnabled: flow?.enabled() ?? false,
 					}),
 					status: {
@@ -910,13 +926,11 @@ export async function runMainCli(args: string[]): Promise<void> {
 				createImageOmissionExtension(preRuntime.catalog.bundle),
 				// Last of the built-ins, so their shutdown handlers finish any store work before it closes.
 				createModelsStoreExitExtension(() => pi.closeModelsStores()),
-			],
+			]),
 		});
 	const runPi = async () => {
 		const execute = () =>
-			usesReleaseExtensions(parsed.args)
-				? withReleaseExtensionConflictPolicy(pi, releaseExtensionStatus, startPi)
-				: startPi();
+			releaseExtensions ? withReleaseExtensionConflictPolicy(pi, releaseExtensionStatus, startPi) : startPi();
 		if (!interactiveStartup) return execute();
 		const { withPiUiLocalization } = await import("./pi-ui-localization.js");
 		const { withPiProseWrapping } = await import("./pi-prose-wrapping.js");

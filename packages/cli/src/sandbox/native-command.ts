@@ -70,18 +70,19 @@ function execute(command: string, files: Record<string, string>, seconds: number
 	});
 }
 
-export function validateOfflineSettings() {
+export function validateOfflineSettings(project = false) {
 	for (const [key, value] of Object.entries(process.env)) {
 		if (!key.startsWith("JOUZU_SANDBOX_")) continue;
 		if (["JOUZU_SANDBOX_REVIEWER", "JOUZU_SANDBOX_EXPECTED_POLICY", "JOUZU_SANDBOX_TIMEOUT"].includes(key)) continue;
 		if (["JOUZU_SANDBOX_NETWORK", "JOUZU_SANDBOX_GIT"].includes(key) && value === "off") continue;
+		if (project && key === "JOUZU_SANDBOX_APPROVAL") continue;
 		throw new Error("SANDBOX_UNSUPPORTED_SETTING");
 	}
 }
 
-export async function openNativeCommand(directory: string, paths: JouzuPaths) {
+export async function openNativeCommand(directory: string, paths: JouzuPaths, projectProfile = false) {
 	if (!windows && process.platform !== "darwin") throw unavailable();
-	validateOfflineSettings();
+	validateOfflineSettings(projectProfile);
 	const timeout = process.env.JOUZU_SANDBOX_TIMEOUT ?? "120";
 	if (!/^[1-9]\d{0,2}$/.test(timeout) || Number(timeout) > 300) throw new Error("SANDBOX_INVALID_TIMEOUT");
 	const limits = { timeoutSeconds: Number(timeout), maxFiles, maxBytes, maxOutputBytes: 1 << 20 };
