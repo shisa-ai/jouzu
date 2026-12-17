@@ -54,7 +54,7 @@ func checked(root *os.Root, name, expected string, dir bool, volume string) (*os
 	return f, obj, nil
 }
 
-func run(q request) (response, error) {
+func process(q request, confirm func() bool) (response, error) {
 	var out response
 	if !filepath.IsAbs(q.Root) || filepath.Clean(q.Root) != q.Root {
 		return out, denied
@@ -77,7 +77,7 @@ func run(q request) (response, error) {
 		out.Identity = identity
 		return out, nil
 	}
-	if q.Identity != identity || !fs.ValidPath(q.Path) || (q.Op != "list" && q.Op != "read" && q.Op != "publish") {
+	if q.Identity != identity || !fs.ValidPath(q.Path) || (q.Op != "list" && q.Op != "read" && q.Op != "stage") {
 		return out, denied
 	}
 	path := q.Root
@@ -91,8 +91,8 @@ func run(q request) (response, error) {
 				return out, denied
 			}
 			path = filepath.Join(path, name)
-			if q.Op == "publish" && i == len(parts)-1 {
-				return out, publish(root, dir, path, name, q, anchor.volume)
+			if q.Op == "stage" && i == len(parts)-1 {
+				return out, publish(root, dir, path, name, q, anchor.volume, confirm)
 			}
 			if q.Op == "read" && i == len(parts)-1 {
 				f, obj, err := checked(root, name, path, false, anchor.volume)
@@ -177,10 +177,17 @@ func run(q request) (response, error) {
 
 func main() {
 	var q request
-	if json.NewDecoder(io.LimitReader(os.Stdin, 26<<20)).Decode(&q) != nil {
+	decoder := json.NewDecoder(io.LimitReader(os.Stdin, 26<<20))
+	if decoder.Decode(&q) != nil {
 		os.Exit(1)
 	}
-	out, err := run(q)
+	out, err := process(q, func() bool {
+		if _, err := io.WriteString(os.Stdout, "ready\n"); err != nil {
+			return false
+		}
+		var commit bool
+		return decoder.Decode(&commit) == nil && commit
+	})
 	if err != nil {
 		os.Exit(1)
 	}

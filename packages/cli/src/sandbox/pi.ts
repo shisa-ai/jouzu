@@ -17,7 +17,8 @@ import type { Inspection } from "./inspect.js";
 import { turnJobs } from "./jobs.js";
 import type { NativeCommand } from "./native-command.js";
 import { permissions } from "./permissions.js";
-import type { Project } from "./project.js";
+import { checkEditBudget } from "./preview.js";
+import { type Project, target } from "./project.js";
 import type { Restricted } from "./restricted.js";
 
 // Keep the SDK's path resolution and mutation queue independent of the host project.
@@ -284,15 +285,17 @@ export async function sandboxSession(
 			defineTool({
 				name: edit,
 				label: edit,
-				description:
-					"Make targeted persistent edits to one existing project text file. Match unique, non-overlapping text in the original file.",
+				description: project
+					? "Edit one existing text file using unique, non-overlapping matches. For an external file, use its canonical absolute path. The edit requires read permission and separate local approval of the exact change."
+					: "Make targeted persistent edits to one existing project text file. Match unique, non-overlapping text in the original file.",
 				parameters: createEditTool("/").parameters,
 				async execute(id, input, signal) {
 					const { path, edits } = input;
-					await access.record(edit, input, () =>
+					await access.record(edit, input, (attribute) =>
 						withFileMutationQueue(queue, async () => {
+							if (project && target(view.root, path, true).external) checkEditBudget(edits);
 							const transform = (original: Buffer) => applyEdits(id, original, edits, signal);
-							if (project) await access.change(path, transform, signal);
+							if (project) await access.change(path, transform, signal, attribute);
 							else await view.edit(path, transform, signal);
 							return true;
 						}),
@@ -308,10 +311,10 @@ export async function sandboxSession(
 					: "Create or replace a project text file, creating missing parent directories. Changes persist on the host.",
 				parameters: Type.Object({ path: Type.String(), content: Type.String() }),
 				async execute(_id, { path, content }, signal) {
-					await access.record(write, { path, content }, async () => {
+					await access.record(write, { path, content }, async (attribute) => {
 						await withFileMutationQueue(queue, () => {
 							if (signal?.aborted) throw new Error("SANDBOX_CANCELLED");
-							return project ? access.change(path, content, signal) : view.write(path, content);
+							return project ? access.change(path, content, signal, attribute) : view.write(path, content);
 						});
 						return true;
 					});

@@ -5,6 +5,7 @@ import { CatalogMessageId as ids } from "../cli-messages.js";
 import type { CatalogBundle } from "../locale-catalog.js";
 import { sanitizeTerminalText, terminalTextWidth } from "../terminal-layout.js";
 import type { permissions } from "./permissions.js";
+import { changePreview } from "./preview.js";
 
 // A line prompt, not Pi's interactive command router: only local input can change grants.
 export async function sandboxTerminal(
@@ -18,12 +19,13 @@ export async function sandboxTerminal(
 ) {
 	const rl = createInterface({ input, output, historySize: 0 });
 	let closed = false;
+	let running = false;
 	let waiting: ((line?: string) => void) | undefined;
 	let stopping: Promise<void> | undefined;
 	const stop = () => {
 		closed = true;
-		if (waiting) waiting();
-		else stopping ??= session.abort();
+		waiting?.();
+		if (running) stopping ??= session.abort();
 	};
 	rl.on("SIGINT", () => rl.close());
 	rl.on("close", stop);
@@ -62,6 +64,24 @@ export async function sandboxTerminal(
 		}
 		output.write(`${line}\n`);
 	}
+	// Show the assistant's public explanation before its tools, never hidden
+	// reasoning, tool arguments or raw output. Keep questions uninterrupted.
+	const unsubscribe =
+		profile === "project"
+			? session.subscribe?.((event) => {
+					if (closed || waiting || !running) return;
+					if (
+						event.type === "message_end" &&
+						event.message.role === "assistant" &&
+						event.message.stopReason === "toolUse"
+					) {
+						for (const part of event.message.content)
+							if (part.type === "text") for (const row of part.text.split("\n")) show(row, "| ");
+					}
+					if (event.type === "tool_execution_start" && access.tools.includes(event.toolName))
+						show(event.toolName, "| > ");
+				})
+			: undefined;
 	// The isolated line prompt has no Pi keybinding router. Only a fresh
 	// response on this local input stream can authorize the pending call.
 	if (profile === "project")
@@ -75,18 +95,23 @@ export async function sandboxTerminal(
 					: ids.sandboxRequestWrite;
 			// Preserve the exact values while preventing control or bidi sequences
 			// in model-supplied text from changing the presentation of the prompt.
-			show(
-				JSON.stringify({ actor: "main", ...request }).replace(
-					/[\p{Cf}\p{Zl}\p{Zp}\u007f-\u009f]/gu,
-					(c) => `\\u{${c.codePointAt(0)?.toString(16)}}`,
-				),
-				"| ",
-			);
+			const { before, after, ...target } = request;
+			const escapeControls = (text: string) =>
+				text.replace(/[\p{Cf}\p{Zl}\p{Zp}\u007f-\u009f]/gu, (c) => `\\u{${c.codePointAt(0)?.toString(16)}}`);
+			show(escapeControls(JSON.stringify({ actor: "main", ...target })), "| ");
+			if (after !== undefined) {
+				for (const row of changePreview(before ?? null, after)) show(escapeControls(row), "| ");
+			}
 			message(id);
 			const code = String(randomInt(100000, 1000000));
 			const answer = await ask(`${code}> `, signal);
 			if (!closed && !signal.aborted) {
 				if (answer === code) return "once";
+				const reason = answer?.startsWith("deny ") ? answer.slice(5).trim() : "";
+				if (reason && reason.length <= 500 && !/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(reason)) {
+					message(ids.sandboxCancel);
+					throw new Error(`SANDBOX_APPROVAL_DECLINED: ${reason}`);
+				}
 				if (read)
 					for (const scope of ["session", "project", "global"] as const)
 						if (answer === `${code} ${scope}`) return scope;
@@ -158,7 +183,9 @@ export async function sandboxTerminal(
 				continue;
 			}
 			try {
+				running = true;
 				await session.prompt(line, { expandPromptTemplates: false });
+				if (closed) break;
 				const last = session.state.messages.at(-1);
 				if (last?.role !== "assistant" || last.stopReason !== "stop") {
 					message(ids.sandboxStopped);
@@ -167,10 +194,13 @@ export async function sandboxTerminal(
 				for (const part of last.content)
 					if (part.type === "text") for (const row of part.text.split("\n")) show(row, "| ");
 			} catch {
-				message(ids.sandboxStopped);
+				if (!closed) message(ids.sandboxStopped);
+			} finally {
+				running = false;
 			}
 		}
 	} finally {
+		unsubscribe?.();
 		if (profile === "project") access.setApproval(undefined);
 		rl.off("close", stop);
 		rl.close();

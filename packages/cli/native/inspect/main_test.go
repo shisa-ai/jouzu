@@ -3,10 +3,12 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
 func TestBoundary(t *testing.T) {
+	run := func(q request) (response, error) { return process(q, func() bool { return true }) }
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -34,7 +36,7 @@ func TestBoundary(t *testing.T) {
 	if result.Text != "hello" {
 		t.Fatal("wrong content")
 	}
-	q.Op = "publish"
+	q.Op = "stage"
 	q.Content = "changed"
 	if _, err = run(q); err == nil {
 		t.Fatal("created over existing file")
@@ -43,11 +45,36 @@ func TestBoundary(t *testing.T) {
 	if _, err = run(q); err == nil {
 		t.Fatal("stale change accepted")
 	}
+	must(os.Chmod(filepath.Join(root, "src", "notes"), 0754))
 	q.Expected = revision([]byte("hello"))
+	for _, target := range []string{"src/notes", "src/new"} {
+		cancel := q
+		cancel.Path = target
+		if target == "src/new" {
+			cancel.Expected = ""
+		}
+		ready := false
+		_, err = process(cancel, func() bool { ready = true; return false })
+		if !ready || err != denied {
+			t.Fatalf("cancelled publication of %s: ready=%t err=%v", target, ready, err)
+		}
+		entries, err := os.ReadDir(filepath.Join(root, "src"))
+		must(err)
+		data, err := os.ReadFile(filepath.Join(root, "src", "notes"))
+		must(err)
+		if len(entries) != 1 || string(data) != "hello" {
+			t.Fatal("cancel left changes or temporary files")
+		}
+	}
 	_, err = run(q)
 	must(err)
 	if value, err := os.ReadFile(filepath.Join(root, "src", "notes")); err != nil || string(value) != "changed" {
 		t.Fatal("wrong replacement")
+	}
+	info, err := os.Stat(filepath.Join(root, "src", "notes"))
+	must(err)
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0754 {
+		t.Fatal("replacement changed file mode")
 	}
 	q.Expected = ""
 	q.Path = "src/new"

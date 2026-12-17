@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { realpath } from "node:fs/promises";
@@ -5,7 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import type { JouzuPaths } from "../paths.js";
 import { ensurePrivateDirectory, writeFilePrivateAtomic, writeFilePrivateExclusive } from "../private-fs.js";
 import { type Inspection, openInspection } from "./inspect.js";
-import { type Approval, type Change, fileVersion, pinned, projectPolicy, target } from "./project.js";
+import { type Approval, approvalStopped, type Change, fileVersion, pinned, projectPolicy, target } from "./project.js";
 
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 // Older lossy decoders could produce U+FFFD from invalid bytes. Keep unambiguous approvals valid.
@@ -23,6 +24,8 @@ interface Grant {
 	settings: string;
 	expires: number;
 }
+// Only nested approval and grant receipts share the enclosing tool's operation ID.
+const operations = new AsyncLocalStorage<{ id: string; grant?: Grant; interactive?: boolean }>();
 const denied = () => new Error("SANDBOX_PATH_DENIED");
 const idPattern = /^[0-9a-f-]{36}$/;
 
@@ -195,11 +198,17 @@ export function permissions(
 		if (projectOnly || (boundary && !target(view.root, path).external)) return view.read(path);
 		const file = resolve(view.root, path);
 		if (file === view.root || file.startsWith(`${view.root}/`)) return view.read(path);
+		const run = () => readExternal(file, attribution, signal);
+		return boundary ? boundary.enqueue(signal, run) : run();
+	}
+	async function readExternal(file: string, attribution?: (rule: Grant) => void, signal?: AbortSignal) {
 		const candidates = rules().filter((entry) => entry.active && entry.file === file);
 		const value = candidates.length ? await external(file) : undefined;
-		const matched = value === undefined ? undefined : candidates.find((entry) => entry.content === textDigest(value));
+		const content = value === undefined ? undefined : textDigest(value);
+		const matched = candidates.find((entry) => entry.content === content);
 		if (!matched || value === undefined) {
-			if (!boundary?.canAsk()) throw denied();
+			if (!boundary) throw denied();
+			if (!boundary.canAsk()) throw new Error("SANDBOX_APPROVAL_REQUIRED");
 			const parent = await pinned(dirname(file), paths);
 			try {
 				if ((await realpath(file).catch(() => null)) !== file) throw denied();
@@ -217,6 +226,7 @@ export function permissions(
 				await parent.close();
 			}
 		}
+		if (signal?.aborted || view.lifetime?.aborted) throw new Error("SANDBOX_CANCELLED");
 		if (!rules().some((rule) => rule.id === matched.id && digest(rule) === digest(matched))) throw denied();
 		if (matched.scope === "once" && !temporary.delete(matched.id)) throw denied();
 		attribution?.(matched);
@@ -251,8 +261,10 @@ export function permissions(
 			}
 		}
 		const path = join(audit, `${started}-${randomUUID()}.json`);
+		const operation = operations.getStore();
 		const base = {
 			version: 1,
+			operationId: operation?.id,
 			session,
 			profile: revoked?.profile ?? profile,
 			policy: revoked ? digest([revoked.settings, project]) : policy,
@@ -277,26 +289,47 @@ export function permissions(
 		};
 		writeFilePrivateExclusive(path, JSON.stringify({ ...base, outcome: "pending" }), paths.stateDir);
 		return (outcome: string, rule?: Grant, result?: string, error?: unknown) => {
-			const source = rule?.scope ?? "profile",
+			const source = tool.startsWith("approve_")
+					? "interactive"
+					: (rule?.scope ?? (operation?.interactive ? "interactive" : "profile")),
 				grantId = rule?.id;
-			const message = error instanceof Error ? error.message : "";
-			if (message === "SANDBOX_PATH_DENIED") outcome = "denied";
+			const raw = error instanceof Error ? error.message : "";
+			const message = raw.startsWith("SANDBOX_APPROVAL_DECLINED:") ? "SANDBOX_APPROVAL_DECLINED" : raw;
+			const denial = [
+				"SANDBOX_PATH_DENIED",
+				"SANDBOX_INVALID_PATH",
+				"SANDBOX_PROTECTED_PATH",
+				"SANDBOX_INELIGIBLE_DIRECTORY",
+				"SANDBOX_APPROVAL_REQUIRED",
+				"SANDBOX_APPROVAL_DECLINED",
+				"SANDBOX_APPROVAL_TIMEOUT",
+				"SANDBOX_PREVIEW_TOO_LARGE",
+			].includes(message);
+			if (denial) outcome = "denied";
 			if (message === "SANDBOX_CANCELLED") outcome = "cancelled";
 			const code = /^SANDBOX_EXIT_(\d{1,3}):/.exec(message);
 			const exitCode = code ? Number(code[1]) : undefined;
-			const reason = [
-				"SANDBOX_PATH_DENIED",
-				"SANDBOX_CANCELLED",
-				"SANDBOX_TIMEOUT",
-				"SANDBOX_OUTPUT_LIMIT",
-				"SANDBOX_BACKEND_UNAVAILABLE",
-			].includes(message)
-				? message
-				: undefined;
+			const reason =
+				denial ||
+				["SANDBOX_CANCELLED", "SANDBOX_TIMEOUT", "SANDBOX_OUTPUT_LIMIT", "SANDBOX_BACKEND_UNAVAILABLE"].includes(
+					message,
+				)
+					? message
+					: undefined;
 			try {
 				writeFilePrivateAtomic(
 					path,
-					JSON.stringify({ ...base, source, grantId, outcome, result, reason, exitCode, ended: clock() }),
+					JSON.stringify({
+						...base,
+						source,
+						grantId,
+						interactive: operation?.interactive,
+						outcome,
+						result,
+						reason,
+						exitCode,
+						ended: clock(),
+					}),
 					paths.stateDir,
 				);
 			} catch {
@@ -305,18 +338,23 @@ export function permissions(
 		};
 	}
 	async function record<T>(tool: string, input: unknown, execute: (attribute: (grant: Grant) => void) => Promise<T>) {
-		const finish = begin(tool, input);
-		let grant: Grant | undefined, value: T;
-		try {
-			value = await execute((rule) => {
-				grant = rule;
-			});
-		} catch (error) {
-			finish("failed", grant, undefined, error);
-			throw error;
-		}
-		finish("success", grant, digest(value));
-		return value;
+		const approval = tool.startsWith("approve_");
+		const operation = (approval && operations.getStore()) || { id: randomUUID() };
+		if (approval) operation.interactive = true;
+		return operations.run(operation, async () => {
+			const finish = begin(tool, input);
+			let value: T;
+			try {
+				value = await execute((rule) => {
+					operation.grant = rule;
+				});
+			} catch (error) {
+				finish("failed", operation.grant, undefined, error);
+				throw error;
+			}
+			finish("success", operation.grant, digest(value));
+			return value;
+		});
 	}
 	function setApproval(channel?: Approval) {
 		boundary?.setApproval(
@@ -324,15 +362,17 @@ export function permissions(
 				? (request, signal) =>
 						record(`approve_${request.action}`, request, async () => {
 							const decision = await channel(request, signal);
-							if (signal.aborted || !decision || (request.action !== "read" && decision !== "once")) throw denied();
+							if (signal.aborted) throw approvalStopped(signal);
+							if (!decision || (request.action !== "read" && decision !== "once"))
+								throw new Error("SANDBOX_APPROVAL_DECLINED");
 							return decision;
 						})
 				: undefined,
 		);
 	}
-	async function change(path: string, change: Change, signal?: AbortSignal) {
+	async function change(path: string, change: Change, signal?: AbortSignal, attribute?: (rule: Grant) => void) {
 		if (!boundary) throw denied();
-		return boundary.change(path, change, (file) => read(file, undefined, signal), signal);
+		return boundary.change(path, change, (file) => read(file, attribute, signal), signal);
 	}
 	return {
 		rules,

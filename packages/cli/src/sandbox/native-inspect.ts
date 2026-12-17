@@ -29,8 +29,13 @@ function request(
 	identity?: string,
 	path?: string,
 	change?: { expected: string; content: string },
+	signal?: AbortSignal,
 ) {
 	return new Promise<Reply>((accept, reject) => {
+		const cancelled = () => new Error("SANDBOX_CANCELLED");
+		if (signal?.aborted) return reject(cancelled());
+		let committed = false;
+		const cancel = () => child.stdin?.end();
 		const child = execFile(
 			helper,
 			[],
@@ -43,24 +48,48 @@ function request(
 				encoding: "utf8",
 			},
 			(error, out) => {
+				signal?.removeEventListener("abort", cancel);
+				if (!committed && signal?.aborted) return reject(cancelled());
 				if (error) return reject(error.code === 1 ? denied() : unavailable());
+				if (change && !committed) return reject(unavailable());
 				try {
-					accept(JSON.parse(out));
+					accept(JSON.parse(change ? out.slice("ready\n".length) : out));
 				} catch {
 					reject(unavailable());
 				}
 			},
 		);
-		child.stdin?.on("error", () => reject(unavailable()));
-		child.stdin?.end(JSON.stringify({ root, op, identity, path, ...change }));
+		// Wait for exit even on a broken pipe: the broker owns temporary file cleanup.
+		child.stdin?.on("error", () => {});
+		const payload = JSON.stringify({ root, op, identity, path, ...change });
+		if (!change) return void child.stdin?.end(payload);
+		let prefix = "";
+		signal?.addEventListener("abort", cancel, { once: true });
+		child.stdout?.on("data", (chunk) => {
+			if (committed || signal?.aborted) return;
+			prefix += chunk;
+			if (prefix !== "ready\n") return;
+			// Sending confirmation commits us to reporting the actual result, even on late abort.
+			committed = true;
+			signal?.removeEventListener("abort", cancel);
+			child.stdin?.end("true\n");
+		});
+		child.stdin?.write(`${payload}\n`);
 	});
 }
 
 export const nativePrivateName = (name: string) =>
 	/^(?:appdata|library|system volume information|\$recycle\.bin|ntuser\.dat|desktop\.ini)$/i.test(name);
 
-export async function publishNative(root: string, identity: string, path: string, expected: string, content: string) {
-	await request(root, "publish", identity, path, { expected, content });
+export async function publishNative(
+	root: string,
+	identity: string,
+	path: string,
+	expected: string,
+	content: string,
+	signal: AbortSignal,
+) {
+	await request(root, "stage", identity, path, { expected, content }, signal);
 }
 
 export async function nativeInspection(

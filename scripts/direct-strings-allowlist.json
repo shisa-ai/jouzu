@@ -37,6 +37,20 @@
 	{
 		"file": "packages/cli/src/sandbox/pi.ts",
 		"kind": "conditional-branch",
+		"text": "Edit one existing text file using unique, non-overlapping matches. For an external file, use its canonical absolute path. The edit requires read permission and separate local approval of the exact change.",
+		"category": "model-facing",
+		"reason": "Describes project edits and external approvals to the model."
+	},
+	{
+		"file": "packages/cli/src/sandbox/pi.ts",
+		"kind": "conditional-branch",
+		"text": "Make targeted persistent edits to one existing project text file. Match unique, non-overlapping text in the original file.",
+		"category": "model-facing",
+		"reason": "Describes project-only edits to the model."
+	},
+	{
+		"file": "packages/cli/src/sandbox/pi.ts",
+		"kind": "conditional-branch",
 		"text": "Create or replace one text file in an existing directory. Use an absolute path for an external change and wait for local approval.",
 		"category": "model-facing",
 		"reason": "Describes the project write tool to the model."

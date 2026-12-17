@@ -14,7 +14,7 @@ func revision(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)
 
 // No destination is opened for writing. An empty expectation means create
 // exclusively; a replacement requires the exact original bytes.
-func publish(root *os.Root, dir *os.File, path, name string, q request, volume string) error {
+func publish(root *os.Root, dir *os.File, path, name string, q request, volume string, confirm func() bool) error {
 	const limit = 4 << 20
 	if len(q.Content) > limit || strings.ContainsRune(q.Content, 0) || !filepath.IsLocal(name) {
 		return denied
@@ -35,8 +35,28 @@ func publish(root *os.Root, dir *os.File, path, name string, q request, volume s
 		f.Close()
 		return denied
 	}
+	var original object
+	if q.Expected != "" {
+		old, id, err := checked(root, name, path, false, volume)
+		if err != nil {
+			f.Close()
+			return denied
+		}
+		original = id
+		err = prepareReplacement(old, f)
+		old.Close()
+		if err != nil {
+			f.Close()
+			return err
+		}
+	}
 	_, err = f.WriteString(q.Content)
 	if f.Close() != nil || err != nil {
+		return denied
+	}
+	// EOF before confirmation cancels the staged write. Recheck the original
+	// after confirmation so the wait does not widen the replacement race.
+	if !confirm() {
 		return denied
 	}
 	if q.Expected != "" {
@@ -48,13 +68,8 @@ func publish(root *os.Root, dir *os.File, path, name string, q request, volume s
 		current, valid := verify(old, path, false)
 		info, statErr := old.Stat()
 		old.Close()
-		if err != nil || statErr != nil || !valid || current != id || len(data) > limit || revision(data) != q.Expected || info.Mode().Perm()&0200 == 0 {
+		if err != nil || statErr != nil || !valid || current != id || id != original || len(data) > limit || revision(data) != q.Expected || info.Mode().Perm()&0200 == 0 {
 			return denied
-		}
-		if info.Mode().Perm()&0100 != 0 {
-			if err = root.Chmod(tmp, 0700); err != nil {
-				return denied
-			}
 		}
 	}
 	check, id, err := checked(root, tmp, filepath.Join(parent, tmp), false, volume)
