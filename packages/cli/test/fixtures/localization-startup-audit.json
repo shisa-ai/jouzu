@@ -615,6 +615,18 @@
       "detail_surfaces": "not-exercised"
     },
     {
+      "command": "skill:jouzu-cua",
+      "registered_extension": false,
+      "english": "Operate or test a macOS app with desktop control",
+      "japanese": "デスクトップ操作で macOS アプリを操作・テスト",
+      "catalog": "translation-exists",
+      "message_ids": [
+        "jouzu.cli.session.slash.skillJouzuCua"
+      ],
+      "startup_description": "catalog-japanese-observed",
+      "detail_surfaces": "not-exercised"
+    },
+    {
       "command": "skill:jouzu-delegation",
       "registered_extension": false,
       "english": "Write and review subagent assignments, steering messages, and resume handoffs",

@@ -4,7 +4,7 @@ A profile is a set of instructions, skills, and prompts that Jouzu installs into
 
 | Profile | Adds |
 | --- | --- |
-| `core` (default) | Default instructions, six optional skills, and the `jouzu-review` prompt. Selects no provider or response language. |
+| `core` (default) | Default instructions, seven optional skills, and the `jouzu-review` prompt. Selects no provider or response language. |
 | `ja` (preview) | Everything in `core`, plus Japanese responses. Code, commands, identifiers, paths, URLs, logs, and error messages stay unchanged. |
 
 The UI locale does not select a response language. See [Language, locale and prompt instructions](language.md) for how identity, shared guidance, profiles, response settings, artifact policies and custom prompts combine. To use language settings without the JA profile's independent Japanese instruction, select Core.
@@ -30,11 +30,12 @@ To select a profile for a launch and save it as the active profile, run `jz --jo
 | `jouzu-analysis` | Turn evidence into findings and recommendations in comparisons, evaluations, and decision memos |
 | `jouzu-anti-slop` | Remove filler from existing prose without losing facts or qualifiers |
 | `jouzu-clear-writing` | Write or revise lasting technical text while keeping facts and terminology |
+| `jouzu-cua` | Target a window, enter input and verify results with [macOS desktop control](tools.md#desktop-control-on-macos-experimental) |
 | `jouzu-delegation` | Write clear child-agent assignments, follow-ups, acceptance checks, and stopping points |
 | `jouzu-reference` | Look up Jouzu settings, language, models/catalogs, profiles, history, controls and troubleshooting |
 | `jouzu-source-check` | Classify claims, find primary evidence and counterevidence, and rate confidence |
 
-- The prompt lists skills that the session can read. It omits `jouzu-delegation` when delegation is disabled or its tool is not directly exposed, and `multiloop` when no goal or loop tools are exposed. Generic skills remain discoverable. The full instructions load when a task matches or you run `/skill:<name>`; filtering the prompt index does not remove explicit skill commands.
+- The prompt lists skills that the session can read. It lists `jouzu-cua` only when `computer_use` is exposed. It omits `jouzu-delegation` when delegation is disabled or its tool is not directly exposed, and `multiloop` when no goal or loop tools are exposed. Generic skills remain discoverable. The full instructions load when a task matches or you run `/skill:<name>`; filtering the prompt index does not remove explicit skill commands.
 - The agent reads a skill once from its listed location and continues without it if the file is unreadable.
 - The skill index describes when to use `jouzu-reference`. Its short entry point links to bundled Markdown references loaded on demand, so configuration and recovery help works offline without a source checkout. Run `/skill:jouzu-reference` to load it explicitly. The reference distinguishes user commands from assistant tools and saved settings from live changes.
 

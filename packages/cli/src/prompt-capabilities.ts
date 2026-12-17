@@ -19,6 +19,7 @@ export function promptCapabilities(options: BuildSystemPromptOptions, state: Pro
 	const canReadSkills = selected.has("read") || selected.has("bash");
 	const skills = canReadSkills
 		? (options.skills ?? []).filter((skill) => {
+				if (skill.name === "jouzu-cua") return tools.has("computer_use");
 				if (skill.name === "jouzu-delegation") return delegation;
 				if (skill.name === "multiloop")
 					return (

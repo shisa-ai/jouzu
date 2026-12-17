@@ -50,6 +50,7 @@ jouzu-cli-session-slash-skillJouzuReference = Look up Jouzu settings, language, 
 jouzu-cli-session-slash-skillJouzuClearWriting = Draft, revise, or audit durable user-facing technical artifacts without changing facts
 jouzu-cli-session-slash-skillJouzuAnalysis = Turn evidence into findings or recommendations in analysis documents
 jouzu-cli-session-slash-skillJouzuAntiSlop = Remove filler, marketing language, and unsupported emphasis from existing prose without losing facts
+jouzu-cli-session-slash-skillJouzuCua = Operate or test a macOS app with desktop control
 jouzu-cli-session-slash-skillJouzuDelegation = Write and review subagent assignments, steering messages, and resume handoffs
 jouzu-cli-session-slash-skillJouzuSourceCheck = Research and fact-check claims or sources through primary evidence, counterevidence, and confidence
 jouzu-cli-session-slash-skillMultiloop = Run and manage autonomous work — quick goals through /goal and measured loops through /multiloop

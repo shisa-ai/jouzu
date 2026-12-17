@@ -50,6 +50,7 @@ test("bundled Core and JA profiles resolve exact ordered assets", () => {
 			"skills/jouzu-analysis/SKILL.md",
 			"skills/jouzu-anti-slop/SKILL.md",
 			"skills/jouzu-clear-writing/SKILL.md",
+			"skills/jouzu-cua/SKILL.md",
 			"skills/jouzu-delegation/SKILL.md",
 			"skills/jouzu-reference/references/configuration.md",
 			"skills/jouzu-reference/references/controls.md",
@@ -68,6 +69,7 @@ test("bundled Core and JA profiles resolve exact ordered assets", () => {
 			"skills/jouzu-analysis/SKILL.md",
 			"skills/jouzu-anti-slop/SKILL.md",
 			"skills/jouzu-clear-writing/SKILL.md",
+			"skills/jouzu-cua/SKILL.md",
 			"skills/jouzu-delegation/SKILL.md",
 			"skills/jouzu-reference/references/configuration.md",
 			"skills/jouzu-reference/references/controls.md",
@@ -78,8 +80,8 @@ test("bundled Core and JA profiles resolve exact ordered assets", () => {
 			"skills/jouzu-source-check/SKILL.md",
 		],
 	);
-	assert.equal(core.manifestSha256, "d88803b98a29687ba405c84be77374a6e02b75baa7768287630094989b87e9cf");
-	assert.equal(ja.manifestSha256, "6246fed8e76e2324a6a1248989083349f04e44619456b265be74c6f777eb74a7");
+	assert.equal(core.manifestSha256, "4a26556107543d592adbe927bdce592ec784728692b68c9719888403efe87fd8");
+	assert.equal(ja.manifestSha256, "117f7e3128e4c815fd793476dfb41b428d990fd4c91be463e2c62dbcdfc7b2e2");
 });
 
 test("reference skill has compact entry and offline links in both profiles", () => {

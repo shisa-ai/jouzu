@@ -49,6 +49,7 @@ jouzu-cli-session-slash-skillJouzuReference = 查询 Jouzu 设置、语言、模
 jouzu-cli-session-slash-skillJouzuClearWriting = 在不改变事实的前提下起草、修订或审查面向用户的技术文档与消息
 jouzu-cli-session-slash-skillJouzuAnalysis = 在分析文档中根据证据得出结论或提出建议
 jouzu-cli-session-slash-skillJouzuAntiSlop = 在不丢失事实与限定条件的前提下移除现有文本中的冗余表达与宣传用语
+jouzu-cli-session-slash-skillJouzuCua = 通过桌面控制操作或测试 macOS 应用
 jouzu-cli-session-slash-skillJouzuDelegation = 编写并审查子代理任务分配、引导消息与恢复交接
 jouzu-cli-session-slash-skillJouzuSourceCheck = 基于主要证据、反证与置信度调查并核查主张或信息源
 jouzu-cli-session-slash-skillMultiloop = 运行并管理自主工作（通过 /goal 执行快速目标，通过 /multiloop 执行度量循环）

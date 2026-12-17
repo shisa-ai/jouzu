@@ -80,13 +80,18 @@ test("real sessions update routing and skills with the declared tool set without
 	let api;
 	let delegation = true;
 	const { session } = await createFlowSession(t, {
-		tools: ["read", "bash", "edit", "write", "subagent", "bg_task", "get_goal"],
+		tools: ["read", "bash", "edit", "write", "subagent", "bg_task", "get_goal", "computer_use"],
 		extensions: [
 			(pi) => {
 				api = pi;
-				for (const name of ["subagent", "bg_task", "get_goal"]) pi.registerTool(optionalTool(name));
+				for (const name of ["subagent", "bg_task", "get_goal", "computer_use"]) pi.registerTool(optionalTool(name));
 				pi.on("before_agent_start", (event) => {
-					event.systemPromptOptions.skills = [skill("jouzu-delegation"), skill("multiloop"), skill("custom-skill")];
+					event.systemPromptOptions.skills = [
+						skill("jouzu-cua"),
+						skill("jouzu-delegation"),
+						skill("multiloop"),
+						skill("custom-skill"),
+					];
 				});
 			},
 			createJouzuPresentationExtension({}, {}, { promptFeatures: () => ({ subagentsEnabled: delegation }) }),
@@ -102,10 +107,14 @@ test("real sessions update routing and skills with the declared tool set without
 	api.setActiveTools(["read", "bash", "edit", "write"]);
 	await session.prompt("minimal");
 	assert.deepEqual(requests[0].tools, ["read", "bash", "edit", "write"]);
-	assert.doesNotMatch(requests[0].prompt, /jouzu-delegation|multiloop|completion notifications|TaskCreate|bg_task/);
+	assert.doesNotMatch(
+		requests[0].prompt,
+		/jouzu-cua|jouzu-delegation|multiloop|completion notifications|TaskCreate|bg_task/,
+	);
 	assert.match(requests[0].prompt, /custom-skill/);
-	api.setActiveTools(["read", "subagent", "bg_task", "get_goal"]);
+	api.setActiveTools(["read", "subagent", "bg_task", "get_goal", "computer_use"]);
 	await session.prompt("expanded");
+	assert.match(requests[1].prompt, /jouzu-cua/);
 	assert.match(requests[1].prompt, /jouzu-delegation|multiloop/);
 	assert.match(requests[1].prompt, /Prefer completion notifications/);
 	assert.match(requests[1].prompt, /`bg_task`/);

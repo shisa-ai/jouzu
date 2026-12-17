@@ -97,6 +97,12 @@ test("profile planning is non-mutating and apply converges", () => {
 				},
 				{
 					type: "create",
+					target: "skills/jouzu-cua/SKILL.md",
+					reason: "missing",
+					desiredSha256: profile.assets.find((asset) => asset.target === "skills/jouzu-cua/SKILL.md").sha256,
+				},
+				{
+					type: "create",
 					target: "skills/jouzu-delegation/SKILL.md",
 					reason: "missing",
 					desiredSha256: profile.assets.find((asset) => asset.target === "skills/jouzu-delegation/SKILL.md").sha256,

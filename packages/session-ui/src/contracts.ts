@@ -118,6 +118,7 @@ export const SESSION_UI_SLASH_COMMAND_IDS: Readonly<Record<string, string>> = Ob
 	"skill:jouzu-clear-writing": "jouzu.cli.session.slash.skillJouzuClearWriting",
 	"skill:jouzu-analysis": "jouzu.cli.session.slash.skillJouzuAnalysis",
 	"skill:jouzu-anti-slop": "jouzu.cli.session.slash.skillJouzuAntiSlop",
+	"skill:jouzu-cua": "jouzu.cli.session.slash.skillJouzuCua",
 	"skill:jouzu-delegation": "jouzu.cli.session.slash.skillJouzuDelegation",
 	"skill:jouzu-source-check": "jouzu.cli.session.slash.skillJouzuSourceCheck",
 	"skill:multiloop": "jouzu.cli.session.slash.skillMultiloop",
@@ -211,6 +212,9 @@ export const SESSION_UI_INSTALLED_SLASH_COMMAND_DESCRIPTIONS: Readonly<Record<st
 		],
 		"skill:jouzu-anti-slop": [
 			"Remove filler, marketing language, and unsupported emphasis from existing prose without losing facts, qualifiers, or exact technical content. Use for a filler-removal pass over a draft, README, release note, issue, pull request, or documentation, or to check a document against recurring filler patterns.",
+		],
+		"skill:jouzu-cua": [
+			"Use for explicit requests to operate or test a macOS app with computer_use. Covers app approval, window targeting, input, and verification.",
 		],
 		"skill:jouzu-delegation": [
 			"Write and review subagent assignments, steering messages, and resume handoffs. Use before delegating work or correcting a child run to define one objective, supply verified context, set acceptance checks and a stopping point, and diagnose failures without changing the user's model selection.",

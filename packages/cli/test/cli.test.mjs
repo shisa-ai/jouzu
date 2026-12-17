@@ -145,7 +145,7 @@ test("a non-interactive first run uses Core without recording Japanese consent",
 	}
 });
 
-test("Core registers its six optional skills and review prompt", () => {
+test("Core registers its optional skills and review prompt", () => {
 	const temp = mkdtempSync(join(tmpdir(), "jouzu-core-skills-"));
 	try {
 		const result = run(
@@ -162,6 +162,7 @@ test("Core registers its six optional skills and review prompt", () => {
 				"skill:jouzu-analysis",
 				"skill:jouzu-anti-slop",
 				"skill:jouzu-clear-writing",
+				"skill:jouzu-cua",
 				"skill:jouzu-delegation",
 				"skill:jouzu-reference",
 				"skill:jouzu-source-check",
@@ -233,6 +234,7 @@ test("Core loads the selected release-owned tool, command, and skill surfaces", 
 			"skill:jouzu-analysis",
 			"skill:jouzu-anti-slop",
 			"skill:jouzu-clear-writing",
+			"skill:jouzu-cua",
 			"skill:jouzu-delegation",
 			"skill:jouzu-source-check",
 			"skill:multiloop",
