@@ -117,6 +117,34 @@ test("no grant on cancellation, untrusted, automated and non-terminal input, col
 		assert.equal(servers.size, kind === "collision" ? 1 : 0);
 	}
 });
+test("a skill command reaches consent; expansion cannot pass automated input off as the user's", async (t) => {
+	const command = "/skill:jouzu-cua Use TextEdit";
+	const expanded = '<skill name="jouzu-cua">\nbody\n</skill>\n\nUse TextEdit';
+	const start = (f, inputs, prompt) => {
+		f.events.agent_end();
+		for (const [source, text] of inputs) f.events.input({ source, text });
+		f.events.before_agent_start({ messageType: "user", prompt });
+	};
+	const allowed = fixture(t);
+	start(allowed, [["interactive", command]], expanded);
+	await allowed.run();
+	assert.equal(allowed.counts.prompts, 1);
+	for (const inputs of [
+		[
+			["extension", "automated"],
+			["interactive", command],
+		],
+		[
+			["interactive", command],
+			["extension", "automated"],
+		],
+	]) {
+		const f = fixture(t);
+		start(f, inputs, "automated");
+		await assert.rejects(f.run());
+		assert.equal(f.counts.prompts, 0);
+	}
+});
 test("Cua fails closed on disabled configuration, missing search, offline install and late collisions", async (t) => {
 	for (const mode of ["config", "offline", "missing", "late"]) {
 		const f = fixture(t, { configured: mode === "config" ? ["jouzu-cua"] : [], offline: mode === "offline" });

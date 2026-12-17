@@ -142,6 +142,7 @@ export function attachCuaDriver(pi: ExtensionAPI, options: Options, configured: 
 	const text = (key: string, args?: Record<string, string>) => catalogText(catalog, `jouzu.cli.cua.${key}`, args);
 	let lifetime = new AbortController();
 	let input: string | undefined;
+	let mixed = false;
 	let interactive = false;
 	let grant: { app: string; directory: string; token: string } | undefined;
 	let pending: { app: string; task: Promise<void> } | undefined;
@@ -154,6 +155,7 @@ export function attachCuaDriver(pi: ExtensionAPI, options: Options, configured: 
 		pending = undefined;
 		interactive = false;
 		input = undefined;
+		mixed = false;
 		if (grant) {
 			grant = undefined;
 			pi.unregisterMcpServer(server);
@@ -168,11 +170,17 @@ export function attachCuaDriver(pi: ExtensionAPI, options: Options, configured: 
 	pi.on("session_tree", restart);
 	pi.on("input", (event) => {
 		input = event.source === "interactive" ? event.text : undefined;
-		if (input === undefined) interactive = false;
+		if (input === undefined) {
+			interactive = false;
+			mixed = true;
+		}
 	});
 	pi.on("before_agent_start", (event) => {
-		interactive = event.messageType === "user" && input !== undefined && input === event.prompt;
+		// Skills and prompt templates expand after the input event, so their text differs here. Accept a
+		// difference only when no automated input could have started this run instead.
+		interactive = event.messageType === "user" && input !== undefined && (input === event.prompt || !mixed);
 		input = undefined;
+		mixed = false;
 	});
 	pi.on("message_start", ({ message }) => {
 		if (message.role === "custom" && message.customType === "jouzu-flow") interactive = false;
@@ -180,6 +188,7 @@ export function attachCuaDriver(pi: ExtensionAPI, options: Options, configured: 
 	pi.on("agent_end", () => {
 		interactive = false;
 		input = undefined;
+		mixed = false;
 	});
 	pi.on("tool_call", (event, ctx) => {
 		const owned = grant && event.toolName.startsWith(prefix);
