@@ -252,6 +252,36 @@ function assertPackedSurfaces(installedCli, probe, cwd, env, profile) {
 	assert.equal(rpcResponse(result.stdout, "commands").success, true);
 }
 
+async function assertPackedPdf(pdfRequire) {
+	const root = resolve(pdfRequire.resolve("pdf-parse"), "../..");
+	assert.equal(existsSync(join(root, "web")), false);
+	assert.equal(existsSync(join(root, "esm/pdf.worker.mjs")), false);
+	const esm = await import(pathToFileURL(join(root, "esm/index.js")).href);
+	const content = "BT /F1 12 Tf 20 50 Td (Packed PDF) Tj ET";
+	const objects = [
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+		`<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+	];
+	let pdf = "%PDF-1.4\n";
+	let xref = "xref\n0 6\n0000000000 65535 f \n";
+	for (const [index, object] of objects.entries()) {
+		xref += `${String(pdf.length).padStart(10, "0")} 00000 n \n`;
+		pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+	}
+	pdf += `${xref}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`;
+	for (const { PDFParse } of [esm, pdfRequire("pdf-parse")]) {
+		const parser = new PDFParse({ data: new Uint8Array(Buffer.from(pdf)) });
+		try {
+			assert.match((await parser.getText()).text, /Packed PDF/);
+		} finally {
+			await parser.destroy();
+		}
+	}
+}
+
 /**
  * Run the packed CLI's actual write and edit tools through a loopback provider and prove an
  * absent U+3000 path stays exact: the write creates the exact file without touching an
@@ -455,6 +485,7 @@ try {
 		assert.equal(webaioRequire.resolve("wreq-js"), jouzuRequire.resolve("wreq-js"));
 		const pdfRequire = createRequire(webaioRequire.resolve("pdf-parse"));
 		assert.equal(pdfRequire.resolve("@napi-rs/canvas"), jouzuRequire.resolve("@napi-rs/canvas"));
+		await assertPackedPdf(pdfRequire);
 		const png = pdfRequire("@napi-rs/canvas").createCanvas(8, 8).toBuffer("image/png");
 		assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
 		const installedCli = resolve(temp, "node_modules", "jouzu", "dist", "cli.js");

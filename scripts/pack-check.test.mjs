@@ -274,6 +274,14 @@ test("release packlists prune only dependency maps and declarations", () => {
 	assert.doesNotThrow(() => assertNoPrunedDependencyMetadata([{ path: "dist/index.d.ts" }]));
 });
 
+test("PDF pruning keeps Node workers and does not affect other packages", () => {
+	const files = releaseDependencyFiles(["dist/"], "pdf-parse");
+	assert.ok(files.includes("!dist/pdf-parse/web/**"));
+	assert.ok(files.includes("!dist/pdf-parse/esm/pdf.worker.mjs"));
+	assert.deepEqual(releaseDependencyFiles(files, "pdf-parse"), files);
+	assert.deepEqual(releaseDependencyFiles(["dist/"], "other"), releaseDependencyFiles(["dist/"]));
+});
+
 test("release packlists apply to nested installed packages", () => {
 	const root = mkdtempSync(join(tmpdir(), "release-packlist-"));
 	const child = join(root, "node_modules", "child");

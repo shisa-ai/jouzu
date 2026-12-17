@@ -10,11 +10,17 @@ function isPrunedMetadataName(path) {
 	return /(?:\.map|\.d\.(?:ts|mts|cts))$/iu.test(path);
 }
 
-export function releaseDependencyFiles(files) {
+export function releaseDependencyFiles(files, name) {
 	const included = (Array.isArray(files) ? files : ["**/*"]).filter(
 		(pattern) => pattern.startsWith("!") || !isPrunedMetadataName(pattern),
 	);
-	return [...included, ...releaseDependencyExclusions.filter((pattern) => !included.includes(pattern))];
+	// Node ESM resolves the worker beside pdfjs-dist/legacy/build/pdf.mjs. CommonJS and
+	// the explicit worker export use their own adjacent copies, which must stay packed.
+	const exclusions =
+		name === "pdf-parse"
+			? [...releaseDependencyExclusions, "!dist/pdf-parse/web/**", "!dist/pdf-parse/esm/pdf.worker.mjs"]
+			: releaseDependencyExclusions;
+	return [...included, ...exclusions.filter((pattern) => !included.includes(pattern))];
 }
 
 export function isPrunedDependencyMetadata(path) {
@@ -54,7 +60,7 @@ export function configureReleasePacklists(packageRoots) {
 		const packagePath = join(packageRoot, "package.json");
 		if (!existsSync(packagePath)) throw new Error(`release dependency is missing package.json: ${packageRoot}`);
 		const manifest = JSON.parse(readFileSync(packagePath, "utf8"));
-		manifest.files = releaseDependencyFiles(manifest.files);
+		manifest.files = releaseDependencyFiles(manifest.files, manifest.name);
 		writeFileSync(packagePath, `${JSON.stringify(manifest, null, 2)}\n`);
 		visited.add(packageRoot);
 		pending.push(...installedChildren(packageRoot));
