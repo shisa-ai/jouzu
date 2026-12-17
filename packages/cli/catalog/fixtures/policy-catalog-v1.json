@@ -1,0 +1,626 @@
+{
+  "$schema": "https://jouzu.ai/schemas/model-catalog/v1.json",
+  "format": "jouzu.model-catalog",
+  "schemaVersion": "1.0",
+  "kind": "snapshot",
+  "catalogId": "ai.example.policy",
+  "revision": "policy-fixture-1",
+  "sequence": "1",
+  "generatedAt": "2026-12-01T00:00:00Z",
+  "source": {
+    "id": "example:policy",
+    "type": "authenticated_gateway"
+  },
+  "scope": {
+    "complete": true,
+    "accountScoped": true,
+    "accountRef": "acct_policy_fixture",
+    "includes": [
+      "providers",
+      "routes",
+      "canonicalModels",
+      "modelOfferings",
+      "compatibilityProfiles"
+    ]
+  },
+  "dependencies": [],
+  "providers": [
+    {
+      "id": "ai.example.policy",
+      "name": "Example Policy Gateway",
+      "api": "openai-chat-completions"
+    }
+  ],
+  "routes": [
+    {
+      "id": "ai.example.policy/primary",
+      "providerId": "ai.example.policy",
+      "compatibilityProfileIds": [
+        "ai.example.policy/openai-ingress-v1"
+      ],
+      "availability": {
+        "status": "available",
+        "observedAt": "2026-12-01T00:00:00Z"
+      }
+    }
+  ],
+  "canonicalModels": [
+    {
+      "id": "example/large@1",
+      "developerId": "example",
+      "familyId": "example/large"
+    },
+    {
+      "id": "example/fast@1",
+      "developerId": "example",
+      "familyId": "example/fast"
+    }
+  ],
+  "modelOfferings": [
+    {
+      "id": "ai.example.policy/example-large",
+      "providerId": "ai.example.policy",
+      "modelId": "example-large",
+      "name": "Example Large",
+      "canonicalModelId": "example/large@1",
+      "routeIds": [
+        "ai.example.policy/primary"
+      ],
+      "compatibilityProfileIds": [
+        "ai.example.policy/openai-ingress-v1"
+      ],
+      "api": "openai-chat-completions",
+      "availability": {
+        "status": "available",
+        "observedAt": "2026-12-01T00:00:00Z"
+      },
+      "limits": {
+        "contextWindow": 131072,
+        "maxOutputTokens": 32768
+      },
+      "modalities": [
+        "text"
+      ],
+      "capabilities": [
+        "text",
+        "streaming",
+        "tool_calling",
+        "reasoning"
+      ],
+      "supportedThinkingLevels": [
+        "off",
+        "low",
+        "medium",
+        "high"
+      ],
+      "defaultThinkingLevel": "medium",
+      "metadata": {
+        "policy": {
+          "processing": [
+            "JP"
+          ],
+          "storage": [
+            "JP"
+          ],
+          "zdr": false,
+          "checkedAt": "2026-12-01"
+        },
+        "strength": 4,
+        "speed": 2,
+        "cost": 3,
+        "default": true
+      }
+    },
+    {
+      "id": "ai.example.policy/tokyo/example-large",
+      "providerId": "ai.example.policy",
+      "modelId": "tokyo/example-large",
+      "name": "Example Large",
+      "canonicalModelId": "example/large@1",
+      "routeIds": [
+        "ai.example.policy/primary"
+      ],
+      "compatibilityProfileIds": [
+        "ai.example.policy/openai-ingress-v1"
+      ],
+      "api": "openai-chat-completions",
+      "availability": {
+        "status": "available",
+        "observedAt": "2026-12-01T00:00:00Z"
+      },
+      "limits": {
+        "contextWindow": 131072,
+        "maxOutputTokens": 32768
+      },
+      "modalities": [
+        "text"
+      ],
+      "capabilities": [
+        "text",
+        "streaming",
+        "tool_calling",
+        "reasoning"
+      ],
+      "supportedThinkingLevels": [
+        "off",
+        "low",
+        "medium",
+        "high"
+      ],
+      "defaultThinkingLevel": "medium",
+      "metadata": {
+        "policy": {
+          "processing": [
+            "JP"
+          ],
+          "zdr": true,
+          "checkedAt": "2026-12-01"
+        }
+      }
+    },
+    {
+      "id": "ai.example.policy/us/example-large",
+      "providerId": "ai.example.policy",
+      "modelId": "us/example-large",
+      "name": "Example Large",
+      "canonicalModelId": "example/large@1",
+      "routeIds": [
+        "ai.example.policy/primary"
+      ],
+      "compatibilityProfileIds": [
+        "ai.example.policy/openai-ingress-v1"
+      ],
+      "api": "openai-chat-completions",
+      "availability": {
+        "status": "available",
+        "observedAt": "2026-12-01T00:00:00Z"
+      },
+      "limits": {
+        "contextWindow": 131072,
+        "maxOutputTokens": 32768
+      },
+      "modalities": [
+        "text"
+      ],
+      "capabilities": [
+        "text",
+        "streaming",
+        "tool_calling",
+        "reasoning"
+      ],
+      "supportedThinkingLevels": [
+        "off",
+        "low",
+        "medium",
+        "high"
+      ],
+      "defaultThinkingLevel": "medium",
+      "metadata": {
+        "policy": {
+          "processing": [
+            "US"
+          ],
+          "storage": [
+            "US"
+          ],
+          "zdr": false,
+          "checkedAt": "2026-12-01"
+        }
+      }
+    },
+    {
+      "id": "ai.example.policy/example-fast",
+      "providerId": "ai.example.policy",
+      "modelId": "example-fast",
+      "name": "Example Fast",
+      "canonicalModelId": "example/fast@1",
+      "routeIds": [
+        "ai.example.policy/primary"
+      ],
+      "compatibilityProfileIds": [
+        "ai.example.policy/openai-ingress-v1"
+      ],
+      "api": "openai-chat-completions",
+      "availability": {
+        "status": "available",
+        "observedAt": "2026-12-01T00:00:00Z"
+      },
+      "limits": {
+        "contextWindow": 131072,
+        "maxOutputTokens": 32768
+      },
+      "modalities": [
+        "text"
+      ],
+      "capabilities": [
+        "text",
+        "streaming",
+        "tool_calling",
+        "reasoning"
+      ],
+      "supportedThinkingLevels": [
+        "off",
+        "low",
+        "medium",
+        "high"
+      ],
+      "defaultThinkingLevel": "medium",
+      "metadata": {
+        "policy": {
+          "processing": [
+            "JP"
+          ],
+          "zdr": true,
+          "checkedAt": "2026-12-01"
+        },
+        "strength": 2,
+        "speed": 4,
+        "cost": 1
+      }
+    },
+    {
+      "id": "ai.example.policy/sg/example-fast",
+      "providerId": "ai.example.policy",
+      "modelId": "sg/example-fast",
+      "name": "Example Fast",
+      "canonicalModelId": "example/fast@1",
+      "routeIds": [
+        "ai.example.policy/primary"
+      ],
+      "compatibilityProfileIds": [
+        "ai.example.policy/openai-ingress-v1"
+      ],
+      "api": "openai-chat-completions",
+      "availability": {
+        "status": "available",
+        "observedAt": "2026-12-01T00:00:00Z"
+      },
+      "limits": {
+        "contextWindow": 131072,
+        "maxOutputTokens": 32768
+      },
+      "modalities": [
+        "text"
+      ],
+      "capabilities": [
+        "text",
+        "streaming",
+        "tool_calling",
+        "reasoning"
+      ],
+      "supportedThinkingLevels": [
+        "off",
+        "low",
+        "medium",
+        "high"
+      ],
+      "defaultThinkingLevel": "medium",
+      "metadata": {
+        "policy": {
+          "processing": [
+            "SG"
+          ],
+          "storage": [
+            "SG"
+          ],
+          "zdr": true,
+          "checkedAt": "2026-12-01"
+        }
+      }
+    },
+    {
+      "id": "ai.example.policy/example-coder",
+      "providerId": "ai.example.policy",
+      "modelId": "example-coder",
+      "name": "Example Coder",
+      "routeIds": [
+        "ai.example.policy/primary"
+      ],
+      "compatibilityProfileIds": [
+        "ai.example.policy/openai-ingress-v1"
+      ],
+      "api": "openai-chat-completions",
+      "availability": {
+        "status": "available",
+        "observedAt": "2026-12-01T00:00:00Z"
+      },
+      "limits": {
+        "contextWindow": 131072,
+        "maxOutputTokens": 32768
+      },
+      "modalities": [
+        "text"
+      ],
+      "capabilities": [
+        "text",
+        "streaming",
+        "tool_calling",
+        "reasoning"
+      ],
+      "supportedThinkingLevels": [
+        "off",
+        "low",
+        "medium",
+        "high"
+      ],
+      "defaultThinkingLevel": "medium",
+      "metadata": {
+        "policy": {
+          "processing": [
+            "US"
+          ],
+          "storage": [
+            "US"
+          ],
+          "zdr": true,
+          "checkedAt": "2026-12-01"
+        },
+        "strength": 3,
+        "speed": 3,
+        "cost": 2
+      }
+    },
+    {
+      "id": "ai.example.policy/example-eu",
+      "providerId": "ai.example.policy",
+      "modelId": "example-eu",
+      "name": "Example EU",
+      "routeIds": [
+        "ai.example.policy/primary"
+      ],
+      "compatibilityProfileIds": [
+        "ai.example.policy/openai-ingress-v1"
+      ],
+      "api": "openai-chat-completions",
+      "availability": {
+        "status": "available",
+        "observedAt": "2026-12-01T00:00:00Z"
+      },
+      "limits": {
+        "contextWindow": 131072,
+        "maxOutputTokens": 32768
+      },
+      "modalities": [
+        "text"
+      ],
+      "capabilities": [
+        "text",
+        "streaming",
+        "tool_calling",
+        "reasoning"
+      ],
+      "supportedThinkingLevels": [
+        "off",
+        "low",
+        "medium",
+        "high"
+      ],
+      "defaultThinkingLevel": "medium",
+      "metadata": {
+        "policy": {
+          "processing": [
+            "DE"
+          ],
+          "storage": [
+            "DE"
+          ],
+          "zdr": false,
+          "checkedAt": "2026-12-01"
+        }
+      }
+    },
+    {
+      "id": "ai.example.policy/example-multi",
+      "providerId": "ai.example.policy",
+      "modelId": "example-multi",
+      "name": "Example Multi-Region",
+      "routeIds": [
+        "ai.example.policy/primary"
+      ],
+      "compatibilityProfileIds": [
+        "ai.example.policy/openai-ingress-v1"
+      ],
+      "api": "openai-chat-completions",
+      "availability": {
+        "status": "available",
+        "observedAt": "2026-12-01T00:00:00Z"
+      },
+      "limits": {
+        "contextWindow": 131072,
+        "maxOutputTokens": 32768
+      },
+      "modalities": [
+        "text"
+      ],
+      "capabilities": [
+        "text",
+        "streaming",
+        "tool_calling",
+        "reasoning"
+      ],
+      "supportedThinkingLevels": [
+        "off",
+        "low",
+        "medium",
+        "high"
+      ],
+      "defaultThinkingLevel": "medium",
+      "metadata": {
+        "policy": {
+          "processing": [
+            "JP",
+            "US"
+          ],
+          "storage": [
+            "JP"
+          ],
+          "zdr": false,
+          "checkedAt": "2026-12-01"
+        }
+      }
+    },
+    {
+      "id": "ai.example.policy/example-partial",
+      "providerId": "ai.example.policy",
+      "modelId": "example-partial",
+      "name": "Example Partial",
+      "routeIds": [
+        "ai.example.policy/primary"
+      ],
+      "compatibilityProfileIds": [
+        "ai.example.policy/openai-ingress-v1"
+      ],
+      "api": "openai-chat-completions",
+      "availability": {
+        "status": "available",
+        "observedAt": "2026-12-01T00:00:00Z"
+      },
+      "limits": {
+        "contextWindow": 131072,
+        "maxOutputTokens": 32768
+      },
+      "modalities": [
+        "text"
+      ],
+      "capabilities": [
+        "text",
+        "streaming",
+        "tool_calling",
+        "reasoning"
+      ],
+      "supportedThinkingLevels": [
+        "off",
+        "low",
+        "medium",
+        "high"
+      ],
+      "defaultThinkingLevel": "medium",
+      "metadata": {
+        "policy": {
+          "processing": [
+            "JP"
+          ],
+          "checkedAt": "2026-12-01"
+        }
+      }
+    },
+    {
+      "id": "ai.example.policy/example-undated",
+      "providerId": "ai.example.policy",
+      "modelId": "example-undated",
+      "name": "Example Undated",
+      "routeIds": [
+        "ai.example.policy/primary"
+      ],
+      "compatibilityProfileIds": [
+        "ai.example.policy/openai-ingress-v1"
+      ],
+      "api": "openai-chat-completions",
+      "availability": {
+        "status": "available",
+        "observedAt": "2026-12-01T00:00:00Z"
+      },
+      "limits": {
+        "contextWindow": 131072,
+        "maxOutputTokens": 32768
+      },
+      "modalities": [
+        "text"
+      ],
+      "capabilities": [
+        "text",
+        "streaming",
+        "tool_calling",
+        "reasoning"
+      ],
+      "supportedThinkingLevels": [
+        "off",
+        "low",
+        "medium",
+        "high"
+      ],
+      "defaultThinkingLevel": "medium",
+      "metadata": {
+        "policy": {
+          "processing": [
+            "JP"
+          ],
+          "storage": [
+            "JP"
+          ],
+          "zdr": true
+        }
+      }
+    },
+    {
+      "id": "ai.example.policy/example-plain",
+      "providerId": "ai.example.policy",
+      "modelId": "example-plain",
+      "name": "Example Plain",
+      "routeIds": [
+        "ai.example.policy/primary"
+      ],
+      "compatibilityProfileIds": [
+        "ai.example.policy/openai-ingress-v1"
+      ],
+      "api": "openai-chat-completions",
+      "availability": {
+        "status": "available",
+        "observedAt": "2026-12-01T00:00:00Z"
+      },
+      "limits": {
+        "contextWindow": 131072,
+        "maxOutputTokens": 32768
+      },
+      "modalities": [
+        "text"
+      ],
+      "capabilities": [
+        "text",
+        "streaming",
+        "tool_calling",
+        "reasoning"
+      ],
+      "supportedThinkingLevels": [
+        "off",
+        "low",
+        "medium",
+        "high"
+      ],
+      "defaultThinkingLevel": "medium"
+    }
+  ],
+  "compatibilityProfiles": [
+    {
+      "id": "ai.example.policy/openai-ingress-v1",
+      "appliesTo": "ingress",
+      "protocol": "openai-chat-completions",
+      "instructionRoles": {
+        "accepted": [
+          "developer",
+          "system",
+          "user",
+          "assistant",
+          "tool"
+        ],
+        "preferred": "developer",
+        "developer": "native"
+      },
+      "reasoning": {
+        "supported": "yes",
+        "effortControl": {
+          "supported": "yes",
+          "levels": [
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      }
+    }
+  ],
+  "matchRules": [],
+  "evidence": [],
+  "tombstones": [],
+  "extensions": {}
+}

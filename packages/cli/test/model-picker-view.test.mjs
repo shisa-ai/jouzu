@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
+import { parseAndValidateModelCatalog } from "../dist/model-catalog.js";
+import { catalogPickerModel } from "../dist/model-picker.js";
 import {
 	catalogRoutePolicy,
 	countryName,
@@ -125,4 +129,48 @@ test("endpoints of one model fold within one catalog only", () => {
 		],
 	);
 	assert.notEqual(pickerItemKey(open[0]), pickerItemKey(open[1]), "a model row and its endpoint row are distinct");
+	const lone = pickerItems([rows[0]], new Set([groupKey]), new Map([[groupKey, 3]]));
+	assert.deepEqual(
+		lone.map((item) => item.group),
+		[{ key: groupKey, size: 1, total: 3, expanded: false }],
+		"a lone listed endpoint keeps its hidden count but never expands",
+	);
+});
+
+// The policy fixture backs manual checks of the Models filter, so it must stay a valid remote
+// catalog whose offerings exercise each match rule.
+test("the policy fixture catalog is valid and covers each location and retention outcome", () => {
+	const text = readFileSync(join(import.meta.dirname, "..", "catalog", "fixtures", "policy-catalog-v1.json"), "utf8");
+	const catalog = parseAndValidateModelCatalog(text, { remote: true });
+	const models = catalog.modelOfferings.map((offering) =>
+		catalogPickerModel(
+			{ provider: offering.providerId, id: offering.modelId, name: offering.modelId, contextWindow: 1, maxTokens: 1 },
+			catalog,
+		),
+	);
+	const matching = (filter) =>
+		models.filter((model) => policyMatch(model, filter) === "match").map((model) => model.modelId);
+	assert.deepEqual(policyLocations(models), ["DE", "JP", "SG", "US"]);
+	assert.deepEqual(matching({ location: "JP", zdr: false }), ["example-large", "tokyo/example-large", "example-fast"]);
+	assert.deepEqual(matching({ location: "JP", zdr: true }), ["tokyo/example-large", "example-fast"]);
+	assert.deepEqual(matching({ zdr: true }), [
+		"tokyo/example-large",
+		"example-fast",
+		"sg/example-fast",
+		"example-coder",
+	]);
+	assert.deepEqual(matching({ location: "DE", zdr: true }), []);
+	assert.equal(models.find((model) => model.modelId === "example-undated").policy, undefined);
+	assert.equal(
+		policyMatch(
+			models.find((model) => model.modelId === "example-partial"),
+			{ location: "JP", zdr: false },
+		),
+		"unknown",
+	);
+	assert.deepEqual(
+		[...endpointGroupSizes(models.map((model) => ({ model }))).values()],
+		[3, 2],
+		"two models offer several endpoints",
+	);
 });

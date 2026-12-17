@@ -108,7 +108,10 @@ export function endpointGroupKey(model: Pick<PickerModel, "catalogId" | "canonic
 
 export interface PickerItem {
 	row: PickerRow;
-	/** Set on the row that stands for two or more endpoints of one model. */
+	/**
+	 * Set on the row that stands for the listed endpoints of one model: two or more, or a single
+	 * one when the filter hides the rest. Only a group of two or more expands.
+	 */
 	group?: { key: string; size: number; total: number; expanded: boolean };
 	/** Set on an endpoint row listed under an expanded group. */
 	endpoint?: { groupKey: string; last: boolean };
@@ -151,17 +154,15 @@ export function pickerItems(
 	for (const row of rows) {
 		const key = endpointGroupKey(row.model);
 		const group = key ? members.get(key) : undefined;
-		if (!key || !group || group.length < 2) {
+		const total = key && group ? Math.max(group.length, totals.get(key) ?? 0) : 0;
+		if (!key || !group || total < 2) {
 			items.push({ row });
 			continue;
 		}
 		if (placed.has(key)) continue;
 		placed.add(key);
-		const open = expanded.has(key);
-		items.push({
-			row,
-			group: { key, size: group.length, total: Math.max(group.length, totals.get(key) ?? 0), expanded: open },
-		});
+		const open = group.length > 1 && expanded.has(key);
+		items.push({ row, group: { key, size: group.length, total, expanded: open } });
 		if (open) {
 			for (const [index, member] of group.entries()) {
 				items.push({ row: member, endpoint: { groupKey: key, last: index === group.length - 1 } });

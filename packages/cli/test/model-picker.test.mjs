@@ -1382,6 +1382,23 @@ test("Models folds endpoints, expands with the right arrow, and selects an exact
 	searching.component.dispose();
 });
 
+test("Models shows a lone matching endpoint's count without an expand arrow", () => {
+	const glm = { catalogId: "ai.shisa.api-router", canonicalModelId: "glm-5.3" };
+	const getRows = () => [
+		policyRow("glm-5.3", { processing: ["JP"], storage: ["JP"], zdr: true }, { name: "GLM 5.3", model: glm }),
+		policyRow("lunaroute/glm-5.3", { processing: ["US"], zdr: true }, { name: "GLM 5.3", model: glm }),
+		policyRow("zai/glm-5.3", undefined, { name: "GLM 5.3", model: glm }),
+	];
+	const { component } = createComponent({ getRows, initialFilter: { location: "JP", zdr: false } });
+	let text = stripSgr(component.render(120).join("\n"));
+	assert.match(text, /GLM 5\.3 1\/3/u, "the row still says the filter hides two endpoints");
+	assert.doesNotMatch(text, /▸|→ endpoints/u, "one listed endpoint has nothing to expand");
+	component.handleInput(RIGHT);
+	text = stripSgr(component.render(120).join("\n"));
+	assert.doesNotMatch(text, /▾|├ glm|└ glm/u);
+	component.dispose();
+});
+
 test("Models policy and endpoint rows stay within terminal widths in every catalog locale", () => {
 	for (const locale of ["en", "ja", "zh-Hans", "zh-Hant"]) {
 		const { component } = createComponent({ catalog: resolveCatalog(locale).bundle, getRows: policyRows });

@@ -701,7 +701,7 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 	/** `→` opens a folded model, then moves to its first endpoint. */
 	private expandSelected(): void {
 		const item = this.items[this.selectedIndex];
-		if (!item?.group) return;
+		if (!item?.group || item.group.size < 2) return;
 		if (item.group.expanded) this.moveSelection(1);
 		else {
 			this.expandedGroups.add(item.group.key);
@@ -976,9 +976,10 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 				? catalogText(this.catalog, CatalogMessageId.modelPickerRowContextSmall).trim()
 				: "";
 		// A folded model shows its listed endpoint count, and the total when the filter hides some.
+		// A single listed endpoint has nothing to expand, so it shows the count without the arrow.
 		const group = item.group;
 		const disclosure = group
-			? `${group.expanded ? "▾" : "▸"}${group.size}${group.total > group.size ? `/${group.total}` : ""}`
+			? `${group.size < 2 ? "" : group.expanded ? "▾" : "▸"}${group.size}${group.total > group.size ? `/${group.total}` : ""}`
 			: "";
 		const disclosureText = disclosure ? ` ${this.styles.apply("palette.hint", disclosure)}` : "";
 		const flagText = flag
@@ -1208,7 +1209,7 @@ export class ModelPickerComponent implements PaletteComponent, Focusable {
 				: [];
 		const selectedItem = this.items[this.selectedIndex];
 		const disclosureHints: PaletteKeyHint[] =
-			selectedItem?.group && !selectedItem.group.expanded
+			selectedItem?.group && selectedItem.group.size > 1 && !selectedItem.group.expanded
 				? [{ key: "→", label: catalogText(this.catalog, "jouzu.cli.modelPicker.actionEndpoints") }]
 				: selectedItem?.endpoint || selectedItem?.group?.expanded
 					? [{ key: "←", label: catalogText(this.catalog, "jouzu.cli.modelPicker.actionCollapse") }]

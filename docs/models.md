@@ -61,7 +61,7 @@ Press `Ctrl+O` to open the filter form. Use `↑` / `↓` to choose a field, `�
 
 - A model whose catalog does not state a value the filter needs is hidden. Jouzu does not guess.
 - A line above the list names the active filters and how many models they hide. When nothing matches, the list reports how many models lack location or retention data.
-- A model row's count shows hidden endpoints too: `▸2/3` means two of three endpoints match.
+- A model row's count shows hidden endpoints too: `▸2/3` means two of three endpoints match. `1/3` means only one matches, so there is nothing to expand.
 - The filter changes only which models the Models view lists. It does not restrict favorite cycling, saved defaults, the model a session starts with, child agents, or requests.
 - The filter lasts until Jouzu exits.
 
