@@ -46,15 +46,37 @@ function identity(model: string | undefined, thinking: string | undefined, theme
 		.join(styles.apply("status.separator", " · "));
 }
 
+/** Saved entries predate the state field. Never use unchecked transcript values as catalog keys. */
+function savedNotice(data: unknown): ReviewNotice | undefined {
+	if (!data || typeof data !== "object") return;
+	const { state, markdown, model, thinking, request, detail } = data as Record<string, unknown>;
+	if (state === undefined && typeof markdown === "string" && markdown) return { state: "complete", markdown };
+	if (state !== "started" && state !== "complete" && state !== "canceled" && state !== "failed") return;
+	return {
+		state,
+		...(typeof markdown === "string" ? { markdown } : {}),
+		...(typeof model === "string" ? { model } : {}),
+		...(typeof thinking === "string" ? { thinking: sanitizeTerminalText(thinking) } : {}),
+		...(typeof request === "string" ? { request } : {}),
+		...(typeof detail === "string" ? { detail } : {}),
+	};
+}
+
 /** Where a review began or ended, followed by its report when there is one. */
-export function reviewNoticeComponent(notice: ReviewNotice, theme: ThemeColors, catalog: CatalogBundle): Component {
+export function reviewNoticeComponent(
+	data: unknown,
+	theme: ThemeColors,
+	catalog: CatalogBundle,
+): Component | undefined {
+	const notice = savedNotice(data);
+	if (!notice) return;
 	const report = notice.markdown ? new Markdown(notice.markdown, 1, 1, getMarkdownTheme()) : undefined;
 	return {
 		invalidate: () => report?.invalidate(),
 		render(width) {
 			if (width < 4) return [];
 			const styles = createSessionUiStyles(theme);
-			const color = STATE_STYLE[notice.state] ?? "status.accent";
+			const color = STATE_STYLE[notice.state];
 			const title = theme.bold(styles.apply(color, `${MARKER} ${catalog.format(`jouzu.cli.analyze.${notice.state}`)}`));
 			const separator = styles.apply("status.separator", " · ");
 			const head = [title, identity(notice.model, notice.thinking, theme)].filter(Boolean).join(separator);

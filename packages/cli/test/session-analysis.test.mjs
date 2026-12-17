@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
+import { initTheme } from "@earendil-works/pi-coding-agent";
 import { loadCatalog } from "../dist/locale-catalog.js";
 import { createAnalysisExtension } from "../dist/session-analysis.js";
 import { composeReport } from "../dist/session-report.js";
@@ -462,6 +463,22 @@ test("a terminal review runs in the background, shows Markdown outside model con
 	assert.match(done.appended[1].data.markdown, /Turns 1-3 of 3/);
 	assert.match(done.appended[1].data.detail, /Finished in/);
 	assert.equal(done.renderer({}), undefined);
+});
+
+test("resuming renders Markdown-only reviews and skips unknown review notices", (t) => {
+	initTheme("dark");
+	const f = fixture(t, { mode: "tui" });
+	const theme = { fg: (_color, text) => text, bold: (text) => text };
+	const restore = (data) => f.renderer({ data }, {}, theme);
+	const entry = { markdown: "# Saved result" };
+	const review = restore(entry);
+	assert.match(review.render(100).join("\n"), /Session review[\s\S]*Saved result/);
+	review.invalidate();
+	assert.match(review.render(42).join("\n"), /Saved result/);
+	assert.deepEqual(entry, { markdown: "# Saved result" });
+	for (const data of [{}, { state: "future" }, { state: "constructor" }, { markdown: 1 }, null])
+		assert.equal(restore(data), undefined);
+	assert.match(restore({ state: "complete", detail: {}, model: 1 }).render(80).join("\n"), /Session review/);
 });
 
 test("the review reads ordinary workspace files only", async (t) => {
