@@ -274,6 +274,16 @@ test("CI cancels superseded pull request runs but never another commit's qualifi
 	assert.doesNotMatch(workflow, /cancel-in-progress: true/u);
 });
 
+test("the Windows recipe builder supplies npm to the package exporter", () => {
+	const recipe = readFileSync(join(root, ".github", "workflows", "launcher-recipe.yml"), "utf8");
+	const prepare = recipe.split("- name: Prepare published runtime")[1].split("- name:")[0];
+	assert.match(prepare, /npm install --prefix "\$env:RUNNER_TEMP\/build-tools" .*npm@11\.21\.1\s/u);
+	assert.match(
+		prepare,
+		/\$env:npm_execpath = "\$env:RUNNER_TEMP\/build-tools\/node_modules\/npm\/bin\/npm-cli\.js"\s+node packaging\/launcher\/prepare-published-runtime\.mjs/u,
+	);
+});
+
 test("the npm publish workflow passes the recipe signing key to the called workflow", () => {
 	const workflow = readFileSync(join(root, ".github", "workflows", "publish-npm.yml"), "utf8");
 	const recipe = readFileSync(join(root, ".github", "workflows", "launcher-recipe.yml"), "utf8");

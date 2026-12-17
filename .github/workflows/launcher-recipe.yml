@@ -65,8 +65,9 @@ jobs:
         run: node packaging/launcher/signing-preflight.mjs jouzu
       - name: Prepare published runtime
         run: |
-          npm install --prefix "$env:RUNNER_TEMP/build-tools" pnpm@10.34.7 --ignore-scripts --no-audit --no-fund
+          npm install --prefix "$env:RUNNER_TEMP/build-tools" pnpm@10.34.7 npm@11.21.1 --ignore-scripts --no-audit --no-fund
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:npm_execpath = "$env:RUNNER_TEMP/build-tools/node_modules/npm/bin/npm-cli.js"
           node packaging/launcher/prepare-published-runtime.mjs "$env:JOUZU_VERSION" "$env:RUNNER_TEMP/jouzu-runtime" "$env:RUNNER_TEMP/build-tools/node_modules/pnpm/bin/pnpm.cjs"
       - name: Sign and verify recipe
         env:
