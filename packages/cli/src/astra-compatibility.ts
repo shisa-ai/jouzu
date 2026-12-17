@@ -8,20 +8,36 @@ export function isOfficialAstra(model: Pick<Model<Api>, "id" | "api" | "provider
 	return model.baseUrl === "https://api.openai.com/v1" || model.baseUrl === "https://api.openai.com/v1/";
 }
 
+const ASTRA_EFFORTS = {
+	off: null,
+	minimal: null,
+	low: "low",
+	medium: "medium",
+	high: "high",
+	xhigh: "xhigh",
+	max: "max",
+} as const;
+
+type SavedThinkingLevel = keyof typeof ASTRA_EFFORTS;
+const levels = Object.keys(ASTRA_EFFORTS) as SavedThinkingLevel[];
+
+function hasAstraEfforts(model: Model<Api>): boolean {
+	return model.reasoning === true && levels.every((level) => model.thinkingLevelMap?.[level] === ASTRA_EFFORTS[level]);
+}
+
+function needsMetadata(model: Model<Api>): boolean {
+	return (
+		isOfficialAstra(model) &&
+		(!hasAstraEfforts(model) || !supportsExplicitPromptCacheMode(model) || model.samplingParams !== undefined)
+	);
+}
+
 export function withAstraMetadata<T extends Model<Api>>(model: T): T {
-	if (!isOfficialAstra(model)) return model;
+	if (!needsMetadata(model)) return model;
 	return {
 		...model,
 		reasoning: true,
-		thinkingLevelMap: {
-			off: null,
-			minimal: null,
-			low: "low",
-			medium: "medium",
-			high: "high",
-			xhigh: "xhigh",
-			max: "max",
-		},
+		thinkingLevelMap: { ...ASTRA_EFFORTS },
 		compat: { ...model.compat, supportsExplicitPromptCacheMode: true },
 		// Pi folds model sampling params into every request, including auxiliary
 		// summaries that never reach before_provider_request. The adapter owns the
@@ -80,39 +96,18 @@ export function normalizeAstraPayload(
 	return result;
 }
 
-type SavedThinkingLevel = NonNullable<ExtensionContext["thinkingLevel"]>;
-const THINKING_LEVELS = new Set<SavedThinkingLevel>(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
-
 /** The session's saved level, which Pi clamps to an unadapted model before extensions bind. */
 function savedThinkingLevel(ctx: ExtensionContext): SavedThinkingLevel | undefined {
 	let saved: string | undefined;
 	for (const entry of ctx.sessionManager.getBranch()) {
 		if (entry.type === "thinking_level_change") saved = entry.thinkingLevel;
 	}
-	return saved && THINKING_LEVELS.has(saved as SavedThinkingLevel) ? (saved as SavedThinkingLevel) : undefined;
+	return levels.find((level) => level === saved);
 }
 
 type RegisteredProviderConfig = NonNullable<
 	ReturnType<ExtensionContext["modelRegistry"]["getRegisteredProviderConfig"]>
 >;
-
-/** Whether a composed model already carries the full official Astra contract. */
-function hasAstraContract(model: Model<Api>): boolean {
-	if (!isOfficialAstra(model)) return true;
-	const map = model.thinkingLevelMap;
-	return (
-		model.reasoning === true &&
-		supportsExplicitPromptCacheMode(model) &&
-		model.samplingParams === undefined &&
-		map?.off === null &&
-		map.minimal === null &&
-		map.low === "low" &&
-		map.medium === "medium" &&
-		map.high === "high" &&
-		map.xhigh === "xhigh" &&
-		map.max === "max"
-	);
-}
 
 /**
  * Apply the official Astra contract as a metadata-only provider overlay.
@@ -143,23 +138,23 @@ export function createAstraCompatibilityExtension(): InlineExtension {
 				overlay = undefined;
 			};
 			const syncProvider = (ctx: ExtensionContext) => {
-				const provider = ctx.modelRegistry.getProvider("openai");
-				if (!provider) return;
-				const current = provider.getModels();
-				if (current.every(hasAstraContract)) return;
-				pi.registerProvider("openai", { models: current.map((model) => withAstraMetadata(model)) });
+				const current = ctx.modelRegistry.getProvider("openai")?.getModels();
+				if (!current?.some(needsMetadata)) return false;
+				const selected = ctx.model;
+				const restore = selected && isOfficialAstra(selected) && !hasAstraEfforts(selected);
+				pi.registerProvider("openai", { models: current.map(withAstraMetadata) });
 				overlay = ctx.modelRegistry.getRegisteredProviderConfig("openai");
+				return restore;
 			};
 			pi.on("session_shutdown", (event, ctx) => {
 				if (event.reason !== "reload") return;
 				releaseProvider(ctx);
 			});
 			pi.on("session_start", async (_event, ctx) => {
-				syncProvider(ctx);
+				if (!syncProvider(ctx)) return;
 				// The first session resolves its model before this overlay exists, so Pi
 				// may have clamped a restored level against the unadapted model. Re-apply
 				// the saved level now that the registry serves the adapted model.
-				if (!ctx.model || !isOfficialAstra(ctx.model)) return;
 				const thinking = savedThinkingLevel(ctx) ?? ctx.thinkingLevel;
 				if (thinking) pi.setThinkingLevel(thinking);
 			});

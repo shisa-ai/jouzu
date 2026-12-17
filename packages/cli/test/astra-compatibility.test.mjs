@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { clampThinkingLevel, getCurrentSystemPrompt, getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { stream, streamSimple } from "@earendil-works/pi-ai/api/openai-responses";
+import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { createAstraCompatibilityExtension, withAstraMetadata } from "../dist/astra-compatibility.js";
 
 const model = {
@@ -58,6 +59,42 @@ function astraHarness(registry) {
 	createAstraCompatibilityExtension().factory(pi);
 	return { handlers, registrations, pi };
 }
+
+test("Pi's native Astra keeps the resolved startup effort without reading older branch settings", async () => {
+	const native = openaiProvider();
+	const selected = native.getModels().find((entry) => entry.id === model.id);
+	assert.ok(selected);
+	assert.deepEqual(getSupportedThinkingLevels(selected), ["low", "medium", "high", "xhigh", "max"]);
+	const { handlers, registrations, pi } = astraHarness();
+	pi.setThinkingLevel = () => assert.fail("Pi already resolved the requested level");
+	await handlers.get("session_start")(
+		{},
+		{
+			model: selected,
+			modelRegistry: { getProvider: () => native },
+			thinkingLevel: "high",
+			sessionManager: { getBranch: () => assert.fail("no restoration needed") },
+		},
+	);
+	assert.deepEqual(registrations, []);
+	assert.equal(withAstraMetadata(selected), selected);
+	const cacheOnly = { ...selected, compat: {} };
+	await handlers.get("session_start")(
+		{},
+		{
+			model: cacheOnly,
+			modelRegistry: {
+				getProvider: () => provider([cacheOnly]),
+				getRegisteredProviderConfig: () => registrations[0].config,
+			},
+			thinkingLevel: "high",
+			sessionManager: { getBranch: () => assert.fail("cache repair does not change effort") },
+		},
+	);
+	assert.equal(registrations.length, 1);
+	assert.equal(registrations[0].config.models[0].compat.supportsExplicitPromptCacheMode, true);
+	assert.equal(getSupportedThinkingLevels(model).includes("max"), false, "an incomplete entry still needs repair");
+});
 
 async function request(selected, options = {}, simple = true) {
 	const bodies = [];
