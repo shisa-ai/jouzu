@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -850,11 +851,13 @@ test("real child cancellation aborts a running shell and its process", { timeout
 	}
 });
 
-test("a killed parent process leaves no running child shell or command", { timeout: 60000 }, async () => {
+test("a killed parent process leaves no running child shell or command", { timeout: 60000 }, async (t) => {
 	const { createServer } = await import("node:http");
 	const { once } = await import("node:events");
 	const { spawn } = await import("node:child_process");
 	const p = paths();
+	// Windows can retain the directory after process exit. Retry asynchronously, separately from the PID assertions.
+	t.after(() => rm(p.cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 	const server = createServer(async (req, res) => {
 		for await (const _chunk of req) {
 		}
@@ -964,8 +967,6 @@ setInterval(() => {}, 1000);
 		}
 		server.closeAllConnections();
 		server.close();
-		// Windows can retain the working directory briefly after process exit.
-		rmSync(p.cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 	}
 });
 
