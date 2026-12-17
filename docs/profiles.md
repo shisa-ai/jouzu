@@ -30,7 +30,7 @@ To select a profile for a launch and save it as the active profile, run `jz --jo
 | `jouzu-analysis` | Turn evidence into findings and recommendations in comparisons, evaluations, and decision memos |
 | `jouzu-anti-slop` | Remove filler from existing prose without losing facts or qualifiers |
 | `jouzu-clear-writing` | Write or revise lasting technical text while keeping facts and terminology |
-| `jouzu-cua` | Target a window, enter input and verify results with [macOS desktop control](tools.md#desktop-control-on-macos-experimental) |
+| `jouzu-cua` | Target a window, enter input and verify results with [desktop control](tools.md#desktop-control-experimental) |
 | `jouzu-delegation` | Write clear child-agent assignments, follow-ups, acceptance checks, and stopping points |
 | `jouzu-reference` | Look up Jouzu settings, language, models/catalogs, profiles, history, controls and troubleshooting |
 | `jouzu-source-check` | Classify claims, find primary evidence and counterevidence, and rate confidence |

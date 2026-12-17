@@ -27,7 +27,7 @@ Relative to `paths.stateDir`:
 | `shisa-link.json` | Shisa sign-in link; holds tokens, never display |
 | `shisa-onboarding.json` | First-launch Shisa offer |
 | `camoufox-runtime/` | Browser used by rendered-web tools, installed on first use |
-| `cua-driver-runtime/` | Verified macOS desktop driver installed after approval, plus temporary session files |
+| `cua-driver-runtime/` | Verified desktop control driver installed after approval, plus temporary session files |
 | `sessions/` | Parent conversations, `<UTC timestamp>_<session-id>.jsonl`; the default `paths.sessionDir` |
 | `subagents/` | Child runs, one folder per parent session |
 | `subagent-writers/` | Locks that keep writing children from sharing a workspace |

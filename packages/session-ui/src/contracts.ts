@@ -214,7 +214,7 @@ export const SESSION_UI_INSTALLED_SLASH_COMMAND_DESCRIPTIONS: Readonly<Record<st
 			"Remove filler, marketing language, and unsupported emphasis from existing prose without losing facts, qualifiers, or exact technical content. Use for a filler-removal pass over a draft, README, release note, issue, pull request, or documentation, or to check a document against recurring filler patterns.",
 		],
 		"skill:jouzu-cua": [
-			"Use for explicit requests to operate or test a macOS app with computer_use. Covers app approval, window targeting, input, and verification.",
+			"Use for explicit requests to operate or test a desktop app with computer_use on macOS, Linux or Windows. Covers app approval, window targeting, input, and verification.",
 		],
 		"skill:jouzu-delegation": [
 			"Write and review subagent assignments, steering messages, and resume handoffs. Use before delegating work or correcting a child run to define one objective, supply verified context, set acceptance checks and a stopping point, and diagnose failures without changing the user's model selection.",

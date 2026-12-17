@@ -139,7 +139,7 @@ test("doctor reports an injected healthy Linux runtime without mutating roots", 
 	assertField(healthy, "Model picker state", "absent");
 	assertField(healthy, "Optional Camoufox runtime", "not installed; installs on first browser tool use");
 	assertField(healthy, "Camoufox runtime install lock", "free");
-	assertField(healthy, "Optional Cua Driver", "unsupported");
+	assertField(healthy, "Optional Cua Driver", "absent");
 	assertField(healthy, "Jouzu default follow-up key", "ctrl+enter");
 	assertField(healthy, "Jouzu default dequeue key", "ctrl+up");
 	assert.doesNotMatch(healthy, /must-not-appear/);

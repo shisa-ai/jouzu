@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import {
+	chmodSync,
+	existsSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -12,11 +21,19 @@ import {
 	pngImage,
 } from "../../../scripts/fixtures/pi-flow-session.mjs";
 import { defaultCatalog } from "../dist/cli-messages.js";
-import { attachCuaDriver, CUA_TOOLS, cuaLaunchOptions, cuaPolicy, cuaRelay } from "../dist/cua-driver-adapter.js";
+import {
+	attachCuaDriver,
+	CUA_TOOLS,
+	cuaAvailable,
+	cuaLaunchOptions,
+	cuaPolicy,
+	cuaRelay,
+	resolveCuaApp,
+} from "../dist/cua-driver-adapter.js";
 import { loadCatalog } from "../dist/locale-catalog.js";
 import { createDeferredMcpExtension } from "../dist/mcp.js";
 
-const target = { bundle_id: "com.apple.TextEdit" };
+const target = { app: "com.apple.TextEdit" };
 function fixture(t, overrides = {}) {
 	const stateDir = mkdtempSync(join(tmpdir(), "cua session "));
 	t.after(() => rmSync(stateDir, { recursive: true, force: true }));
@@ -31,6 +48,7 @@ function fixture(t, overrides = {}) {
 		getAllTools: () => [{ name: "tool_search", reachesTools: () => "all" }],
 		registerCommand(name, command) {
 			assert.equal(name, "cua-permissions");
+			assert.equal(overrides.platform ?? "darwin", "darwin");
 			permissions = command.handler;
 		},
 		registerTool(definition) {
@@ -48,7 +66,7 @@ function fixture(t, overrides = {}) {
 			select: async (title, choices) => {
 				if (title.includes("CuaDriver.app")) return choices.at(-1);
 				counts.prompts++;
-				assert.match(title, /com.apple.TextEdit/);
+				if (!overrides.platform) assert.match(title, /com.apple.TextEdit/);
 				assert.match(title, /provider/);
 				return choices[1];
 			},
@@ -58,6 +76,7 @@ function fixture(t, overrides = {}) {
 		pi,
 		{
 			stateDir,
+			platform: "darwin",
 			catalog: defaultCatalog(),
 			install: async () => {
 				counts.installs++;
@@ -86,7 +105,7 @@ test("Cua coalesces approvals and registration, respects disable, and ends the g
 	assert.equal(config.toolExposure.get_window_state, "deferred");
 	assert.equal(config.toolExposure.run_script, undefined);
 	const result = await run();
-	assert.match(result.content[0].text, /type_text.*pid.*element_token/);
+	assert.match(result.content[0].text, /pid in every call.*cua-permissions/);
 	assert.deepEqual(counts, { installs: 1, prompts: 1 });
 	assert.equal(servers.get("jouzu_cua"), config);
 	const call = { toolName: "mcp__jouzu_cua__click", input: {} };
@@ -110,7 +129,7 @@ test("no grant on cancellation, untrusted, automated and non-terminal input, col
 		if (kind === "rpc") ctx.mode = "rpc";
 		if (kind === "collision") servers.set("jouzu-cua", {});
 		if (kind === "custom") events.message_start({ message: { role: "custom", customType: "jouzu-flow" } });
-		await assert.rejects(run(kind === "invalid" ? { bundle_id: "evil\napp" } : target));
+		await assert.rejects(run(kind === "invalid" ? { app: "evil\napp" } : target));
 		assert.equal(counts.installs, 0, kind);
 		assert.equal(servers.has("jouzu_cua"), false);
 		events.session_shutdown({}, ctx);
@@ -166,7 +185,7 @@ test("Cua rechecks each connection and refuses expired registrations without tak
 	assert.equal(f.transport({ ...entry, scope: "global" }), undefined);
 	assert.equal(f.transport(entry), 1);
 	assert.equal(f.transport(entry), 2);
-	await assert.rejects(f.run({ bundle_id: "com.example.Other" }));
+	await assert.rejects(f.run({ app: "com.example.Other" }));
 	f.events.session_shutdown();
 	assert.throws(() => f.transport(entry));
 });
@@ -203,11 +222,14 @@ test("Cua relay passes JSON over private pipes and closes on EOF", {
 	timeout: 6000,
 }, async (t) => {
 	const { stateDir } = fixture(t);
-	const transport = cuaRelay({
-		...cuaLaunchOptions(stateDir, stateDir),
-		command: "/bin/sh",
-		args: ["-c", "/bin/cat <in >out"],
-	});
+	const transport = cuaRelay(
+		{
+			...cuaLaunchOptions(stateDir, stateDir, "darwin"),
+			command: "/bin/sh",
+			args: ["-c", "/bin/cat <in >out"],
+		},
+		"darwin",
+	);
 	t.after(() => transport.close());
 	const response = new Promise((resolve) => transport.onMessage(resolve));
 	await transport.start();
@@ -290,21 +312,150 @@ test("Cua cannot register after cancellation while a download finishes", async (
 	assert.equal(servers.size, 0);
 });
 test("Cua launches a private, bounded app with no inherited credentials, daemon, profile grants or updates", () => {
-	const options = cuaLaunchOptions("/private/a path", "/private/session");
+	const options = cuaLaunchOptions("/private/a path", "/private/session", "darwin");
 	assert.equal(options.inheritEnv, false);
 	assert.equal(options.command, "/usr/bin/open");
 	assert.deepEqual(options.args.slice(-3), ["--args", "mcp", "--direct"]);
-	assert.ok(options.args.includes("/private/a path/CuaDriver.app"));
+	assert.ok(options.args.includes(join("/private/a path", "CuaDriver.app")));
 	assert.equal(options.env.CUA_DRIVER_PERMISSION_MODE, "bounded");
 	assert.equal(options.env.CUA_DRIVER_RS_TELEMETRY_ENABLED, "0");
 	assert.equal(options.env.CUA_DRIVER_RS_UPDATE_CHECK, "false");
 	assert.equal(options.env.OPENAI_API_KEY, undefined);
-	const policy = JSON.parse(cuaPolicy(target.bundle_id));
-	assert.deepEqual(policy.resources.apps, [{ ...target, launch: true, windows: "all" }]);
+	const policy = JSON.parse(cuaPolicy(target.app, "darwin"));
+	assert.deepEqual(policy.resources.apps, [{ bundle_id: target.app, launch: true, windows: "all" }]);
 	assert.deepEqual(policy.allow.tools, CUA_TOOLS);
 	assert.ok(
-		!policy.allow.tools.some((n) => /script|steps|browser|record|install|clipboard|kill|config|desktop/.test(n)),
+		!policy.allow.tools.some((n) =>
+			/script|steps|browser|record|install|clipboard|kill|config|desktop|list_apps/.test(n),
+		),
 	);
+});
+test("desktop control is offered only with a driver build and a desktop", () => {
+	assert.ok(cuaAvailable("darwin", "arm64", "22.0.0", {}));
+	assert.ok(!cuaAvailable("darwin", "arm64", "21.6.0", {}));
+	assert.ok(cuaAvailable("win32", "x64", "10.0.26100", {}));
+	assert.ok(cuaAvailable("linux", "x64", "6.1.0", { DISPLAY: ":0" }));
+	assert.ok(cuaAvailable("linux", "arm64", "6.1.0", { WAYLAND_DISPLAY: "wayland-0" }));
+	assert.ok(!cuaAvailable("linux", "x64", "6.1.0", {}));
+	assert.ok(!cuaAvailable("freebsd", "x64", "14.0", { DISPLAY: ":0" }));
+});
+test("Linux and Windows drivers get the desktop environment without credentials", () => {
+	const source = {
+		HOME: "/home/user",
+		DISPLAY: ":0",
+		WAYLAND_DISPLAY: "wayland-0",
+		XMODIFIERS: "@im=fcitx",
+		OPENAI_API_KEY: "secret",
+		SystemRoot: "C:\\Windows",
+		USERPROFILE: "C:\\Users\\user",
+	};
+	const linux = cuaLaunchOptions("/state/driver", "/state/session", "linux", source);
+	assert.equal(linux.inheritEnv, false);
+	assert.deepEqual(linux.args, ["mcp", "--direct"]);
+	assert.ok(linux.command.endsWith("cua-driver"));
+	// Apps the driver starts inherit this environment, so they need the real home directory.
+	assert.equal(linux.env.HOME, "/home/user");
+	assert.equal(linux.env.XMODIFIERS, "@im=fcitx");
+	assert.equal(linux.env.CUA_DRIVER_RS_HOME, "/state/session");
+	assert.equal(linux.env.CUA_DRIVER_RS_ENABLE_WAYLAND, "1");
+	const x11 = cuaLaunchOptions("/d", "/s", "linux", { HOME: "/home/user", DISPLAY: ":0" });
+	assert.equal(x11.env.CUA_DRIVER_RS_ENABLE_WAYLAND, undefined);
+	const windows = cuaLaunchOptions("C:\\d", "C:\\s", "win32", source);
+	assert.ok(windows.command.endsWith("cua-driver.exe"));
+	assert.equal(windows.env.USERPROFILE, "C:\\Users\\user");
+	assert.equal(windows.env.PATH, "C:\\Windows\\System32;C:\\Windows");
+	for (const { env, cwd } of [linux, x11, windows]) {
+		assert.equal(env.OPENAI_API_KEY, undefined);
+		assert.equal(env.CUA_DRIVER_PERMISSION_MODE, "bounded");
+		assert.notEqual(cwd, "/state/session");
+	}
+	assert.deepEqual(JSON.parse(cuaPolicy("/usr/bin/editor", "linux")).resources.apps, [
+		{ executable: "/usr/bin/editor", launch: true, windows: "all" },
+	]);
+	// The Linux driver splits launch paths at spaces and would start /opt/My.
+	assert.equal(JSON.parse(cuaPolicy("/opt/My App/app", "linux")).resources.apps[0].launch, false);
+	assert.equal(JSON.parse(cuaPolicy("C:\\My App\\app.exe", "win32")).resources.apps[0].launch, true);
+});
+test("Linux approval names the resolved program and refuses scripts and relative paths", {
+	skip: process.platform !== "linux",
+}, async (t) => {
+	const f = fixture(t, { platform: "linux", inspect: () => ({ status: "ready" }) });
+	const program = realpathSync(process.execPath);
+	const link = join(f.stateDir, "editor");
+	symlinkSync(program, link);
+	const script = join(f.stateDir, "launcher");
+	writeFileSync(script, "#!/bin/sh\n");
+	chmodSync(script, 0o755);
+	const plain = join(f.stateDir, "not-executable");
+	writeFileSync(plain, "\x7fELF");
+	chmodSync(plain, 0o644);
+	assert.equal(resolveCuaApp(link, "linux"), program);
+	for (const app of [script, plain, f.stateDir, "editor", "com.apple.TextEdit", "/missing", ""])
+		assert.equal(resolveCuaApp(app, "linux"), undefined, app);
+	await assert.rejects(f.run({ app: script }), /launcher script/);
+	assert.equal(f.counts.prompts, 0);
+	let title;
+	f.ctx.ui.select = async (text, choices) => {
+		title = text;
+		return choices[1];
+	};
+	const result = await f.run({ app: link });
+	assert.ok(title.includes(program) && !title.includes(link));
+	assert.ok(f.servers.get("jouzu_cua").command.endsWith(program));
+	assert.doesNotMatch(result.content[0].text, /cua-permissions/);
+	await f.run({ app: program });
+});
+test("first Linux installation needs no macOS permission step", { skip: process.platform !== "linux" }, async (t) => {
+	const f = fixture(t, { platform: "linux", inspect: () => ({ status: "absent" }) });
+	await f.run({ app: process.execPath });
+	assert.deepEqual(f.counts, { installs: 1, prompts: 1 });
+	assert.equal(f.servers.size, 1);
+});
+test("closing the Linux driver keeps apps it started", {
+	skip: process.platform !== "linux",
+	timeout: 10000,
+}, async (t) => {
+	const { stateDir } = fixture(t);
+	const pids = join(stateDir, "pids");
+	const transport = cuaRelay(
+		{
+			...cuaLaunchOptions(stateDir, stateDir, "linux"),
+			command: "/bin/sh",
+			// Stands in for the driver: start an app, report both process IDs, then serve until EOF.
+			args: ["-c", `sleep 30 </dev/null >/dev/null 2>&1 & echo "$$ $!" >"${pids}"; exec cat`],
+		},
+		"linux",
+	);
+	const response = new Promise((resolve) => transport.onMessage(resolve));
+	await transport.start();
+	const request = { jsonrpc: "2.0", id: 1, method: "ping" };
+	await transport.send(request);
+	assert.deepEqual(await response, request);
+	const [driver, app] = readFileSync(pids, "utf8").trim().split(" ").map(Number);
+	t.after(() => process.kill(app, "SIGKILL"));
+	await transport.close();
+	assert.throws(() => process.kill(driver, 0));
+	process.kill(app, 0);
+});
+test("a Linux driver that ignores EOF still ends on close", {
+	skip: process.platform !== "linux",
+	timeout: 10000,
+}, async (t) => {
+	const { stateDir } = fixture(t);
+	const pid = join(stateDir, "pid");
+	const transport = cuaRelay(
+		{
+			...cuaLaunchOptions(stateDir, stateDir, "linux"),
+			command: "/bin/sh",
+			args: ["-c", `echo $$ >"${pid}"; echo '{"jsonrpc":"2.0","method":"ready"}'; exec sleep 30`],
+		},
+		"linux",
+	);
+	const ready = new Promise((resolve) => transport.onMessage(resolve));
+	await transport.start();
+	await ready;
+	await transport.close();
+	assert.throws(() => process.kill(Number(readFileSync(pid, "utf8")), 0));
 });
 const fixtureServer = `require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
 const {method,id}=JSON.parse(line);if(id===undefined)return;
@@ -337,6 +488,7 @@ test("MCP bootstrap activates discovery and delivers an image in the same prompt
 			adapted,
 			{
 				stateDir: root,
+				platform: "darwin",
 				catalog: defaultCatalog(),
 				install: async () => root,
 				launch: () => new StdioTransport({ command: process.execPath, args: ["-e", fixtureServer], inheritEnv: false }),

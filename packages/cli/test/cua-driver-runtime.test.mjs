@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
 	chmodSync,
@@ -13,7 +14,14 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { CUA_RELEASE, cuaSupported, inspectCuaRuntime, installCuaRuntime } from "../dist/cua-driver-runtime.js";
+import {
+	cuaProgram,
+	cuaRelease,
+	cuaUrl,
+	extractCuaArchive,
+	inspectCuaRuntime,
+	installCuaRuntime,
+} from "../dist/cua-driver-runtime.js";
 
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 function fixture(t) {
@@ -22,7 +30,7 @@ function fixture(t) {
 	const content = "signed fixture";
 	const counts = { downloads: 0, extracts: 0, checks: 0 };
 	const release = {
-		...CUA_RELEASE,
+		...cuaRelease("darwin", "arm64"),
 		size: content.length,
 		sha256: digest(content),
 		files: { "CuaDriver.app/Contents/MacOS/cua-driver": digest(content) },
@@ -48,15 +56,52 @@ function fixture(t) {
 		installCuaRuntime(root, signal, { ...deps, ...overrides }, allowDownload);
 	return { root, counts, install, inspect, release, content };
 }
-test("Cua inspection is offline and supports only the reviewed Mac targets", (t) => {
+test("Cua inspection is offline and supports only the pinned targets", (t) => {
 	const { root, inspect } = fixture(t);
 	assert.equal(inspect().status, "absent");
-	assert.equal(inspectCuaRuntime(root, "linux", "x64").status, "unsupported");
+	for (const [platform, arch] of [
+		["freebsd", "x64"],
+		["darwin", "ia32"],
+		["linux", "riscv64"],
+	]) {
+		assert.equal(cuaRelease(platform, arch), undefined);
+		assert.equal(inspectCuaRuntime(root, platform, arch).status, "unsupported");
+	}
+	const targets = {
+		"darwin-arm64": "darwin-universal.tar.gz",
+		"darwin-x64": "darwin-universal.tar.gz",
+		"linux-x64": "linux-x86_64.tar.gz",
+		"linux-arm64": "linux-arm64.tar.gz",
+		"win32-x64": "windows-x86_64.zip",
+		"win32-arm64": "windows-arm64.zip",
+	};
+	for (const [key, archive] of Object.entries(targets)) {
+		const [platform, arch] = key.split("-");
+		const release = cuaRelease(platform, arch);
+		assert.ok(cuaUrl(release).endsWith(`/cua-driver-rs-v0.76.3/cua-driver-rs-0.76.3-${archive}`));
+		assert.ok(
+			Object.values({ ...release.files, archive: release.sha256 }).every((hash) => /^[0-9a-f]{64}$/.test(hash)),
+		);
+		const program = cuaProgram("", platform);
+		assert.ok(Object.keys(release.files).some((file) => file === program || file.startsWith(`${program}/`)));
+		const result = inspectCuaRuntime(root, platform, arch);
+		assert.equal(result.status, "absent");
+		assert.ok(result.directory.endsWith(release.target));
+	}
 	assert.deepEqual(readdirSync(root), []);
-	assert.ok(cuaSupported("darwin", "arm64"));
-	assert.ok(cuaSupported("darwin", "x64"));
-	assert.ok(!cuaSupported("win32", "x64"));
-	assert.ok(!cuaSupported("darwin", "ia32"));
+});
+test("Cua extraction installs only the listed entries", { skip: process.platform === "win32" }, (t) => {
+	const { root } = fixture(t);
+	const release = cuaRelease("linux", "x64");
+	const top = release.archive.replace(".tar.gz", "");
+	mkdirSync(join(root, top));
+	for (const file of [...release.entries, "libcua_driver_sdk.so"]) writeFileSync(join(root, top, file), file);
+	const archive = join(root, "archive");
+	execFileSync("tar", ["-czf", archive, "-C", root, top]);
+	const target = join(root, "out");
+	mkdirSync(target);
+	extractCuaArchive(archive, target, release);
+	assert.deepEqual(readdirSync(target).sort(), [...release.entries].sort());
 });
 test("failed Cua downloads release the response body and preserve the HTTP status", async (t) => {
 	const { install, counts } = fixture(t);
@@ -72,6 +117,20 @@ test("failed Cua downloads release the response body and preserve the HTTP statu
 	assert.equal(counts.extracts, 0);
 });
 
+test("installed files may be larger than the compressed archive", async (t) => {
+	const { install, inspect, release } = fixture(t);
+	const [file] = Object.keys(release.files);
+	const unpacked = "unpacked driver ".repeat(64);
+	release.files[file] = digest(unpacked);
+	assert.ok(unpacked.length > release.size);
+	await install({
+		async extract(_archive, directory) {
+			mkdirSync(dirname(join(directory, file)), { recursive: true });
+			writeFileSync(join(directory, file), unpacked, { mode: 0o700 });
+		},
+	});
+	assert.equal(inspect().status, "ready");
+});
 test("concurrent callers publish once; warm use rechecks cached bytes", async (t) => {
 	const { install, inspect, counts } = fixture(t);
 	await assert.rejects(install({}, undefined, false));

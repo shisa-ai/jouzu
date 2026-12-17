@@ -617,8 +617,8 @@
     {
       "command": "skill:jouzu-cua",
       "registered_extension": false,
-      "english": "Operate or test a macOS app with desktop control",
-      "japanese": "デスクトップ操作で macOS アプリを操作・テスト",
+      "english": "Operate or test an app with desktop control",
+      "japanese": "デスクトップ操作でアプリを操作・テスト",
       "catalog": "translation-exists",
       "message_ids": [
         "jouzu.cli.session.slash.skillJouzuCua"

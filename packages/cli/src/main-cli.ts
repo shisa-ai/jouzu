@@ -816,7 +816,6 @@ export async function runMainCli(args: string[], sandbox?: SandboxHost): Promise
 	const cua =
 		!sandbox &&
 		interactiveStartup &&
-		process.platform === "darwin" &&
 		process.env.JOUZU_CUA === "1" &&
 		!flags.noExtensions &&
 		!flags.noMcp &&

@@ -65,7 +65,7 @@ PvRecorder's native binaries and JavaScript binding are distributed unchanged. T
 
 ## Optional Cua Driver
 
-Jouzu downloads [Cua Driver 0.76.3](https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.76.3) (MIT, Cua AI, Inc.) only after approval on macOS. The signed application, `LICENSE` and `THIRD_PARTY_NOTICES.md` are installed together under `cua-driver-runtime` in Jouzu state. The release manifest in `dist/cua-driver-runtime.js` pins the archive and installed files.
+Jouzu downloads [Cua Driver 0.76.3](https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.76.3) (MIT, Cua AI, Inc.) only after approval. The driver, `LICENSE` and `THIRD_PARTY_NOTICES.md` are installed together under `cua-driver-runtime` in Jouzu state. The release manifest in `dist/cua-driver-runtime.js` pins the archive and installed files for each platform.
 
 ## First-use Camoufox runtime
 
