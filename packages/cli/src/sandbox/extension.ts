@@ -1,121 +1,164 @@
-import { closeSync, openSync, readSync, realpathSync } from "node:fs";
-import type { ExtensionContext, InlineExtension } from "@earendil-works/pi-coding-agent";
+import { readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { isAbsolute, join, resolve } from "node:path";
+import { defineTool, type ExtensionContext, type InlineExtension } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 import { catalogText } from "../cli-messages.js";
 import type { CatalogBundle } from "../locale-catalog.js";
 import type { JouzuPaths } from "../paths.js";
-import { type ApprovalAnswer, createApprovalDialog, visibleText } from "./approval-dialog.js";
-import { approvalModes, isApprovalMode } from "./approval-mode.js";
-import type { permissions } from "./permissions.js";
-import { loadModels, sandboxTools } from "./pi.js";
-import type { Project } from "./project.js";
+import { destinationOrPath } from "../protected-state-policy.js";
+import { createApprovalDialog, visibleText } from "./approval-dialog.js";
+import { type Access, inside } from "./policy.js";
+import { isMode, modes, SANDBOX_STATUS } from "./saved.js";
+import type { Answer, Change, Sandbox } from "./session.js";
+import { limitedCommand, limitsCommands } from "./shell.js";
 
-export const SANDBOX_STATUS = "jouzu-sandbox";
+/** The background task extension asks this for its shell. See `scripts/background-flow-transform.mjs`. */
+const SHELL_HOOK = Symbol.for("jouzu.sandbox.shell");
 
-/**
- * Pi options that keep a normal session to the sandbox tools. Pi refuses a call to any tool
- * missing from --tools, so an extension cannot add one.
- */
-export function sandboxPiArguments(args: readonly string[], tools: readonly string[]) {
-	return ["--tools", tools.join(","), "--no-extensions", "--no-skills", "--no-mcp", "--no-approve", ...args];
-}
-
-const refusedFlags = new Set([
-	...["--tools", "-t", "--exclude-tools", "-xt", "--no-tools", "-nt", "--no-builtin-tools", "-nbt"],
-	...["--extension", "-e", "--skill", "--approve", "-a"],
+/** Tools that take one `path`, and what they do with it. */
+const FILE_TOOLS = new Map<string, Access>([
+	["read", "read"],
+	["grep", "read"],
+	["find", "read"],
+	["ls", "read"],
+	["write", "write"],
+	["edit", "write"],
 ]);
 
-/** Options that would change which code or tools a session loads. */
-export function refusedSandboxFlag(args: readonly string[]) {
-	const end = args.indexOf("--");
-	return (end < 0 ? args : args.slice(0, end)).find((arg) => refusedFlags.has(arg.split("=", 1)[0]));
-}
+const stoppedByLimits = /Read-only file system|Operation not permitted|Permission denied|\bE(?:ROFS|PERM|ACCES)\b/i;
+/** Unusual enough to mention even when the command went on and succeeded. */
+const readOnly = /Read-only file system|\bEROFS\b/;
+const limitsHint =
+	"[Sandbox: commands can change files only in the project, temporary folders and package caches. If that is why this failed and the task needs another folder, a private key or a saved password, call request_access, then run the command again.]";
 
-/** The folder recorded in a saved session, read from the first line only. */
-function sessionFolder(file: string) {
-	const buffer = Buffer.alloc(65536);
-	const descriptor = openSync(file, "r");
-	try {
-		const length = readSync(descriptor, buffer, 0, buffer.length, 0);
-		const [line] = buffer.toString("utf8", 0, length).split("\n", 1);
-		const { cwd } = JSON.parse(line) as { cwd?: unknown };
-		return typeof cwd === "string" ? cwd : undefined;
-	} finally {
-		closeSync(descriptor);
+const textOf = (value: unknown) => (typeof value === "string" ? value : "");
+
+/** What a write or edit would change, for the question. */
+function changes(tool: string, input: Record<string, unknown>, path: string): Change[] {
+	if (tool === "write") {
+		const info = statSync(path, { throwIfNoEntry: false });
+		const before = info?.isFile() && info.size < 1 << 20 ? readFileSync(path, "utf8") : null;
+		return [{ before, after: textOf(input.content) }];
 	}
+	const edits = Array.isArray(input.edits) ? input.edits : [input];
+	// These are parts of a file, so a missing last line break says nothing about the file.
+	const part = (value: unknown) => textOf(value).replace(/\n?$/, "\n");
+	return edits.map((edit) => ({ before: part(edit?.oldText), after: part(edit?.newText) }));
 }
 
-function sameFolder(folder: string | undefined, root: string) {
-	try {
-		return folder !== undefined && realpathSync.native(folder) === root;
-	} catch {
-		return false;
-	}
-}
-
-/**
- * Bundled extensions that only change the interface, the prompt or the model request. The rest
- * start processes, child agents or background work outside the sandbox, so they are left out.
- */
-const interfaceExtensions = new Set([
-	"jouzu",
-	"jouzu-astra-compatibility",
-	"jouzu-fast-mode",
-	"jouzu-help",
-	"jouzu-image-omission",
-	"jouzu-language-contract",
-	"jouzu-model-picker",
-	"jouzu-models-store-exit",
-	"jouzu-persistent",
-	"jouzu-plugins",
-	"jouzu-responses-tool-schema",
-	"jouzu-scrollback",
-	"jouzu-session-labels",
-	"jouzu-session-ui",
-	"jouzu-shisa",
-	"jouzu-textguard-review",
-	"jouzu-tool-arguments",
-	"jouzu-tool-repeat-guard",
-	"jouzu-voice",
-	"llama.cpp",
-]);
-
-/** The sandbox runs last, so its checks see the tools and session every other extension left. */
-export function sandboxExtensions(bundled: readonly InlineExtension[], sandbox: InlineExtension): InlineExtension[] {
-	const kept = bundled.flatMap((extension) => {
-		if (typeof extension === "function" || !interfaceExtensions.has(extension.name)) return [];
-		// --no-extensions skips built-ins. Load the local model provider as an ordinary bundled extension.
-		return [{ ...extension, builtin: false, replaceable: false }];
+/** Let the background task extension start its commands under the same limits. */
+function limitBackgroundCommands(sandbox: Sandbox) {
+	Object.assign(globalThis, {
+		[SHELL_HOOK]: (shell: string, args: readonly string[]) => {
+			const limits = sandbox.shell();
+			return limits ? { shell: limits.file, args: [...limits.args, shell, ...args] } : undefined;
+		},
 	});
-	return [...kept, sandbox];
 }
 
-/** Host the project profile in Jouzu's normal interface: its tools, questions and commands. */
-export function createSandboxExtension(
-	view: Project,
-	paths: JouzuPaths,
-	access: ReturnType<typeof permissions>,
-	catalog: CatalogBundle,
+/** The rules themselves: file tools are checked, and commands run under the operating system's limits. */
+export function createSandboxRules(
+	sandbox: Sandbox,
+	resolvePath: (path: string, cwd: string) => string,
 ): InlineExtension {
+	return {
+		name: "jouzu-sandbox-rules",
+		factory(pi) {
+			limitBackgroundCommands(sandbox);
+			pi.on("tool_call", async (event, ctx) => {
+				const input = event.input as Record<string, unknown>;
+				if (event.toolName === "bash") {
+					const limits = sandbox.shell();
+					if (limits) input.command = limitedCommand(limits, textOf(input.command));
+					return;
+				}
+				const access = FILE_TOOLS.get(event.toolName);
+				if (!access) return;
+				let path: string;
+				try {
+					path = destinationOrPath(resolvePath(textOf(input.path) || ".", ctx.cwd));
+				} catch {
+					// The tool rejects a path it cannot resolve, and says why.
+					return;
+				}
+				// A search reads every file below its folder. Listing shows names only.
+				const deep = event.toolName === "grep";
+				if (sandbox.allows({ access, path, deep })) return;
+				const reason = await sandbox.authorize(
+					{ access, path, deep, ...(access === "write" ? { changes: changes(event.toolName, input, path) } : {}) },
+					{ signal: ctx.signal },
+				);
+				if (reason) return { block: true, reason };
+			});
+			pi.on("tool_result", (event) => {
+				if (event.toolName !== "bash" || sandbox.mode === "auto" || !limitsCommands) return;
+				const sign = event.isError ? stoppedByLimits : readOnly;
+				if (!event.content.some((part) => part.type === "text" && sign.test(part.text))) return;
+				return { content: [...event.content, { type: "text", text: limitsHint }] };
+			});
+			const description =
+				"Ask the user for access that a command needs outside the project: changing files in another folder, or reading a private key or saved password. File tools ask by themselves. Returns when the user has answered.";
+			pi.registerTool(
+				defineTool({
+					name: "request_access",
+					label: "request_access",
+					description,
+					promptSnippet: description,
+					promptGuidelines: [
+						"The sandbox lets you change files in the project, temporary folders and package caches, and read everything except private keys and saved passwords. Use request_access only when the task needs more, with the narrowest folder that works.",
+					],
+					parameters: Type.Object({
+						path: Type.String({ description: "The folder to change, or the file or folder to read." }),
+						access: Type.Union([Type.Literal("write"), Type.Literal("read")]),
+						reason: Type.String({
+							maxLength: 300,
+							description: "Why the task needs it, in one sentence for the user.",
+						}),
+					}),
+					async execute(_id, { path, access, reason }, signal, _update, ctx) {
+						const target = destinationOrPath(resolvePath(path, ctx.cwd));
+						const refused = await sandbox.authorize(
+							{ access, path: target, deep: true, reason },
+							{ signal, forCommand: true },
+						);
+						if (refused) throw new Error(refused);
+						return {
+							content: [{ type: "text", text: `Allowed: ${access} ${target}. Run the command now.` }],
+							details: undefined,
+						};
+					},
+				}),
+			);
+		},
+	};
+}
+
+export const announceMs = 500;
+
+/** The questions, the mode and the commands for an interactive session. */
+export function createSandboxInterface(sandbox: Sandbox, paths: JouzuPaths, catalog: CatalogBundle): InlineExtension {
 	const text = (name: string, args?: Record<string, string | number>) =>
 		catalogText(catalog, `jouzu.cli.sandbox.${name}`, args);
-	const { tools, jobs } = sandboxTools(view, paths, access, async (ctx) => {
-		const modelRuntime = await loadModels(paths);
-		return { modelRuntime, model: ctx.model && modelRuntime.getModel(ctx.model.provider, ctx.model.id) };
-	});
-	const allowed = new Set(access.tools);
+	const meaning = (mode: string) => text(`mode.${mode}`);
 
-	function approve(ctx: ExtensionContext): Parameters<typeof access.setApproval>[0] {
-		return async (request, signal) => {
+	function ask(ctx: ExtensionContext): Parameters<Sandbox["setAsk"]>[0] {
+		return async (question, signal) => {
 			let stop: (() => void) | undefined;
-			const answer = await ctx.ui
-				.custom<ApprovalAnswer>(
+			return ctx.ui
+				.custom<Answer | undefined>(
 					(tui, theme, keybindings, done) => {
-						stop = () => done({ deny: undefined });
-						if (signal.aborted) stop();
-						else signal.addEventListener("abort", stop, { once: true });
+						stop = () => done(undefined);
+						if (signal?.aborted) stop();
+						else signal?.addEventListener("abort", stop, { once: true });
 						return createApprovalDialog({
-							request,
-							mode: access.mode(),
+							request: question,
+							folder: (typed) => {
+								const path = typed === "~" || typed.startsWith("~/") ? join(homedir(), typed.slice(1)) : typed;
+								if (!isAbsolute(path)) return undefined;
+								const folder = destinationOrPath(resolve(path));
+								return inside(folder, question.path) ? folder : undefined;
+							},
 							draft: ctx.ui.getEditorText().trim() !== "",
 							theme,
 							keybindings,
@@ -125,111 +168,75 @@ export function createSandboxExtension(
 							done,
 						});
 					},
-					{ blocked: { kind: "permission", message: text(`approval.title.${request.action}`) } },
+					{
+						blocked: {
+							kind: "permission",
+							message: text(
+								`approval.title.${question.access === "write" || question.kind === "outside" ? question.access : question.kind}`,
+							),
+						},
+					},
 				)
 				.finally(() => {
-					if (stop) signal.removeEventListener("abort", stop);
+					if (stop) signal?.removeEventListener("abort", stop);
 				});
-			// Closing the session resolves the dialog without an answer.
-			if (!answer) return undefined;
-			if ("allow" in answer) return answer.allow;
-			if (answer.deny) throw new Error(`SANDBOX_APPROVAL_DECLINED: ${answer.deny}`);
-			return undefined;
 		};
+	}
+
+	/** Say what carried over, so a saved choice never applies unnoticed. */
+	function announce(ctx: ExtensionContext) {
+		const { mode, folders, damaged } = sandbox.restored;
+		const lines = [
+			...(mode ? [text("restored.mode", { mode: sandbox.mode, meaning: meaning(sandbox.mode) })] : []),
+			...(folders ? [text("restored.folders", { count: folders })] : []),
+		];
+		const { theme } = ctx.ui;
+		// Pi dims notices. Cancel that here, so the message stands out from the startup text.
+		const bright = (line: string) => `\x1b[22m${theme.bold(theme.fg("accent", line))}`;
+		if (lines.length) ctx.ui.notify(lines.map(bright).join("\n"), "info");
+		if (damaged) ctx.ui.notify(text("damaged"), "warning");
+		if (!limitsCommands) ctx.ui.notify(text("commandsNotLimited"), "warning");
 	}
 
 	return {
 		name: SANDBOX_STATUS,
 		factory(pi) {
-			for (const tool of tools) pi.registerTool(tool);
-			let stopped: string | undefined;
 			let unsubscribe: (() => void) | undefined;
-
-			const meaning = (mode: string) => text(`mode.${mode.replace("-", ".")}`);
-			const describe = (grant: { access: string; scope: string; path: string; active: boolean }) => {
-				const label = text(`grant.${grant.access}.${grant.scope}`, { path: visibleText(grant.path) });
-				return grant.active ? label : text("grant.inactive", { label });
-			};
-			/** Say what carried over, so a saved choice never applies unnoticed. */
-			async function announce(ctx: ExtensionContext) {
-				const lines: string[] = [];
-				const mode = access.mode();
-				if (access.modeSource() === "saved") lines.push(text("restored.mode", { mode, meaning: meaning(mode) }));
-				const saved = (await access.inspectAccess()).filter((grant) => grant.active && grant.scope !== "session");
-				if (saved.length && mode !== "deny") lines.push(text("restored.access", { count: saved.length }));
-				const { theme } = ctx.ui;
-				// Pi dims notices. Cancel that here, so the message stands out from the startup text.
-				const bright = (line: string) => `\x1b[22m${theme.bold(theme.fg("accent", line))}`;
-				if (lines.length) ctx.ui.notify(lines.map(bright).join("\n"), "info");
-			}
-
-			pi.on("session_start", async (event, ctx) => {
-				const callable = pi
-					.getAllTools()
-					.filter((tool) => tool.exposure !== "hidden")
-					.map((tool) => tool.name);
-				if (callable.length !== allowed.size || callable.some((name) => !allowed.has(name)))
-					stopped = text("toolMismatch");
-				else if (!sameFolder(ctx.cwd, view.root)) stopped = text("otherFolder", { root: visibleText(view.root) });
-				if (stopped) {
-					ctx.ui.notify(stopped, "error");
-					ctx.shutdown();
-					return;
-				}
-				const show = () => ctx.ui.setStatus(SANDBOX_STATUS, access.mode());
-				unsubscribe = access.onMode(show);
+			let announcing: NodeJS.Timeout | undefined;
+			pi.on("session_start", (event, ctx) => {
+				// Opening a session from another folder moves the project there.
+				if (destinationOrPath(ctx.cwd) !== sandbox.root) sandbox.start(ctx.cwd, paths);
+				const show = () => ctx.ui.setStatus(SANDBOX_STATUS, sandbox.mode);
+				unsubscribe = sandbox.onChange(show);
 				show();
 				if (ctx.mode !== "tui") return;
-				access.setApproval(approve(ctx));
-				if (event.reason !== "reload") await announce(ctx);
+				sandbox.setAsk(ask(ctx));
+				// Pi draws a continued conversation after this event, which would push the notice off the screen.
+				if (event.reason !== "reload") announcing = setTimeout(() => announce(ctx), announceMs);
 			});
-			pi.on("session_shutdown", async () => {
+			pi.on("session_shutdown", () => {
+				clearTimeout(announcing);
 				unsubscribe?.();
-				access.setApproval(undefined);
-				await jobs?.finish();
-			});
-			pi.on("tool_call", (event) => {
-				if (stopped || !allowed.has(event.toolName)) return { block: true, reason: stopped ?? "SANDBOX_TOOL_MISMATCH" };
-			});
-			pi.on("agent_end", async () => {
-				await jobs?.finish();
-			});
-			// Pi runs "!" commands on the host, outside every sandbox control.
-			pi.on("user_bash", () => ({
-				result: { output: text("userShell"), exitCode: 1, cancelled: false, truncated: false },
-			}));
-			pi.on("session_before_switch", (event, ctx) => {
-				if (!event.targetSessionFile) return;
-				let folder: string | undefined;
-				try {
-					folder = sessionFolder(event.targetSessionFile);
-				} catch {
-					// An unreadable session cannot show that it belongs to this project.
-				}
-				if (sameFolder(folder, view.root)) return;
-				ctx.ui.notify(text("otherFolder", { root: visibleText(view.root) }), "warning");
-				return { cancel: true };
+				sandbox.setAsk(undefined);
 			});
 
 			pi.registerCommand("mode", {
 				description: text("modeCommand"),
 				getArgumentCompletions: (prefix) =>
-					approvalModes
+					modes
 						.filter((mode) => mode.startsWith(prefix))
 						.map((mode) => ({ value: mode, label: mode, description: meaning(mode) })),
 				handler: async (args, ctx) => {
 					let next: string | undefined = args.trim();
 					if (!next) {
-						if (ctx.mode !== "tui") return ctx.ui.notify(access.mode(), "info");
-						const labels = approvalModes.map(
-							(mode) => `${mode === access.mode() ? "* " : "  "}${mode}: ${meaning(mode)}`,
-						);
+						if (ctx.mode !== "tui") return ctx.ui.notify(sandbox.mode, "info");
+						const labels = modes.map((mode) => `${mode === sandbox.mode ? "* " : "  "}${mode}: ${meaning(mode)}`);
 						const picked = await ctx.ui.select(text("modeTitle"), labels);
 						if (picked === undefined) return;
-						next = approvalModes[labels.indexOf(picked)];
+						next = modes[labels.indexOf(picked)];
 					}
-					if (!isApprovalMode(next)) return ctx.ui.notify(text("modeUsage"), "warning");
-					await access.setMode(next);
+					if (!isMode(next)) return ctx.ui.notify(text("modeUsage"), "warning");
+					sandbox.setMode(next);
 					// The description of "auto" already says that it ends with the session.
 					const saved = next === "auto" ? "" : `\n${text("modeSaved")}`;
 					ctx.ui.notify(`${next}: ${meaning(next)}${saved}`, "info");
@@ -239,39 +246,23 @@ export function createSandboxExtension(
 				description: text("permissionsCommand"),
 				handler: async (_args, ctx) => {
 					for (;;) {
-						const grants = [
-							...(await access.inspectAccess()).map((grant) => ({ id: grant.id, grant, label: describe(grant) })),
-							...access.rules().map((rule) => ({
-								id: rule.id,
-								grant: undefined,
-								label: text(`grant.version.${rule.active ? "active" : "inactive"}`, {
-									path: visibleText(rule.file),
-								}),
-							})),
-						];
+						const grants = sandbox.grants();
 						const summary = [
-							text("summary.root", { root: visibleText(view.root) }),
-							text(`summary.mode.${access.modeSource()}`, { mode: access.mode() }),
-							meaning(access.mode()),
-							text("summary.shell"),
+							text("summary.root", { root: visibleText(sandbox.root) }),
+							text("summary.rules"),
+							text("summary.mode", { mode: sandbox.mode, meaning: meaning(sandbox.mode) }),
+							...(limitsCommands ? [] : [text("commandsNotLimited")]),
 						].join("\n");
-						if (ctx.mode !== "tui" || grants.length === 0) {
-							const saved = grants.length ? grants.map((grant) => grant.label).join("\n") : text("summary.none");
-							return ctx.ui.notify(`${summary}\n${saved}`, "info");
-						}
-						// Two grants can read the same, so number them before matching the answer.
-						const labels = grants.map((grant, index) => `${index + 1}. ${grant.label}`);
+						// Two folders can look the same in a short line, so number them.
+						const labels = grants.map(
+							(grant, index) =>
+								`${index + 1}. ${text(`grant.${grant.access}.${grant.scope}`, { path: visibleText(grant.path) })}`,
+						);
+						if (ctx.mode !== "tui" || !grants.length)
+							return ctx.ui.notify(`${summary}\n${labels.length ? labels.join("\n") : text("summary.none")}`, "info");
 						const picked = await ctx.ui.select(`${summary}\n${text("summary.pick")}`, labels);
 						if (picked === undefined) return;
-						const { id, grant, label } = grants[labels.indexOf(picked)];
-						if (!(await ctx.ui.confirm(text("revokeTitle"), label))) continue;
-						access.revoke(id);
-						if (!grant || access.mode() === "deny") continue;
-						const other = await access.remaining(grant);
-						const rule = grants.find((entry) => entry.id === other?.id);
-						if (!other) ctx.ui.notify(text(`removed.${grant.access}`), "info");
-						else if (rule) ctx.ui.notify(text("removed.rule", { label: rule.label }), "warning");
-						else ctx.ui.notify(text("removed.mode", { mode: access.mode() }), "warning");
+						if (await ctx.ui.confirm(text("revokeTitle"), picked)) sandbox.revoke(grants[labels.indexOf(picked)].id);
 					}
 				},
 			});

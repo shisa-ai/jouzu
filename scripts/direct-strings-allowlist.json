@@ -1,80 +1,59 @@
 [
 	{
-		"file": "packages/cli/src/sandbox/native-command.ts",
-		"kind": "conditional-branch",
-		"text": "echo jouzu-ready",
-		"category": "protected-values",
-		"reason": "Exact cmd.exe launch probe; its output must match the broker readiness token."
-	},
-	{
-		"file": "packages/cli/src/sandbox/native-command.ts",
-		"kind": "conditional-branch",
-		"text": "printf jouzu-ready",
-		"category": "protected-values",
-		"reason": "Exact Bash launch probe; its output must match the broker readiness token."
-	},
-	{
-		"file": "packages/cli/src/sandbox/native-command.ts",
-		"kind": "conditional-branch",
-		"text": "cmd.exe batch",
-		"category": "model-facing",
-		"reason": "Command language for the workspace_shell tool description and interpreter field in sandbox status JSON."
-	},
-	{
-		"file": "packages/cli/src/sandbox/native-command.ts",
-		"kind": "conditional-branch",
-		"text": "Bash",
-		"category": "model-facing",
-		"reason": "Command language for the workspace_shell tool description and interpreter field in sandbox status JSON."
-	},
-	{
-		"file": "packages/cli/src/sandbox/pi.ts",
-		"kind": "conditional-branch",
-		"text": " Use canonical absolute paths outside the project. Jouzu asks the user first when the approval mode requires it.",
-		"category": "model-facing",
-		"reason": "Explains external paths to the model in project file tool descriptions."
-	},
-	{
-		"file": "packages/cli/src/sandbox/pi.ts",
-		"kind": "conditional-branch",
-		"text": "Edit one existing text file using unique, non-overlapping matches. For an external file, use its canonical absolute path. Jouzu asks the user first when the approval mode requires it.",
-		"category": "model-facing",
-		"reason": "Describes project edits and external approvals to the model."
-	},
-	{
-		"file": "packages/cli/src/sandbox/pi.ts",
-		"kind": "conditional-branch",
-		"text": "Make targeted persistent edits to one existing project text file. Match unique, non-overlapping text in the original file.",
-		"category": "model-facing",
-		"reason": "Describes project-only edits to the model."
-	},
-	{
-		"file": "packages/cli/src/sandbox/pi.ts",
-		"kind": "conditional-branch",
-		"text": "Create or replace one text file in an existing directory. Use an absolute path for a file outside the project. Jouzu asks the user first when the approval mode requires it.",
-		"category": "model-facing",
-		"reason": "Describes the project write tool to the model."
-	},
-	{
-		"file": "packages/cli/src/sandbox/pi.ts",
-		"kind": "conditional-branch",
-		"text": "Create or replace a project text file, creating missing parent directories. Changes persist on the host.",
-		"category": "model-facing",
-		"reason": "Describes the Linux workspace write tool to the model."
-	},
-	{
-		"file": "packages/cli/src/sandbox/pi.ts",
-		"kind": "conditional-branch",
-		"text": " Additional read-only directories (use absolute paths): {…}.",
-		"category": "model-facing",
-		"reason": "Lists user-selected absolute paths in the main model's file tool descriptions, not an interface label."
-	},
-	{
-		"file": "packages/cli/src/sandbox/git-stage.ts",
+		"file": "packages/cli/src/sandbox/extension.ts",
 		"kind": "variable-literal",
-		"text": "ref: refs/heads/{…}\n",
-		"category": "protected-values",
-		"reason": "Exact Git HEAD symbolic reference checked before updating the selected branch."
+		"text": "[Sandbox: commands can change files only in the project, temporary folders and package caches. If that is why this failed and the task needs another folder, a private key or a saved password, call request_access, then run the command again.]",
+		"category": "model-facing",
+		"reason": "Model-facing sandbox tool text; questions and notices for the user come from the catalog."
+	},
+	{
+		"file": "packages/cli/src/sandbox/extension.ts",
+		"kind": "variable-literal",
+		"text": "Ask the user for access that a command needs outside the project: changing files in another folder, or reading a private key or saved password. File tools ask by themselves. Returns when the user has answered.",
+		"category": "model-facing",
+		"reason": "Model-facing sandbox tool text; questions and notices for the user come from the catalog."
+	},
+	{
+		"file": "packages/cli/src/sandbox/extension.ts",
+		"kind": "label-property",
+		"text": "request_access",
+		"category": "model-facing",
+		"reason": "The tool name the model calls; it is not translated."
+	},
+	{
+		"file": "packages/cli/src/sandbox/extension.ts",
+		"kind": "text-property",
+		"text": "Allowed: {…} {…}. Run the command now.",
+		"category": "model-facing",
+		"reason": "Model-facing sandbox tool text; questions and notices for the user come from the catalog."
+	},
+	{
+		"file": "packages/cli/src/sandbox/session.ts",
+		"kind": "conditional-branch",
+		"text": "read {…}",
+		"category": "model-facing",
+		"reason": "Model-facing sandbox tool text; questions and notices for the user come from the catalog."
+	},
+	{
+		"file": "packages/cli/src/sandbox/session.ts",
+		"kind": "conditional-branch",
+		"text": "change {…}",
+		"category": "model-facing",
+		"reason": "Model-facing sandbox tool text; questions and notices for the user come from the catalog."
+	},
+	{
+		"file": "packages/cli/src/sandbox/session.ts",
+		"kind": "fallback-branch",
+		"text": "the project folder",
+		"category": "model-facing",
+		"reason": "Model-facing sandbox tool text; questions and notices for the user come from the catalog."
+	},
+	{
+		"file": "packages/cli/src/sandbox/session.ts",
+		"kind": "conditional-branch",
+		"text": " They said: {…}",
+		"category": "model-facing",
+		"reason": "Model-facing sandbox tool text; questions and notices for the user come from the catalog."
 	},
 	{
 		"file": "packages/cli/src/side-conversation.ts",

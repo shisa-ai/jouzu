@@ -140,21 +140,14 @@ jobs:
         timeout-minutes: 10
       - run: npm run test:runner
         timeout-minutes: 5
-      - name: Test native command containment
-        if: runner.os != 'Linux' && matrix.node == 22
-        working-directory: packages/cli/native/command
-        timeout-minutes: 5
-        run: go test -mod=readonly -count=1 -timeout=90s -v ./...
-      - name: Install Linux sandbox test prerequisites
+      - name: Install Bubblewrap for the sandbox tests
         if: runner.os == 'Linux'
         timeout-minutes: 5
         run: |
-          # The sandbox sees /usr/bin, not setup-node's hosted tool cache.
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends bubblewrap nodejs npm socat ca-certificates
-          /usr/bin/node --version
-          PATH=/usr/bin /usr/bin/npm --version
-          test -x /usr/bin/socat && test -s /etc/ssl/certs/ca-certificates.crt
+          sudo apt-get install -y --no-install-recommends bubblewrap
+          # Ubuntu blocks unprivileged user namespaces, which Bubblewrap needs.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - run: npm test --workspaces --if-present
         timeout-minutes: 20
         env:

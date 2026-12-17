@@ -12,6 +12,8 @@ import { createFlowControlRuntime, type FlowControlRuntime } from "../flow-contr
 import { PiSessionFlowIngress } from "../flow-control/pi-session-ingress.js";
 import { legacyScheduleStorePath } from "../flow-control/schedule-waits.js";
 import { createProtectedStateExtension } from "../protected-state-policy.js";
+import { createSandboxRules } from "../sandbox/extension.js";
+import { Sandbox } from "../sandbox/session.js";
 import { TextGuardRuntime } from "../textguard-runtime.js";
 import { inheritedContextText, parentContextTool } from "./context.js";
 import { ChildCooldown, retryHintMs } from "./cooldown.js";
@@ -151,6 +153,7 @@ async function runGuardedWorker(
 				resolvePath: resolveToCwd,
 			}),
 			...flow.extensions,
+			...(launch.sandbox ? [createSandboxRules(Sandbox.child(launch.sandbox), resolveToCwd)] : []),
 			{
 				name: "jouzu-child-lifecycle",
 				factory(pi) {

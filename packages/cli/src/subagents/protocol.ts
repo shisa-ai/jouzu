@@ -1,5 +1,6 @@
 import type { CacheWarmingMode } from "@earendil-works/pi-coding-agent";
 import type { LanguageContract } from "../language-contract.js";
+import type { SandboxSnapshot } from "../sandbox/session.js";
 import type { SideContext } from "../side-context.js";
 import type { TextGuardMode } from "../textguard-policy.js";
 import type { ChildContext } from "./context.js";
@@ -39,6 +40,8 @@ export interface WorkerLaunch {
 	languageContract?: LanguageContract;
 	/** The parent's scanning mode, so a child never re-blocks what the user unblocked. */
 	textguardMode?: TextGuardMode;
+	/** The parent's sandbox rules when this run was launched. */
+	sandbox?: SandboxSnapshot;
 	task: string;
 }
 export type WorkerCommand =

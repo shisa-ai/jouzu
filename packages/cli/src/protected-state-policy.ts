@@ -27,7 +27,7 @@ function destination(path: string): string {
 }
 
 /** A path that cannot be looked up is compared as given; its write fails or reaches that path. */
-function destinationOrPath(path: string): string {
+export function destinationOrPath(path: string): string {
 	try {
 		return destination(path);
 	} catch {

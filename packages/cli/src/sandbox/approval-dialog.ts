@@ -11,14 +11,10 @@ import { catalogText } from "../cli-messages.js";
 import { formatEffectiveKeybinding } from "../keybinding-hints.js";
 import type { CatalogBundle } from "../locale-catalog.js";
 import { fitTerminalText, terminalTextWidth } from "../terminal-layout.js";
-import type { ApprovalMode } from "./approval-mode.js";
 import { changePreview } from "./preview.js";
-import type { Decision, Request } from "./project.js";
+import type { Answer, Question } from "./session.js";
 
-/** Allow with a decision, or refuse with an optional note for the model. */
-export type ApprovalAnswer = { allow: Decision } | { deny: string | undefined };
-
-type Choice = "once" | "session" | "folder" | "file" | "everywhere" | "autoRead" | "auto" | "deny" | "note";
+type Choice = "once" | "session" | "project" | "other" | "everything" | "deny" | "note";
 
 /** Keys typed before the question was visible must not answer it. */
 export const quietMs = 400;
@@ -63,8 +59,9 @@ function shortPath(path: string, width: number) {
 }
 
 export interface ApprovalDialogOptions {
-	request: Readonly<Request>;
-	mode: ApprovalMode;
+	request: Readonly<Question>;
+	/** Turn what the user typed into a folder this request is inside, or return undefined. */
+	folder: (typed: string) => string | undefined;
 	/** The editor holds an unsent message, so the next Enter may have been meant for it. */
 	draft?: boolean;
 	theme: Pick<Theme, "fg" | "bold">;
@@ -72,7 +69,7 @@ export interface ApprovalDialogOptions {
 	catalog: CatalogBundle;
 	/** Terminal height. The dialog leaves the top of the screen for the conversation. */
 	rows: () => number;
-	done: (answer: ApprovalAnswer) => void;
+	done: (answer: Answer) => void;
 	requestRender?: () => void;
 	now?: () => number;
 }
@@ -81,26 +78,35 @@ export function createApprovalDialog(options: ApprovalDialogOptions): Component 
 	const { request, theme, keybindings, catalog, done } = options;
 	const now = options.now ?? Date.now;
 	const text = (name: string, args?: Record<string, string | number>) => catalogText(catalog, id(name), args);
-	const writing = request.action === "write" || request.action === "edit";
+	const writing = request.access === "write";
 	const choices: Choice[] = [
 		"once",
-		...(request.folders.length ? (["session", "folder"] as const) : []),
-		...(request.action === "list" ? [] : (["file"] as const)),
-		...(request.folders.length && !writing ? (["everywhere"] as const) : []),
-		...(writing || options.mode === "auto-read" ? [] : (["autoRead"] as const)),
-		"auto",
+		"session",
+		"project",
+		...(request.kind === "outside" ? (["other"] as const) : []),
+		"everything",
 		"deny",
 		"note",
 	];
-	const diff = request.after === undefined ? [] : changePreview(request.before ?? null, request.after);
-	const note = new Input({ prompt: "> " });
+	const diff = (request.changes ?? []).flatMap(({ before, after }) => {
+		try {
+			return changePreview(before, after);
+		} catch {
+			// Too large to show. The question still names the file.
+			return [];
+		}
+	});
+	const entry = new Input({ prompt: "> " });
 	let selected = 0;
 	let folder = 0;
 	let scroll: number | undefined;
 	/** Where the diff starts until the user scrolls. */
 	let opened = 0;
 	let page = 1;
-	let noting = false;
+	/** Which text the user is typing: a reason for saying no, or a folder to allow. */
+	let typingFor: "note" | "folder" | undefined;
+	let badFolder = false;
+	let note = "";
 	let quietSince = now();
 	let accepting = false;
 	let finished = false;
@@ -108,34 +114,39 @@ export function createApprovalDialog(options: ApprovalDialogOptions): Component 
 	let typing = options.draft ?? false;
 	let wrapped: { width: number; lines: string[] } | undefined;
 
-	const finish = (answer: ApprovalAnswer) => {
+	const finish = (answer: Answer) => {
 		if (finished) return;
 		finished = true;
 		done(answer);
 	};
-	const widens = (choice: Choice) => choice === "session" || choice === "folder" || choice === "everywhere";
-	/** What the choice allows and for how long. The label alone is too short to say. */
-	const detail = (choice: Choice) =>
-		text(`detail.${choice}${choice === "session" || choice === "folder" || choice === "file" ? access : ""}`);
-	const access = writing ? ".write" : ".read";
-	/** Answers that outlast this request everywhere, or this launch, stand out from the rest. */
-	const lasts = (choice: Choice) => !["once", "session", "deny", "note"].includes(choice);
+	const widens = (choice: Choice) => choice === "session" || choice === "project";
+	const detail = (choice: Choice) => text(`detail.${choice}${widens(choice) ? (writing ? ".write" : ".read") : ""}`);
+	/** Answers that reach past this request stand out from the rest. */
+	const lasts = (choice: Choice) => choice === "project" || choice === "everything";
 	function choose(choice: Choice) {
 		const path = request.folders[folder];
 		if (choice === "once") finish({ allow: "once" });
-		else if (choice === "file") finish({ allow: { kind: "file", path: request.path, scope: "project" } });
-		else if (choice === "session") finish({ allow: { kind: "folder", path, scope: "session" } });
-		else if (choice === "folder") finish({ allow: { kind: "folder", path, scope: "project" } });
-		else if (choice === "everywhere") finish({ allow: { kind: "folder", path, scope: "global" } });
-		else if (choice === "autoRead") finish({ allow: { mode: "auto-read" } });
-		else if (choice === "auto") finish({ allow: { mode: "auto" } });
+		else if (choice === "session" || choice === "project") finish({ allow: choice, folder: path });
+		else if (choice === "everything") finish({ allow: "everything" });
 		else if (choice === "deny") finish({ deny: undefined });
-		else noting = true;
+		else {
+			typingFor = choice === "other" ? "folder" : "note";
+			badFolder = false;
+			entry.setValue(choice === "other" ? path : note);
+		}
 	}
-	note.onEscape = () => {
-		noting = false;
+	entry.onEscape = () => {
+		// Looking at the other answers does not lose what was typed.
+		if (typingFor === "note") note = entry.getValue();
+		typingFor = undefined;
 	};
-	note.onSubmit = (value) => {
+	entry.onSubmit = (value) => {
+		if (typingFor === "folder") {
+			const path = options.folder(value.trim());
+			if (path) finish({ allow: "session", folder: path });
+			else badFolder = true;
+			return;
+		}
 		const clean = value.replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]+/gu, " ").trim();
 		finish({ deny: [...clean].slice(0, 500).join("") || undefined });
 	};
@@ -153,10 +164,10 @@ export function createApprovalDialog(options: ApprovalDialogOptions): Component 
 
 	return {
 		get focused() {
-			return note.focused;
+			return entry.focused;
 		},
 		set focused(value: boolean) {
-			note.focused = value;
+			entry.focused = value;
 		},
 		invalidate() {
 			wrapped = undefined;
@@ -164,8 +175,8 @@ export function createApprovalDialog(options: ApprovalDialogOptions): Component 
 		handleInput(data: string) {
 			if (finished) return;
 			// Refusing is safe at any moment, so it does not wait for the quiet period.
-			if (!noting && keybindings.matches(data, "tui.select.cancel")) return finish({ deny: undefined });
-			if (!noting && isText(data) && !dialogKeys.some((key) => keybindings.matches(data, key))) typing = true;
+			if (!typingFor && keybindings.matches(data, "tui.select.cancel")) return finish({ deny: undefined });
+			if (!typingFor && isText(data) && !dialogKeys.some((key) => keybindings.matches(data, key))) typing = true;
 			if (!accepting) {
 				const time = now();
 				if (time - quietSince < quietMs) {
@@ -174,8 +185,8 @@ export function createApprovalDialog(options: ApprovalDialogOptions): Component 
 				}
 				accepting = true;
 			}
-			if (noting) {
-				note.handleInput(data);
+			if (typingFor) {
+				entry.handleInput(data);
 			} else if (keybindings.matches(data, "tui.select.up")) {
 				selected = (selected + choices.length - 1) % choices.length;
 				typing = false;
@@ -211,14 +222,23 @@ export function createApprovalDialog(options: ApprovalDialogOptions): Component 
 						"text",
 					);
 				const gap = level < 2 ? [""] : [];
-				const head = wrapTextWithAnsi(text(`title.${request.action}`), width).map((line) =>
-					theme.bold(theme.fg("accent", line)),
-				);
+				const head = wrapTextWithAnsi(
+					text(`title.${writing || request.kind === "outside" ? request.access : request.kind}`),
+					width,
+				).map((line) => theme.bold(theme.fg("accent", line)));
 				head.push(...path(request.path));
+				if (request.reason && level < 3)
+					head.push(...wrap(text("reason", { reason: visibleText(request.reason) }), "muted"));
 				if (!writing && level < 2) head.push(...wrap(text("provider"), "dim"));
-				if (noting)
+				if (typingFor)
 					return {
-						head: [...head, ...gap, ...wrap(text("notePrompt"), "text"), ...note.render(width)],
+						head: [
+							...head,
+							...gap,
+							...wrap(text(typingFor === "folder" ? "folderPrompt" : "notePrompt"), "text"),
+							...entry.render(width),
+							...(badFolder ? wrap(text("folderInvalid"), "warning") : []),
+						],
 						foot: wrap(
 							text("noteHint", { confirm: hint("tui.input.submit"), cancel: hint("tui.select.cancel") }),
 							"dim",
@@ -250,7 +270,7 @@ export function createApprovalDialog(options: ApprovalDialogOptions): Component 
 				);
 			let frame = fixed();
 			const free = () => space() - frame.head.length - frame.foot.length;
-			const total = noting ? 0 : choices.length;
+			const total = typingFor ? 0 : choices.length;
 			const fewest = () => Math.min(total, [total, 4, 3, 3][level]);
 			// The first three diff lines only name the file and position, so always show more than that.
 			const diffFloor = () => Math.min(changes.length, [8, 6, 6, 1][level]) + (changes.length ? 2 : 0);
@@ -261,7 +281,7 @@ export function createApprovalDialog(options: ApprovalDialogOptions): Component 
 
 			const shown = Math.max(fewest(), Math.min(total, free() - diffFloor()));
 			const from = Math.max(0, Math.min(selected - Math.floor(shown / 2), total - shown));
-			const menu = noting
+			const menu = typingFor
 				? []
 				: choices.slice(from, from + shown).map((item, row) => {
 						const index = from + row;

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
-import { paths, transformShellTransport } from "../../../scripts/background-flow-transform.mjs";
+import { paths, transformSandboxShell, transformShellTransport } from "../../../scripts/background-flow-transform.mjs";
 import { transformBackgroundResources } from "../../../scripts/background-resource-transform.mjs";
 import {
 	backgroundStorePredecessor,
@@ -94,7 +94,7 @@ test("background shell transport upgrades only the pinned previous revision", as
 	await f.apply(f.packageRoot);
 	const path = join(f.packageRoot, paths[0]);
 	const final = await readFile(path, "utf8");
-	const previous = transformShellTransport(paths[0], final, true);
+	const previous = transformShellTransport(paths[0], transformSandboxShell(paths[0], final, true), true);
 	assert.equal(sha256(previous), f.lock.files[paths[0]].transportPreviousAfter);
 	await writeFile(path, previous);
 	await assert.rejects(f.apply(f.packageRoot, true), /hash mismatch/);
@@ -105,6 +105,19 @@ test("background shell transport upgrades only the pinned previous revision", as
 	assert.equal(await f.apply(f.packageRoot), 1);
 	assert.equal(await readFile(path, "utf8"), final);
 	assert.equal(await f.apply(f.packageRoot, true), 0);
+});
+
+test("background sandbox shell upgrades only the pinned previous revision", async (t) => {
+	const f = await extensionPatchFixture(t, "background", process.env.JOUZU_BACKGROUND_SOURCE);
+	await f.apply(f.packageRoot);
+	const path = join(f.packageRoot, paths[0]);
+	const final = await readFile(path, "utf8");
+	const previous = transformSandboxShell(paths[0], final, true);
+	assert.equal(sha256(previous), f.lock.files[paths[0]].sandboxPreviousAfter);
+	await writeFile(path, previous);
+	await assert.rejects(f.apply(f.packageRoot, true), /hash mismatch/);
+	assert.equal(await f.apply(f.packageRoot), 1);
+	assert.equal(await readFile(path, "utf8"), final);
 });
 
 test("background store upgrades only the pinned previous store", async (t) => {
@@ -164,7 +177,8 @@ test("background resource upgrade accepts the pinned flow predecessor and reject
 	const previous = new Map();
 	for (const [path, hashes] of Object.entries(f.lock.files)) {
 		if (!hashes.resourcePreviousAfter) continue;
-		const final = transformShellTransport(path, await readFile(join(f.packageRoot, path), "utf8"), true);
+		const installed = await readFile(join(f.packageRoot, path), "utf8");
+		const final = transformShellTransport(path, transformSandboxShell(path, installed, true), true);
 		const original = transformBackgroundResources(path, final, true);
 		assert.equal(sha256(original), hashes.resourcePreviousAfter, path);
 		previous.set(path, original);

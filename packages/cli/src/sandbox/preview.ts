@@ -1,15 +1,5 @@
 const limit = 65536;
-const tooLarge = () => new Error("SANDBOX_PREVIEW_TOO_LARGE");
-
-// Reject oversized edit inputs before requesting the original. The final hunk
-// may include additional text between edits, known only after an authorized match.
-export function checkEditBudget(edits: readonly { oldText: string; newText: string }[]) {
-	let bytes = 0;
-	for (const { oldText, newText } of edits) {
-		bytes += Buffer.byteLength(oldText) + Buffer.byteLength(newText);
-		if (bytes > limit) throw tooLarge();
-	}
-}
+const tooLarge = () => new Error("The change is too large to show.");
 
 // One contiguous hunk keeps work linear even for repetitive input. Only complete,
 // identical lines outside the hunk may be omitted. Keep CR and missing LF visible.

@@ -20,7 +20,7 @@
 | Help and shortcuts | `/help`, `/hotkeys`, `Ctrl+/` |
 | Plugins and customization | `/plugins` |
 | Flagged external content | `/textguard` |
-| Sandbox questions and saved access (`JOUZU_SANDBOX=project`) | `/mode` chooses when Jouzu asks about files outside the project, saved per project except `auto`. `/permissions` lists and removes access you allowed. |
+| Sandbox questions and saved access (`JOUZU_SANDBOX=project`) | `/mode` chooses what happens when the agent needs access outside the project: `ask`, `auto` or `deny`. `ask` and `deny` are saved for the project. `/permissions` lists and removes access you allowed. |
 
 Tab/Shift+Tab switch Palette sections; Esc cancels or closes. Page Up/Page Down scrolls overflowing content; position indicators show more above or below. Slash commands are user actions, not shell commands.
 

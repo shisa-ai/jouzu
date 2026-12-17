@@ -20,6 +20,7 @@ import { createNotificationInbox } from "../notifications/inbox.js";
 import type { JouzuPaths } from "../paths.js";
 import { promptCapabilities } from "../prompt-capabilities.js";
 import { setPromptSections } from "../prompt-sections.js";
+import type { SandboxSnapshot } from "../sandbox/session.js";
 import { prepareSideContext, type SideContextFilter, sideContextFor } from "../side-context.js";
 import type { TextGuardMode } from "../textguard-policy.js";
 import {
@@ -85,6 +86,8 @@ export function createWorkflowIntegration(
 	options: {
 		textguardFiles?: boolean;
 		textguardMode?: () => TextGuardMode;
+		/** The sandbox rules a child agent starts with. */
+		sandbox?: () => SandboxSnapshot;
 		filterSideContext?: SideContextFilter;
 		profile?: () => "core" | "ja";
 		dashboardVisibility?: (visible: boolean) => void;
@@ -271,6 +274,7 @@ export function createWorkflowIntegration(
 				userAgentDir: paths.agentDir,
 				runtimeStateDir: paths.stateDir,
 				runtimeCacheDir: paths.cacheDir,
+				...(options.sandbox ? { sandbox: options.sandbox() } : {}),
 				profile,
 				// Resolve active caller preferences, not a staged Settings change, on launch and resume.
 				// The manager freezes this launch contract; later parent changes cannot reach it.

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile, realpath, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { paths, transform, transformShellTransport } from "./background-flow-transform.mjs";
+import { paths, transform, transformSandboxShell, transformShellTransport } from "./background-flow-transform.mjs";
 import { resourceHelpers, transformBackgroundResources } from "./background-resource-transform.mjs";
 import { claimBackgroundWidget } from "./background-widget-transform.mjs";
 
@@ -41,15 +41,22 @@ export async function applyBackgroundFlow(packageRoot, checkOnly = false) {
 		const upgradeWidget = path === paths[0] && digest === hashes.previousAfter;
 		const upgradeResources = digest === hashes.resourcePreviousAfter;
 		const upgradeTransport = digest === hashes.transportPreviousAfter;
-		if (checkOnly || (digest !== hashes.before && !upgradeWidget && !upgradeResources && !upgradeTransport))
+		const upgradeSandbox = digest === hashes.sandboxPreviousAfter;
+		if (
+			checkOnly ||
+			(digest !== hashes.before && !upgradeWidget && !upgradeResources && !upgradeTransport && !upgradeSandbox)
+		)
 			throw new Error(`Background flow hash mismatch: ${path}`);
-		const changed = upgradeTransport
-			? transformShellTransport(path, original)
-			: upgradeWidget
-				? transformShellTransport(path, transformBackgroundResources(path, claimBackgroundWidget(original)))
-				: upgradeResources
-					? transformShellTransport(path, transformBackgroundResources(path, original))
-					: transform(path, original);
+		const shellSteps = (text) => transformSandboxShell(path, transformShellTransport(path, text));
+		const changed = upgradeSandbox
+			? transformSandboxShell(path, original)
+			: upgradeTransport
+				? shellSteps(original)
+				: upgradeWidget
+					? shellSteps(transformBackgroundResources(path, claimBackgroundWidget(original)))
+					: upgradeResources
+						? shellSteps(transformBackgroundResources(path, original))
+						: transform(path, original);
 		if (sha(changed) !== hashes.after) throw new Error(`Background flow transform mismatch: ${path}`);
 		writes.push([join(packageRoot, path), changed]);
 	}

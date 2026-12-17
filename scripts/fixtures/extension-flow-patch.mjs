@@ -3,7 +3,7 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { transformShellTransport } from "../background-flow-transform.mjs";
+import { transformSandboxShell, transformShellTransport } from "../background-flow-transform.mjs";
 import { transformBackgroundResources } from "../background-resource-transform.mjs";
 import { guardGoalResume, persistentGoals, recoverGoalBudget } from "../multiloop-flow-transform.mjs";
 
@@ -52,6 +52,7 @@ function replace(source, from, to) {
 
 /** The candidate with flow wiring but without the downstream widget guard. */
 export function backgroundWidgetPredecessor(source) {
+	source = transformSandboxShell("extensions/background-tasks.ts", source, true);
 	source = transformShellTransport("extensions/background-tasks.ts", source, true);
 	source = transformBackgroundResources("extensions/background-tasks.ts", source, true);
 	source = replace(

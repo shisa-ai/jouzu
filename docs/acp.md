@@ -2,7 +2,7 @@
 
 Run `jouzu acp` to let an Agent Client Protocol (ACP) host drive Jouzu over standard input and output. The host launches the adapter; the adapter starts a separate `jouzu --mode rpc` process for each session. Model calls, tools, extensions, and session persistence run in Jouzu.
 
-For a Linux session limited to one project and a fixed model, see [Connect an ACP editor in a sandbox](sandbox.md#connect-an-acp-editor). The setup and capabilities below describe ordinary `jouzu acp` launches.
+To limit which files the agent can change, set `JOUZU_SANDBOX=project` in the environment of `jouzu acp`. See [Limit what the agent can change](sandbox.md).
 
 ## Setup
 

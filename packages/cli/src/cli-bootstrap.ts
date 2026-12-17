@@ -79,12 +79,6 @@ async function runBootstrap(args: string[], preRuntime: PreRuntimeContext): Prom
 	const catalog = preRuntime.catalog.bundle;
 	const text = (id: CatalogMessageId, messageArgs?: Readonly<Record<string, string | number>>): string =>
 		catalogText(catalog, id, messageArgs);
-	const sandbox = process.env.JOUZU_SANDBOX;
-	if (sandbox !== undefined && sandbox !== "off") {
-		const { runSandbox } = await import("./sandbox/launch.js");
-		await runSandbox(sandbox, args, resolveJouzuPaths({}), catalog);
-		return;
-	}
 	const parsed = parseJouzuArgs(args);
 	if (parsed.kind === "help") {
 		// Resolve again after parsing so invalid locale options still report errors

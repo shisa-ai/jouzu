@@ -99,7 +99,6 @@ function modelFromState(value: unknown): AcpModelInfo | undefined {
 export interface AcpSessionOpenOptions {
 	executable: string;
 	baseArgs: readonly string[];
-	inMemory?: boolean;
 	sessionDir: string;
 	cwd: string;
 	loadPath?: string;
@@ -198,8 +197,7 @@ export class AcpSession {
 
 	static async open(options: AcpSessionOpenOptions): Promise<AcpSession> {
 		const catalog = options.catalog ?? defaultCatalog();
-		const args = [...options.baseArgs, "--mode", "rpc"];
-		if (!options.inMemory) args.push("--session-dir", options.sessionDir);
+		const args = [...options.baseArgs, "--mode", "rpc", "--session-dir", options.sessionDir];
 		if (options.loadPath) args.push("--session", options.loadPath);
 		const childOptions: AcpChildOptions = {
 			executable: options.executable,
@@ -226,7 +224,7 @@ export class AcpSession {
 			const model = modelFromState(state.model);
 			let models: AcpModelInfo[] = [];
 			try {
-				if (!options.inMemory) models = await child.getAvailableModels(options.controlTimeoutMs);
+				models = await child.getAvailableModels(options.controlTimeoutMs);
 			} catch (error) {
 				options.onDiagnostic?.(`ACP model listing failed: ${errorText(error)}`);
 				if (child.fatal) throw child.fatal;

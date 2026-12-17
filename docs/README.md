@@ -11,7 +11,7 @@ Install and first steps are in the [project README](../README.md).
 | [Model catalogs](catalogs.md) | Add and refresh model sources, or publish your own catalog |
 | [Flow control](flow-control.md) | Inspect, pause, resume, or recover automatic work |
 | [Built-in tools](tools.md) | Use tools, goals, loops, and conversation compaction |
-| [Sandbox profiles (preview)](sandbox.md) | Choose a profile for project reads, edits, builds and network access |
+| [Sandbox (preview)](sandbox.md) | Limit which files the agent can change, and choose when it asks |
 | [Web tools](web.md) | Read websites, search the web, and troubleshoot browser setup |
 | [ACP hosts](acp.md) | Drive Jouzu from an Agent Client Protocol host |
 | [Agents and runs](subagents.md) | Configure child agents and manage their work |

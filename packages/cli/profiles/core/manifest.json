@@ -26,12 +26,12 @@
     {
       "source": "assets/jouzu-reference/saved-files.md",
       "target": "skills/jouzu-reference/references/saved-files.md",
-      "sha256": "070fe9f075ecc4e760d594ae6cda2794ec45eecc3f1c67405223f8ae31dee2f2"
+      "sha256": "2132bf20d67fa7a2f2be33e07ab43029f5a5a037d51d94b9c5f8b9567efcfeaa"
     },
     {
       "source": "assets/jouzu-reference/controls.md",
       "target": "skills/jouzu-reference/references/controls.md",
-      "sha256": "9bbcd35144e0b8cf7708dfee243fd2dcb40da9c4631d22b88b13840fd2e63ed8"
+      "sha256": "120b192074bf173f2eaf2668732008eb019055633321032b0f4408891a27e880"
     },
     {
       "source": "assets/jouzu-cua-skill.md",

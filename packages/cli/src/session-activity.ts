@@ -4,7 +4,7 @@ export interface SessionActivityInput {
 	/** Status text the multiloop extension publishes for this session, for example "multiloop: 1 running". */
 	loopStatus?: string;
 	persistent?: boolean;
-	/** The sandbox approval mode, shown while the session runs inside a project boundary. */
+	/** How the sandbox answers requests outside its rules, shown while it is on. */
 	approvalMode?: string;
 	/** Child runs that are queued, starting, or running in this session. */
 	activeAgents: number;

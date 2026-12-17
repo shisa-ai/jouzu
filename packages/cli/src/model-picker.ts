@@ -98,6 +98,7 @@ import type { JouzuPaths } from "./paths.js";
 import { renderBrandWordmark } from "./presentation.js";
 import { providerErrorCode } from "./provider-error-code.js";
 import type { RuntimeDiagnostics } from "./runtime-diagnostics.js";
+import type { SandboxSnapshot } from "./sandbox/session.js";
 import type { SessionUiStyles } from "./session-ui/index.js";
 import { onShisaAuthChange } from "./shisa-link/credentials.js";
 import { createWorkflowIntegration, type WorkflowService } from "./subagents/integration.js";
@@ -128,6 +129,8 @@ export interface JouzuModelPickerOptions {
 	textguardFiles?: boolean;
 	/** Reads the live TextGuard mode when a child agent launches. */
 	textguardMode?: () => TextGuardMode;
+	/** The sandbox rules a child agent starts with. */
+	sandbox?: () => SandboxSnapshot;
 	filterSideContext?: import("./side-context.js").SideContextFilter;
 	profile?: () => "core" | "ja";
 	applyProjectDefaultAtStartup?: boolean;
@@ -1653,6 +1656,7 @@ export function createJouzuModelPicker(
 		...(options.dashboardVisibility ? { dashboardVisibility: options.dashboardVisibility } : {}),
 		profile: options.profile,
 		...(options.textguardMode ? { textguardMode: options.textguardMode } : {}),
+		...(options.sandbox ? { sandbox: options.sandbox } : {}),
 		...(options.catalog ? { catalog: options.catalog } : {}),
 	});
 	const jouzuKeybindings = createJouzuKeybindingsManager(paths);

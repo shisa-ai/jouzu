@@ -16,8 +16,6 @@ Pushes to `main` and pull requests run a required tier on Ubuntu unless they cha
 | `optional-camoufox` | Ubuntu and macOS | First-use browser runtime installation |
 | `python` | Ubuntu and macOS | Python 3.10, 3.11, 3.12, 3.13, and 3.14, one step each; Ubuntu also builds and checks the package |
 
-The Node 22 job on macOS and Windows also tests the native command broker. To run those checks locally, use Go 1.27.3 in `packages/cli/native/command` and run `go test -mod=readonly -count=1 -timeout=90s -v ./...`. The tests use disposable files and a loopback listener. Windows creates and deletes a temporary per-user AppContainer profile for each command. These tests exercise the broker directly, not the CLI sandbox profiles.
-
 Package consumers start when `release-artifacts` uploads the candidate. Each later step in a consolidated job runs even when an earlier step fails, so one run reports every failing scope.
 
 The Python package declares `requires-python >=3.10`. Hosted CI tests every supported CPython minor, 3.10 through 3.14. Add a new minor to the `python` job when it is released.

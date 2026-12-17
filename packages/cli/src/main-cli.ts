@@ -1,6 +1,5 @@
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { InlineExtension } from "@earendil-works/pi-coding-agent";
 import { formatHelp, isBlockedPiSelfUpdate, parseJouzuArgs, UsageError, usageErrorMessage } from "./args.js";
 import { createAstraCompatibilityExtension } from "./astra-compatibility.js";
 import {
@@ -83,6 +82,8 @@ import { createResponsesToolSchemaExtension } from "./responses-tool-schema.js";
 import { configurePiProcess, type ProfileSelection, resolveProfileSelection } from "./runtime.js";
 import { createRuntimeDiagnostics } from "./runtime-diagnostics.js";
 import { withJouzuOutput } from "./runtime-output.js";
+import { openSandbox } from "./sandbox/launch.js";
+import { SANDBOX_STATUS } from "./sandbox/saved.js";
 import { createScrollbackSessionObserver } from "./scrollback-session.js";
 import { sessionActivity } from "./session-activity.js";
 import { createSessionLabelsExtension } from "./session-labels.js";
@@ -110,14 +111,7 @@ async function loadPiRuntime(): Promise<typeof import("@earendil-works/pi-coding
 	return import("@earendil-works/pi-coding-agent");
 }
 
-/** A sandbox profile hosted in the normal interface. It supplies the only tools the model gets. */
-export interface SandboxHost {
-	extensions(bundled: InlineExtension[]): InlineExtension[];
-	arguments(args: readonly string[]): string[];
-	statusKey: string;
-}
-
-export async function runMainCli(args: string[], sandbox?: SandboxHost): Promise<void> {
+export async function runMainCli(args: string[]): Promise<void> {
 	const parsed = parseJouzuArgs(args);
 	if (parsed.kind === "self-update") throw new Error("self-update must be handled by the lightweight CLI bootstrap");
 	if (parsed.kind === "pi" && isBlockedPiSelfUpdate(parsed.args)) {
@@ -391,7 +385,10 @@ export async function runMainCli(args: string[], sandbox?: SandboxHost): Promise
 		if (bootstrap.message) console.error(catalogMessageText(preRuntime.catalog.bundle, bootstrap.message));
 	}
 
+	// Checked before anything runs: a sandbox that cannot start must not become a session without one.
+	const sandbox = parsed.kind === "pi" ? openSandbox(paths, preRuntime.catalog.bundle) : undefined;
 	configurePiProcess(paths);
+	const sandboxExtension = sandbox ? await import("./sandbox/extension.js") : undefined;
 	let pi: typeof import("@earendil-works/pi-coding-agent") | undefined;
 	let piRuntimeVersion: string | undefined;
 	let piImportDiagnostic: string | undefined;
@@ -587,10 +584,8 @@ export async function runMainCli(args: string[], sandbox?: SandboxHost): Promise
 	ensureReleaseRuntimeCompatibility(releaseExtensionStatus);
 	const displayCatalog = createDisplayCatalog(preRuntime.catalog.bundle);
 	preRuntime = { ...preRuntime, catalog: { ...preRuntime.catalog, bundle: displayCatalog.bundle } };
-	const releaseExtensions = !sandbox && usesReleaseExtensions(parsed.args);
-	const piArgs = sandbox
-		? sandbox.arguments(parsed.args)
-		: withReleaseExtensionArguments(parsed.args, releaseExtensionStatus, preRuntime.catalog.bundle);
+	const releaseExtensions = usesReleaseExtensions(parsed.args);
+	const piArgs = withReleaseExtensionArguments(parsed.args, releaseExtensionStatus, preRuntime.catalog.bundle);
 	const runtimeDiagnostics = createRuntimeDiagnostics(
 		metadata,
 		releaseExtensions ? releaseExtensionStatus.resolvedPackageRoots : {},
@@ -614,6 +609,7 @@ export async function runMainCli(args: string[], sandbox?: SandboxHost): Promise
 		return policy.filterContext(messages);
 	};
 	const modelPicker = createJouzuModelPicker(paths, {
+		...(sandbox ? { sandbox: () => sandbox.snapshot() } : {}),
 		onUiLocaleChanged: (locale) => {
 			const resolved = resolveCatalog(locale);
 			displayCatalog.update(resolved.bundle);
@@ -748,7 +744,7 @@ export async function runMainCli(args: string[], sandbox?: SandboxHost): Promise
 		// both read on the Session Line while the status bar keeps workspace, branch, and context.
 		getActivity: ({ extensionStatuses }) => {
 			const loopStatus = extensionStatuses.get("multiloop");
-			const approvalMode = sandbox && extensionStatuses.get(sandbox.statusKey);
+			const approvalMode = extensionStatuses.get(SANDBOX_STATUS);
 			const snapshot = dashboardController.getSnapshot();
 			const selection = snapshot ? selectWork(snapshot, Date.now(), 0) : undefined;
 			const activity = sessionActivity({
@@ -785,8 +781,7 @@ export async function runMainCli(args: string[], sandbox?: SandboxHost): Promise
 	// whose behaviour it gets wrong. `/flow` shows what it is holding and releases it.
 	// Imported lazily so `doctor` and `--help` keep working when the Pi runtime is unavailable.
 	const flow =
-		// Waits, background jobs and child agents run on the host, so a sandboxed session has none to track.
-		!sandbox && process.env.JOUZU_FLOW_CONTROL !== "0"
+		process.env.JOUZU_FLOW_CONTROL !== "0"
 			? (await import("./flow-control/flow-runtime.js")).createFlowControlRuntime({
 					root: join(paths.stateDir, "flow"),
 					agentDir: paths.agentDir,
@@ -819,7 +814,6 @@ export async function runMainCli(args: string[], sandbox?: SandboxHost): Promise
 				})
 			: undefined;
 	const cua =
-		!sandbox &&
 		interactiveStartup &&
 		process.env.JOUZU_CUA === "1" &&
 		!flags.noExtensions &&
@@ -830,7 +824,6 @@ export async function runMainCli(args: string[], sandbox?: SandboxHost): Promise
 		!flags.noBuiltinTools
 			? await import("./cua-driver-adapter.js")
 			: undefined;
-	const hostExtensions = (bundled: InlineExtension[]) => sandbox?.extensions(bundled) ?? bundled;
 	const startPi = () =>
 		pi.main(piArgs, {
 			sessionInfoFooter: runtimeDiagnostics.summary,
@@ -840,7 +833,7 @@ export async function runMainCli(args: string[], sandbox?: SandboxHost): Promise
 			contentPolicyFactory: nativeTextguard.createPolicy,
 			flowIngressFactory: async (context) =>
 				modelPicker.wrapSessionIngress(scrollbackSession.wrap(await flow?.flowIngressFactory(context))),
-			extensionFactories: hostExtensions([
+			extensionFactories: [
 				...classicHostBuiltinOverrides(
 					cua?.createCuaAttachment({
 						stateDir: paths.stateDir,
@@ -878,7 +871,7 @@ export async function runMainCli(args: string[], sandbox?: SandboxHost): Promise
 					...(startupSessions ? { startupSections: [startupSessions] } : {}),
 					responseLanguageSection: () => languageContract.currentSection(),
 					promptFeatures: () => ({
-						subagentsEnabled: !sandbox && modelPicker.workflowService.subagentsEnabled(),
+						subagentsEnabled: modelPicker.workflowService.subagentsEnabled(),
 						flowEnabled: flow?.enabled() ?? false,
 					}),
 					status: {
@@ -936,7 +929,14 @@ export async function runMainCli(args: string[], sandbox?: SandboxHost): Promise
 				createImageOmissionExtension(preRuntime.catalog.bundle),
 				// Last of the built-ins, so their shutdown handlers finish any store work before it closes.
 				createModelsStoreExitExtension(() => pi.closeModelsStores()),
-			]),
+				...(sandbox && sandboxExtension
+					? [
+							// Last, so it checks the arguments a tool will run with.
+							sandboxExtension.createSandboxRules(sandbox, pi.resolveToCwd),
+							sandboxExtension.createSandboxInterface(sandbox, paths, preRuntime.catalog.bundle),
+						]
+					: []),
+			],
 		});
 	const runPi = async () => {
 		const execute = () =>

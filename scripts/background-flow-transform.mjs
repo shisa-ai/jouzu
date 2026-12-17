@@ -12,7 +12,18 @@ const flowPaths = [
 ];
 export const paths = [...new Set([...flowPaths, ...resourcePaths])];
 export function transform(path, source) {
-	return transformShellTransport(path, transformBackgroundResources(path, transformFlow(path, source)));
+	return transformSandboxShell(
+		path,
+		transformShellTransport(path, transformBackgroundResources(path, transformFlow(path, source))),
+	);
+}
+/** Start tasks with the shell the sandbox gives, when there is one. */
+export function transformSandboxShell(path, source, reverse = false) {
+	if (path !== paths[0]) return source;
+	const before = "\t\tconst { shell, args, commandTransport } = getShellConfig();";
+	const after =
+		'\t\tconst config = getShellConfig();\n\t\tconst { shell, args, commandTransport } = (globalThis as any)[Symbol.for("jouzu.sandbox.shell")]?.(config.shell, config.args) ?? config;';
+	return reverse ? replace(source, after, before) : replace(source, before, after);
 }
 /**
  * Pass the command the way Pi's shell configuration asks. For Windows Bash builds Pi runs a fixed
