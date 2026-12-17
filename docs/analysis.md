@@ -1,6 +1,6 @@
 # Review a session
 
-Use `/analyze` to find out how a session went: what you asked for, what was delivered, where the time went, what failed and what to change. The selected model reads the session's history and writes a report with evidence. Measurement tables follow the report in the saved file.
+Use `/analyze` to find out how a session went: what you asked for, what was delivered, where the time went, what failed and what to change. The selected model reads the session's history and writes a short report with evidence. Jouzu adds the setup and the measured figures.
 
 | Command | Result |
 | --- | --- |
@@ -31,19 +31,28 @@ The review covers the active branch, including messages from before a compaction
 
 The review sends these to the selected model:
 
-- your request, messages from you and the assistant, commands, edits and excerpts of their output
+- your request, and the bundled skills for clear writing, anti-slop, analysis and session review
+- messages from you and the assistant, commands, edits and excerpts of their output
 - time, token and error measurements, and the titles of Git commits made in the workspace during the session
 - files in the workspace that the model opens to check a claim
 
-It cannot run commands, change files, or open hidden files and files outside the workspace. File access is off when the workspace is your home folder. Private reasoning is left out, and the session's [TextGuard](textguard.md) checks apply. Conversation text and command output can still contain sensitive information, so read a report before you share it. Use `--stats` or `--json` to keep the analysis on your computer.
+It cannot run commands, change files, or open hidden files and files outside the workspace. File access is off when the workspace is your home folder. Private reasoning is left out, and the session's [TextGuard](textguard.md) checks apply. Conversation text and command output can still contain sensitive information, so read a report before you share it. A report names the workspace folder but not its full path or the session ID; the file name contains the session ID. Use `--stats` or `--json` to keep the analysis on your computer.
 
 Every run writes a separate file under `analyses/` in the Jouzu state folder, next to `sessions/`, and prints its path.
 
-## Read the tables
+## Read the report
 
-- **Elapsed time** is divided by what ended each interval: a model response, a tool, your next message, a background result, or a retry after a model error. When turns are excluded, the time between the remaining parts is not counted.
-- **Model and tool time** add up individual durations. Calls can run in parallel, so these totals can be larger than elapsed time.
-- **Tokens** in the summary include cached input, compaction and other recorded usage, as in `/status`. Model rows count assistant responses only. Reasoning is part of output. A `~` marks estimated cost, and `≥` marks a minimum when some records are incomplete.
+A report opens with the outcome in two or three sentences. Jouzu then adds:
+
+- **Setup:** harness, model, effort, goal or persistent mode, workspace, dates, and the turns covered. A session does not record which Jouzu version ran it, so the harness line shows the versions in use when you run the review.
+- **At a glance:** tables for time, turns, tokens and tool calls, with one figure per cell. Models with a known price also get a cost breakdown for uncached input, cache reads and writes, and output.
+
+The model's findings follow: what was delivered against what you asked for, results, phases, problems and their causes, your interventions, and what to change next time. If a goal or loop started the work, the report quotes its prompt. It leaves out sections that do not apply. The saved file ends with full tables for each request, model, tool, loop and child run.
+
+- **Time** is divided by what ended each interval: a model response, a tool, your next message, a background result, or a retry after a model error. If you were away for a noticeable part of the session, the table separates waiting from working time and shows each share. When turns are excluded, the time between the remaining parts is not counted. A row names the longest step if it took a tenth or more of the working time, and from a quarter another row shows the working time without it.
+- **Tokens** include compaction and other recorded usage, as in `/status`. Input is the sum of cached and uncached tokens, and reasoning is part of output. A `~` marks estimated cost, `≥` marks a minimum when some records are incomplete, and a dash means unknown.
+- **Output tokens/s** is output, including reasoning, divided by model response time. That time includes reading the prompt, so the model generates somewhat faster than this. A `~` marks an estimate for older sessions that did not record response times.
+- **Tool calls** add up individual durations. Calls can run in parallel, so these totals can be larger than the tool time above them. The tables in the saved file add up model time the same way and count assistant responses only.
 - **Requests** start with your message or a goal you set, and run until the next one.
 - **Child runs** appear in their own table. Their usage is not added to the session's.
 

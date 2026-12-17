@@ -17,6 +17,8 @@ export interface SessionUsageSnapshot {
 	scope: "active_branch";
 	inputTokens: number;
 	outputTokens: number;
+	/** Part of `inputTokens` that the provider read from its cache. */
+	cacheReadTokens: number;
 	unknownMessageCount: number;
 	cacheReadPercent?: number;
 	cacheComplete: boolean;
@@ -127,6 +129,7 @@ function usageSnapshot(totals: UsageTotals): SessionUsageSnapshot {
 		scope: "active_branch",
 		inputTokens: totals.inputTokens,
 		outputTokens: totals.outputTokens,
+		cacheReadTokens: totals.cacheReadTokens,
 		unknownMessageCount: totals.unknownMessageCount,
 		...(totals.cacheComplete && totals.inputTokens > 0
 			? { cacheReadPercent: (totals.cacheReadTokens / totals.inputTokens) * 100 }

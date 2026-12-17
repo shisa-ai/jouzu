@@ -53,6 +53,7 @@ test("captures provider-neutral session facts without full paths", () => {
 		scope: "active_branch",
 		inputTokens: 155,
 		outputTokens: 28,
+		cacheReadTokens: 0,
 		unknownMessageCount: 4,
 		cacheComplete: false,
 		cost: 99,

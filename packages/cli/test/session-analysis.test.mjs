@@ -6,7 +6,8 @@ import { test } from "node:test";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { loadCatalog } from "../dist/locale-catalog.js";
 import { createAnalysisExtension } from "../dist/session-analysis.js";
-import { checkReport, fitMessages } from "../dist/session-review.js";
+import { composeReport } from "../dist/session-report.js";
+import { checkReport, crowdedCells, fitMessages, quoteRequests } from "../dist/session-review.js";
 import { selectTurns, timeline, traceSession } from "../dist/session-trace.js";
 import { assembledSession, capturedNotices } from "./fixtures/flow-assembly.mjs";
 
@@ -69,13 +70,14 @@ function scriptedModel(replies) {
 	};
 }
 
-const REPORT = "# Parser repaired\n\nThe fix at T2 is unverified.";
+const HARNESS = { jouzu: "1.2.3", pi: "4.5.6", profile: "core" };
+const REPORT = "# Parser repaired\n\nThe fix at T2 is unverified.\n\n## Next time\n\n1. Run the tests.";
 
 test("session commands snapshot real messages without adding analysis turns", async (t) => {
 	const root = mkdtempSync(join(tmpdir(), "analysis-command-"));
 	t.after(() => rmSync(root, { recursive: true, force: true }));
 	const f = await assembledSession(t, {
-		producerExtensions: [createAnalysisExtension(root, loadCatalog("en"), () => [])],
+		producerExtensions: [createAnalysisExtension(root, loadCatalog("en"), { runs: () => [], harness: () => HARNESS })],
 	});
 	const notices = capturedNotices(f.session);
 	f.session.extensionRunner.setUIContext(f.session.extensionRunner.getUIContext(), "rpc");
@@ -152,13 +154,12 @@ function fixture(t, { mode = "rpc", replies = [], filter } = {}) {
 	const usage = [];
 	const widgets = [];
 	let command, tool, shutdown, renderer;
-	createAnalysisExtension(
-		root,
-		loadCatalog("en"),
-		() => runs,
-		() => "Reply in Japanese.",
-		filter,
-	).factory({
+	createAnalysisExtension(root, loadCatalog("en"), {
+		runs: () => runs,
+		harness: () => HARNESS,
+		language: () => "Reply in Japanese.",
+		filterContext: filter,
+	}).factory({
 		registerCommand: (_name, value) => {
 			command = value;
 		},
@@ -294,9 +295,13 @@ test("local statistics measure the branch without a model request or transcript 
 	assert.equal(report.persistentTurns, 3);
 	assert.equal(report.children.length, 1);
 	assert.equal(report.loops[0].outcome, "paused");
+	assert.deepEqual(report.harness, HARNESS);
 	assert.deepEqual(JSON.parse(readFileSync(report.path, "utf8")), report);
 	await f.run("--stats");
-	assert.match(f.notifications.at(-1).text, /Waiting for the user \| 1m 40s \| 60\.2%/);
+	assert.match(
+		f.notifications.at(-1).text,
+		/Waiting for the user \| 1m 40s \| 60\.2% \| {2}\|\n\| Working \| 1m 6s \| 39\.8% \| 100\.0%/,
+	);
 	for (const saved of f.reports()) assert.doesNotMatch(saved, /private|Fix the parser|is fixed/);
 	assert.equal(f.reports().length, 2);
 	assert.equal(f.requests.length, 0);
@@ -325,6 +330,8 @@ test("a review works in its own context, measures only its scope and adds nothin
 	assert.equal(f.requests.length, 4);
 	const system = JSON.stringify(first.find(({ role }) => role === "system") ?? f.requests[0].context.systemPrompt);
 	assert.match(system, /Choose which turns to review/);
+	for (const name of ["jouzu-clear-writing", "jouzu-anti-slop", "jouzu-analysis"])
+		assert.match(system, new RegExp(`skill name=.{0,2}${name}`));
 	assert.match(system, /Reply in Japanese/);
 	const opening = JSON.stringify(first.find(({ role }) => role === "user"));
 	assert.match(opening, /only the parser work/);
@@ -340,9 +347,23 @@ test("a review works in its own context, measures only its scope and adds nothin
 	assert.match(saved, /^# Parser repaired/);
 	assert.match(saved, /Turns 1-2 of 3/);
 	assert.match(saved, /Leaves out the weather question/);
-	assert.match(saved, /1m 4s elapsed · 1 user requests · 2 model turns/);
+	// The reader gets the outcome, then the setup and figures, then the explanation.
+	assert.match(
+		saved,
+		/is unverified\.\n\n- \*\*Harness:\*\* Jouzu 1\.2\.3 · Pi 4\.5\.6 · core profile[\s\S]*\*\*Model:\*\* p\/m\n- \*\*Effort:\*\* high\n[\s\S]*\| Total \| 1m 4s \| 100\.0% \|\n[\s\S]*## Next time[\s\S]*## Measurements/,
+	);
+	assert.match(saved, /\| Tool execution \| 1m 0s \| 9\d\.\d% \|/);
+	assert.match(saved, /\n\| 1 \| 2 \| 0 \| 2\.0s \| 2\.0s \| 10 \| 0 \| \d \|\n/);
+	assert.match(saved, /\n\| 200 \| 160 \| 80\.0% \| 40 \| 40 \| 10 \| 100 \|\n/);
+	assert.doesNotMatch(saved, new RegExp(f.root));
+	assert.match(
+		saved,
+		/\| Cost breakdown \| Tokens \| Price per 1M[\s\S]*\| Output \| 40 \| \$10000\.00 \| \$0\.40 \| 100\.0% \|/,
+	);
+	assert.match(brief, /Report header[\s\S]*Harness/);
+	assert.match(f.notifications.at(-1).text, /\| Total \| 1m 4s \|/);
 	assert.match(saved, /Reviewed by p\/m · high/);
-	assert.match(f.notifications.at(-1).text, /^# Parser repaired[\s\S]*Saved:/);
+	assert.match(f.notifications.at(-1).text, /^# Parser repaired[\s\S]*Full tables:/);
 	assert.deepEqual(f.entries, before);
 	assert.equal(f.usage.length, 1);
 	assert.equal(f.usage[0].kind, "session_review");
@@ -376,7 +397,8 @@ test("a terminal review runs in the background, shows Markdown outside model con
 	await t.waitFor(() => assert.equal(done.appended.length, 2));
 	assert.equal(done.appended[1].type, "jouzu-analysis-report");
 	assert.match(done.appended[1].data.markdown, /^# Parser repaired/);
-	assert.match(done.appended[1].data.detail, /Turns 1-3 of 3/);
+	assert.match(done.appended[1].data.markdown, /Turns 1-3 of 3/);
+	assert.match(done.appended[1].data.detail, /Finished in/);
 	assert.equal(done.renderer({}), undefined);
 });
 
@@ -477,6 +499,39 @@ test("the overview of a very long session stays small and samples all of it", as
 	assert.ok(brief.length < 80_000, `${brief.length} characters`);
 	for (const text of ["request-0 ", "request-1499 ", "step-0 ", "step-1499 ", "Showing 30 of 1500"])
 		assert.ok(brief.includes(text), text);
+});
+
+test("the report header goes before the first section and never inside an example", () => {
+	const example = "# Done\n\n```markdown\n## Not a section\n```";
+	assert.equal(composeReport(`${example}\n\n## Cause\n\nText`, "HEADER"), `${example}\n\nHEADER\n\n## Cause\n\nText`);
+	assert.equal(composeReport("# Done\n\nNothing else.", "HEADER"), "# Done\n\nNothing else.\n\nHEADER");
+});
+
+test("a table cell holds one figure; references, names and quotes do not count", () => {
+	const cells = (...rows) => ["| A | B |", "| --- | ---: |", ...rows].join("\n");
+	const clear = cells(
+		"| Tests passed | 48 of 51 |",
+		"| SGP4 with UTF-8 input | 3h 37m |",
+		"| T12-T40 | `a 1 2` |",
+		'| "from 1 to 2" | ~$4.50 |',
+		"| 7-day run | 5,200 |",
+	);
+	assert.deepEqual(crowdedCells(`${clear}\n\nProse may mention 3 of 4 and 5.`), []);
+	assert.deepEqual(crowdedCells(cells("| Rows | 5,200 / 140 |", "| 41 events in 215.6 s (T9) | 1 |")), [
+		"5,200 / 140",
+		"41 events in 215.6 s (T9)",
+	]);
+});
+
+test("a report quotes a request exactly where its mark is", () => {
+	const trace = traceSession([
+		{ type: "message", id: "a", message: { role: "user", content: "Build it.\n\nUse {{name}} at T999." } },
+	]);
+	assert.equal(
+		quoteRequests("## Steering\n\n{{prompt:P1}}\n\nEnd", trace),
+		"## Steering\n\n> Build it.\n>\n> Use {{name}} at T999.\n\nEnd",
+	);
+	assert.throws(() => quoteRequests("{{prompt:P2}}", trace), /does not match/);
 });
 
 test("report checks reject unusable drafts without judging their wording", () => {

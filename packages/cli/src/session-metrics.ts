@@ -1,6 +1,7 @@
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { providerLabel } from "./session-status.js";
 import {
+	entryTime,
 	flowDeliveries,
 	goalObjective,
 	type SessionTrace,
@@ -56,6 +57,30 @@ export const modelLabel = (provider: unknown, model: unknown) => `${providerLabe
 /** Usage recorded for a review belongs to the session total, not to the work it reviewed. */
 export const REVIEW_USAGE = "session_review";
 
+const COST_KINDS = ["input", "cacheRead", "cacheWrite", "output"] as const;
+
+/** What each kind of token cost. Null when no price was recorded or the parts do not explain the total. */
+function costByKind(entries: readonly SessionEntry[]) {
+	const rows = COST_KINDS.map((kind) => ({ kind, tokens: 0, cost: 0 }));
+	let total = 0;
+	for (const entry of entries) {
+		const usage = entry.type === "message" ? ("usage" in entry.message ? entry.message.usage : undefined) : undefined;
+		const recorded =
+			usage ??
+			(entry.type === "compaction" || entry.type === "branch_summary" || entry.type === "usage"
+				? entry.usage
+				: undefined);
+		if (!recorded?.cost || !count(recorded.cost.total)) continue;
+		total += count(recorded.cost.total);
+		for (const row of rows) {
+			row.tokens += count(recorded[row.kind]);
+			row.cost += count(recorded.cost[row.kind]);
+		}
+	}
+	const explained = rows.reduce((sum, row) => sum + row.cost, 0);
+	return total > 0 && Math.abs(explained - total) <= total * 0.01 ? rows.filter((row) => row.tokens) : null;
+}
+
 /** Measure selected turns of a trace. */
 export function measureTrace(ctx: ExtensionContext, runs: AgentRun[], trace: SessionTrace, selection: TraceSelection) {
 	const selected = trace.entries.filter((item) => selection.includes(item));
@@ -80,7 +105,18 @@ export function measureTrace(ctx: ExtensionContext, runs: AgentRun[], trace: Ses
 		compaction: 0,
 		other: 0,
 	};
-	for (const gap of timeline(trace, selection)) budget[gap.category] += gap.ms;
+	// The longest single step, apart from waiting for the user, usually explains a slow session.
+	let longest: { turn: number; ms: number; category: TimeCategory; tool: string | null } | null = null;
+	for (const gap of timeline(trace, selection)) {
+		budget[gap.category] += gap.ms;
+		if (gap.category === "user" || gap.ms <= (longest?.ms ?? 0)) continue;
+		const { entry } = trace.entries[gap.index];
+		const tool = entry.type === "message" && entry.message.role === "toolResult" ? label(entry.message.toolName) : null;
+		longest = { turn: gap.turn, ms: gap.ms, category: gap.category, tool };
+	}
+	const times = selected.flatMap(({ entry }) =>
+		entry.type === "message" && entry.message.role !== "system" ? (entryTime(entry) ?? []) : [],
+	);
 	const wallMs = Object.values(budget).reduce((total, ms) => total + ms, 0);
 	const models = new Map<string, ReturnType<typeof modelRow>>();
 	const tools = new Map<string, ReturnType<typeof toolRow>>();
@@ -259,7 +295,10 @@ export function measureTrace(ctx: ExtensionContext, runs: AgentRun[], trace: Ses
 		turns,
 		persistentTurns,
 		compactions,
+		startedAt: times[0] ?? null,
+		endedAt: times.at(-1) ?? null,
 		wallMs: turns ? wallMs : null,
+		longest,
 		timeBudget: budget,
 		modelMs,
 		toolMs,
@@ -270,6 +309,7 @@ export function measureTrace(ctx: ExtensionContext, runs: AgentRun[], trace: Ses
 		outputPerSecond: outputMs ? Math.round((timedOutput * 10000) / outputMs) / 10 : null,
 		peakPrompt,
 		usage,
+		costs: costByKind(entries),
 		models: [...models.values()],
 		tools: [...tools.values()].sort((a, b) => b.ms - a.ms || b.calls - a.calls),
 		actions: Object.fromEntries(actions),

@@ -62,7 +62,8 @@ Run `/analyze [request]` to review the session in a separate model session while
 the main agent continues. A colored announcement marks the start and names the
 model and the request. A panel above the prompt shows the current step, elapsed
 time and tokens, with the command that cancels it. The report appears in the
-transcript as formatted Markdown under a header with its model, turns and duration.
+transcript as formatted Markdown: the outcome, the setup as a list, tables with one
+figure per cell, then the findings.
 None of these enter the model's context. Cancellation and failure leave their own
 announcement. See [Review a session](analysis.md).
 

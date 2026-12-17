@@ -6,6 +6,7 @@ import type { ExtensionCommandContext, InlineExtension, ToolDefinition } from "@
 import type { CatalogBundle } from "./locale-catalog.js";
 import { formatCount, formatDuration } from "./session-evidence.js";
 import { measureTrace, modelLabel, REVIEW_USAGE, type SessionMetrics } from "./session-metrics.js";
+import { composeReport, type Harness, measurementTables, reportHeader } from "./session-report.js";
 import {
 	admitTrace,
 	readSession,
@@ -42,130 +43,18 @@ function sessionChanged(ctx: ExtensionCommandContext, sessionId: string): boolea
 	}
 }
 
-function table(header: string, rows: unknown[][]) {
-	if (!rows.length) return "";
-	const cells = header.split(" | ");
-	const line = (fields: unknown[]) =>
-		`| ${fields.map((value) => String(value ?? "—").replaceAll("|", "\\|")).join(" | ")} |`;
-	return [line(cells), line(cells.map((_cell, i) => (i ? "---:" : "---"))), ...rows.map(line)].join("\n");
-}
-
-/** Tables computed from the selected turns. Conversation text stays out of this section. */
-function measurements(r: SessionMetrics, catalog: CatalogBundle, note?: string) {
-	const text = (key: string, args?: Record<string, string>) => catalog.format(`jouzu.cli.analyze.${key}`, args);
-	const u = r.usage;
-	const cacheRead = r.models.reduce((sum, m) => sum + m.cacheRead, 0);
-	const prompt = r.models.reduce((sum, m) => sum + m.input + m.cacheRead + m.cacheWrite, 0);
-	const { scope } = r;
-	const elapsed = Object.values(r.timeBudget).reduce((sum, ms) => sum + ms, 0);
-	return [
-		`## ${text("measurements")}`,
-		[
-			scope.turns || scope.exclude
-				? text("scope", {
-						turns: scope.turns ?? `1-${scope.sessionTurns}`,
-						total: String(scope.sessionTurns),
-						excluded: scope.exclude ?? "—",
-					})
-				: "",
-			note ? text("scopeNote", { note }) : "",
-			text("summary", {
-				prompts: formatCount(r.prompts),
-				turns: formatCount(r.turns),
-				calls: formatCount(r.tools.reduce((sum, tool) => sum + tool.calls, 0)),
-				wall: formatDuration(r.wallMs),
-			}),
-			text("usage", {
-				input: formatCount(u?.inputTokens),
-				output: formatCount(u?.outputTokens),
-				cache: prompt ? `${((cacheRead / prompt) * 100).toFixed(1)}%` : "—",
-				peak: r.peakPrompt ? formatCount(r.peakPrompt) : "—",
-				cost: u?.cost == null ? "—" : `${u.costComplete ? "" : "≥"}${u.costEstimated ? "~" : ""}$${u.cost.toFixed(2)}`,
-			}),
-			text("latency", {
-				p50: formatDuration(r.p50Ms),
-				p90: formatDuration(r.p90Ms),
-				rate: r.outputPerSecond === null ? "—" : String(r.outputPerSecond),
-			}),
-			text("work", {
-				persistent: formatCount(r.persistentTurns),
-				compactions: formatCount(r.compactions),
-				children: formatCount(r.children.length),
-			}),
-			u?.unknownMessageCount ? text("partial", { count: String(u.unknownMessageCount) }) : "",
-		]
-			.filter(Boolean)
-			.map((line) => `- ${line}`)
-			.join("\n"),
-		table(
-			text("budget"),
-			Object.entries(r.timeBudget)
-				.filter(([, ms]) => ms >= 1000)
-				.sort((a, b) => b[1] - a[1])
-				.map(([key, ms]) => [text(`time.${key}`), formatDuration(ms), `${((ms / elapsed) * 100).toFixed(1)}%`]),
-		),
-		table(
-			text("phases"),
-			r.phases.map((p) => [
-				`P${p.prompt}`,
-				p.turns ? `T${p.firstTurn}` : null,
-				p.turns,
-				p.calls,
-				p.errors,
-				formatDuration(p.timedTurns ? p.modelMs : null),
-				formatDuration(p.timedTools ? p.toolMs : null),
-				formatCount(p.output),
-			]),
-		),
-		table(
-			text("models"),
-			r.models.map((m) => [
-				`${modelLabel(m.provider, m.model)} · ${m.thinking}`,
-				m.turns,
-				m.errors,
-				formatDuration(m.timed ? m.ms : null),
-				formatCount(m.input),
-				formatCount(m.cacheRead),
-				formatCount(m.cacheWrite),
-				formatCount(m.output),
-				m.reasoningRecords ? `${m.reasoningRecords < m.turns ? "≥" : ""}${formatCount(m.reasoning)}` : null,
-			]),
-		),
-		table(
-			text("tools"),
-			r.tools.map((t) => [t.name, t.calls, t.errors, formatDuration(t.timed ? t.ms : null)]),
-		),
-		table(
-			text("loops"),
-			r.loops.map((l) => [l.kind, l.mode, l.outcome, l.steps, l.turns]),
-		),
-		table(
-			text("children"),
-			r.children.map((c) => [c.role, c.model, c.status, formatCount(c.input), formatCount(c.output)]),
-		),
-		table(
-			text("slowest"),
-			r.slowest.map((t) => [
-				`T${t.turn}`,
-				`P${t.prompt}`,
-				formatDuration(t.ms),
-				formatCount(t.output),
-				t.tools.join(", "),
-			]),
-		),
-		text("note"),
-		`\`${r.sessionId} · ${r.through}\``,
-	]
-		.filter(Boolean)
-		.join("\n\n");
+export interface AnalysisOptions {
+	runs: () => AgentRun[];
+	/** What is running now. Sessions do not record the version that ran them. */
+	harness: () => Harness;
+	language?: () => string | undefined;
+	filterContext?: SideContextFilter;
 }
 
 export function createAnalysisExtension(
 	stateDir: string,
 	catalog: CatalogBundle,
-	runs: () => AgentRun[],
-	language?: () => string | undefined,
-	filterContext?: SideContextFilter,
+	{ runs, harness, language, filterContext }: AnalysisOptions,
 ): InlineExtension {
 	const text = (key: string, args?: Record<string, string>) => catalog.format(`jouzu.cli.analyze.${key}`, args);
 	const save = async (sessionId: string, extension: "md" | "json", body: (path: string) => string) => {
@@ -179,6 +68,8 @@ export function createAnalysisExtension(
 	};
 	const filterFor = (sessionId: string) =>
 		filterContext && ((messages: Parameters<SideContextFilter>[1]) => filterContext(sessionId, messages));
+	const header = (cwd: string) => (metrics: SessionMetrics, note?: string) =>
+		reportHeader(metrics, { harness: harness(), cwd, note }, catalog);
 	// One review at a time; a session change ends it because its result belongs to that transcript.
 	let active: AbortController | undefined;
 	return {
@@ -202,7 +93,12 @@ export function createAnalysisExtension(
 					const measure = (selection: TraceSelection) => measureTrace(ctx, runs(), trace, selection);
 					const commits = await workspaceCommits(trace, ctx.cwd, signal);
 					return {
-						content: [{ type: "text", text: readSession(trace, measure, params, ctx.cwd, commits) }],
+						content: [
+							{
+								type: "text",
+								text: readSession({ trace, measure, cwd: ctx.cwd, commits, header: header(ctx.cwd) }, params),
+							},
+						],
 						details: undefined,
 					};
 				},
@@ -264,6 +160,7 @@ export function createAnalysisExtension(
 						thinkingLevel: ctx.thinkingLevel,
 						stream: (selected, context, options) => ctx.modelRegistry.streamSimple(selected, context, options),
 						cwd: ctx.cwd,
+						header: header(ctx.cwd),
 						request: request || text("defaultRequest"),
 						language: language?.(),
 						filter: filterFor(sessionId),
@@ -281,21 +178,17 @@ export function createAnalysisExtension(
 							progress.tokens = formatCount(usage.totalTokens);
 						},
 					});
-					const tables = measurements(measure(result.selection), catalog, result.scopeNote);
+					const metrics = measure(result.selection);
+					const body = composeReport(result.report, header(ctx.cwd)(metrics, result.scopeNote));
 					const by = text("reviewer", {
 						model: `${modelLabel(model.provider, model.id)} · ${ctx.thinkingLevel ?? "off"}`,
 						input: formatCount(usage.input + usage.cacheRead + usage.cacheWrite),
 						output: formatCount(usage.output),
 						elapsed: formatDuration(Date.now() - started),
 					});
-					const path = await save(sessionId, "md", () => `${result.report}\n\n---\n\n${tables}\n\n${by}`);
-					const { turns, exclude } = result.selection;
-					const covered = text("scope", {
-						turns: turns ?? `1-${trace.turns}`,
-						total: String(trace.turns),
-						excluded: exclude ?? "—",
-					});
-					return { report: result.report, path, detail: `${covered} · ${formatDuration(Date.now() - started)}` };
+					const tables = measurementTables(metrics, catalog);
+					const path = await save(sessionId, "md", () => `${body}\n\n---\n\n${tables}\n\n${by}`);
+					return { report: body, path, detail: text("took", { elapsed: formatDuration(Date.now() - started) }) };
 				} finally {
 					clearInterval(timer);
 					const current = !sessionChanged(ctx, sessionId);
@@ -343,17 +236,17 @@ export function createAnalysisExtension(
 					const sessionId = ctx.sessionManager.getSessionId();
 					const local = async () => {
 						const report = measureTrace(ctx, runs(), trace, selectTurns(trace));
-						const body = `# ${text("title")}\n\n${measurements(report, catalog)}`;
+						const body = `# ${text("title")}\n\n${header(ctx.cwd)(report)}\n\n${measurementTables(report, catalog)}`;
 						let path: string | null = null;
 						try {
 							path = await save(sessionId, json ? "json" : "md", (path) =>
-								json ? JSON.stringify({ ...report, path }) : body,
+								json ? JSON.stringify({ ...report, harness: harness(), path }) : body,
 							);
 						} catch {
 							tell(text("saveError"), "error");
 						}
 						if (json) {
-							const output = JSON.stringify({ ...report, path });
+							const output = JSON.stringify({ ...report, harness: harness(), path });
 							if (ctx.mode === "print") print(output);
 							else ctx.ui.notify(output, "info");
 						} else
@@ -376,7 +269,7 @@ export function createAnalysisExtension(
 						try {
 							const { report, path, detail } = await review(ctx, trace, request, stop);
 							if (stop.signal.aborted || sessionChanged(ctx, sessionId)) return;
-							const markdown = `${report}\n\n${text("saved", { path: `\`${sanitizeTerminalText(path)}\`` })}`;
+							const markdown = `${report}\n\n${text("savedTables", { path: `\`${sanitizeTerminalText(path)}\`` })}`;
 							if (ctx.mode === "tui") announce({ state: "complete", ...by, detail, markdown });
 							else show(markdown);
 						} catch (error) {

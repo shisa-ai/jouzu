@@ -40,7 +40,7 @@ function excerpt(value: string, limit: number, keep: "start" | "end" = "start"):
 	return keep === "start" ? `${line.slice(0, limit).trimEnd()}…` : `…${line.slice(-limit).trimStart()}`;
 }
 
-function stamp(at: number | undefined, withDate = false): string {
+export function stamp(at: number | undefined, withDate = false): string {
 	if (at === undefined) return "?";
 	const date = new Date(at);
 	const pad = (value: number) => String(value).padStart(2, "0");
@@ -48,7 +48,7 @@ function stamp(at: number | undefined, withDate = false): string {
 	return withDate ? `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${clock}` : clock;
 }
 
-function utcOffset(at: number): string {
+export function utcOffset(at: number): string {
 	const minutes = -new Date(at).getTimezoneOffset();
 	const size = Math.abs(minutes);
 	return `UTC${minutes < 0 ? "-" : "+"}${Math.floor(size / 60)}${size % 60 ? `:${String(size % 60).padStart(2, "0")}` : ""}`;
@@ -123,7 +123,7 @@ function list(heading: string, rows: string[], limit: number, order: "time" | "r
 	return [`## ${heading}`, note, ...shown].join("\n");
 }
 
-function requestText(entry: SessionEntry): string | undefined {
+export function requestText(entry: SessionEntry): string | undefined {
 	const objective = goalObjective(entry);
 	if (objective !== undefined) return objective;
 	if (entry.type !== "message" || entry.message.role !== "user") return undefined;
