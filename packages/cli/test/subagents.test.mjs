@@ -950,7 +950,8 @@ setInterval(() => {}, 1000);
 		}
 		server.closeAllConnections();
 		server.close();
-		rmSync(p.cwd, { recursive: true, force: true });
+		// Windows can retain the working directory briefly after process exit. Keep the PID assertion above.
+		rmSync(p.cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 	}
 });
 

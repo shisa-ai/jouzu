@@ -313,7 +313,10 @@ export function crowdedCells(report: string): string[] {
 /** File access stays inside the workspace and away from hidden files, where credentials usually are. */
 async function fileAccessError(cwd: string, path: unknown): Promise<string | undefined> {
 	const root = await realpath(cwd);
-	if (!relative(root, await realpath(homedir())).startsWith("..")) return "File access is off in this workspace.";
+	// On Windows a home directory on another drive yields an absolute path, not a parent traversal.
+	const home = relative(root, await realpath(homedir()));
+	if (!isAbsolute(home) && home !== ".." && !home.startsWith(`..${sep}`))
+		return "File access is off in this workspace.";
 	const target = await realpath(resolve(cwd, typeof path === "string" && path ? path : ".")).catch(() => undefined);
 	if (!target) return "That path does not exist.";
 	const inside = relative(root, target);

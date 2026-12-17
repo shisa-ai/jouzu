@@ -1,6 +1,6 @@
 import { closeSync, lstatSync, openSync } from "node:fs";
 import { dirname, toNamespacedPath } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { catalogText, defaultCatalog } from "./cli-messages.js";
 import { protectedPath } from "./human-messages.js";
@@ -49,6 +49,7 @@ export function isProcessLockBusy(path: string): boolean {
 		// SQLite read-only opens do not take a writer reservation for BEGIN IMMEDIATE.
 		// mode=rw takes the same reservation as the owner without creating a missing file.
 		uri.search = "mode=rw";
+		const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
 		database = new DatabaseSync(uri);
 		database.exec("PRAGMA busy_timeout=0; BEGIN IMMEDIATE;");
 		return false;
@@ -91,6 +92,8 @@ export function acquireProcessLock(path: string, catalog: CatalogBundle = defaul
 		if (!metadata.isFile() || metadata.isSymbolicLink())
 			throw new ProcessLockError("storage", `A process lock requires a regular file: ${path}`);
 		// SQLite needs the Windows extended path prefix to open deeply nested state directories.
+		// Loading SQLite emits a warning on Node 22. Keep it out of commands that never use a lock.
+		const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
 		database = new DatabaseSync(toNamespacedPath(path), { defensive: false });
 		// Newer Node releases enable SQLite defensive mode, which silently refuses
 		// journal_mode=OFF. This private connection executes only the fixed SQL here:

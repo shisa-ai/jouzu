@@ -143,7 +143,10 @@ export const processWorker: WorkerFactory = (launch, emit, onExit, catalog = def
 		env: workerEnvironment(),
 		execArgv: [],
 		stdio: ["ignore", "ignore", "ignore", "ipc"],
-		detached: process.platform !== "win32",
+		// On Windows, libuv otherwise kills the worker with its parent before the IPC disconnect
+		// handler can abort the tool and stop the shell's descendants.
+		detached: true,
+		windowsHide: true,
 	});
 	let exited = false;
 	let resolveExit: () => void;
