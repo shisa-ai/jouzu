@@ -323,7 +323,7 @@ export class FlowWaitStore {
 		const state: State = saved ?? { version: 1, scope: this.ownership.scope, waits: [] };
 		if (state.authority && migrateWaitAuthority(state.authority)) this.legacyBindings = true;
 		this.validate(state);
-		return structuredClone(state);
+		return state;
 	}
 	private async update<T>(
 		change: (state: State, reader: SessionReader) => T | Promise<T>,
@@ -773,10 +773,7 @@ export class FlowWaitStore {
 	}
 	toolReceipts(): Promise<FlowWaitToolReceipt[]> {
 		return this.ownership.run(() =>
-			this.session.mutate(
-				async (reader) => structuredClone((await this.read(reader)).toolReceipts ?? []),
-				BACKGROUND_CONTEXT,
-			),
+			this.session.mutate(async (reader) => (await this.read(reader)).toolReceipts ?? [], BACKGROUND_CONTEXT),
 		);
 	}
 	async authoritySnapshot(): Promise<FlowWaitAuthority> {

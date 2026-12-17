@@ -391,6 +391,22 @@ test("separate branches retain separate input and a missing record is a storage 
 	assert.equal((await second.submissions.snapshot())[0].submission.args[0], "other branch");
 });
 
+test("submission updates persist nested changes without rewriting siblings or sharing snapshots", async (t) => {
+	const owner = FlowOwnership.acquire(await rootFor(t), scope);
+	const session = await new MemorySessionRepo().create();
+	afterCleanup(t, () => owner.close(() => session.close(context)));
+	const store = await FlowSubmissionStore.attach(session, owner);
+	await store.retain(submission());
+	await store.retain(submission("other"));
+	const other = value("jouzu.flow.submission", "other");
+	const before = await session.getValue(other, context);
+	await store.dispatch("item", 1, "operation", async () => {});
+	const snapshot = await store.snapshot(false);
+	snapshot[0].dispatch.phase = "failed";
+	assert.equal((await store.snapshot(false))[0].dispatch.phase, "returned");
+	assert.deepEqual(await session.getValue(other, context), before);
+});
+
 test("manifest/content mismatch refuses reattachment without replacing authoritative records", async (t) => {
 	const root = await rootFor(t);
 	const owner = FlowOwnership.acquire(root, scope);

@@ -445,7 +445,7 @@ export class FlowSubmissionStore {
 			if (!Number.isSafeInteger(limit) || limit < 1)
 				throw new FlowLedgerError("capacity", "Invalid submission retention limit.");
 	}
-	private validate(state: State): void {
+	private validate(state: State): Map<string, string> {
 		if (
 			state?.version !== 1 ||
 			state.scope?.sessionId !== this.ownership.scope.sessionId ||
@@ -464,10 +464,17 @@ export class FlowSubmissionStore {
 					: bytes,
 			0,
 		);
+		// Reuse the capacity encoding as a detached comparison baseline for nested edits.
+		const encoded = new Map<string, string>();
+		let bytes = Buffer.byteLength(JSON.stringify({ ...state, records: [], archived: undefined, orderIds: undefined }));
+		for (const record of state.records) {
+			const text = JSON.stringify(record);
+			bytes += Buffer.byteLength(text) + (encoded.size ? 1 : 0); // array separator
+			encoded.set(record.id, text);
+		}
 		if (
 			state.records.length > this.limits.maxRecords ||
-			Buffer.byteLength(JSON.stringify({ ...state, archived: undefined, orderIds: undefined })) - receiptBytes >
-				this.limits.maxBytes ||
+			bytes - receiptBytes > this.limits.maxBytes ||
 			receiptBytes > 64 * 1024 * 1024
 		)
 			throw new FlowLedgerError("capacity", "Submission retention limit reached; admission is held.");
@@ -512,7 +519,7 @@ export class FlowSubmissionStore {
 				new Set(history.active.map((item) => item.position)).size !== state.records.length ||
 				history.active.some(
 					(item) =>
-						!state.records.some((record) => record.id === item.id) ||
+						!encoded.has(item.id) ||
 						!Number.isSafeInteger(item.position) ||
 						item.position < 0 ||
 						item.position >= history.next,
@@ -757,6 +764,7 @@ export class FlowSubmissionStore {
 			validateSubmission(submission, this.ownership.scope);
 			if (submission.id !== record.id) throw new FlowLedgerError("identity", "Stored submission identity changed.");
 		}
+		return encoded;
 	}
 	private transact<T>(
 		update: (
@@ -787,22 +795,20 @@ export class FlowSubmissionStore {
 						return record;
 					}),
 				);
-				const state: State = structuredClone(
-					header
-						? {
-								version: header.version,
-								scope: header.scope,
-								revision: header.revision,
-								records,
-								...(header.archived !== undefined ? { archived: header.archived } : {}),
-								...(header.orderIds !== undefined ? { orderIds: header.orderIds } : {}),
-								...(header.externalEpoch !== undefined ? { externalEpoch: header.externalEpoch } : {}),
-								...(header.externalBudget !== undefined ? { externalBudget: header.externalBudget } : {}),
-								...(header.history !== undefined ? { history: header.history } : {}),
-							}
-						: { version: 1, scope: this.ownership.scope, revision: 0, records: [] },
-				);
-				this.validate(state);
+				const state: State = header
+					? {
+							version: header.version,
+							scope: header.scope,
+							revision: header.revision,
+							records,
+							...(header.archived !== undefined ? { archived: header.archived } : {}),
+							...(header.orderIds !== undefined ? { orderIds: header.orderIds } : {}),
+							...(header.externalEpoch !== undefined ? { externalEpoch: header.externalEpoch } : {}),
+							...(header.externalBudget !== undefined ? { externalBudget: header.externalBudget } : {}),
+							...(header.history !== undefined ? { history: header.history } : {}),
+						}
+					: { version: 1, scope: this.ownership.scope, revision: 0, records: [] };
+				const previous = this.validate(state);
 				const writes: Write[] = [];
 				const load = async (entry: ArchivedSubmission) => {
 					const record = (await mutation.getValue(recordAddress(entry.id), context))?.value;
@@ -816,7 +822,7 @@ export class FlowSubmissionStore {
 					)
 						throw new FlowLedgerError("identity", "Archived submission content is missing or changed.");
 					this.validate({ version: 1, scope: state.scope, revision: state.revision, records: [record] });
-					return structuredClone(record);
+					return record;
 				};
 				const staged = new Map<string, IndexedSubmission>();
 				const stage = (entry: IndexedSubmission) => {
@@ -943,12 +949,11 @@ export class FlowSubmissionStore {
 						const position = positions.get(record.id) ?? metadata.next++;
 						return { id: record.id, position };
 					});
-					this.validate(state);
+					const current = this.validate(state);
 					const { records: updated, ...header } = state;
 					writes.push(setValue(address, { ...header, recordIds: updated.map((record) => record.id) }));
-					const previous = new Map(records.map((record) => [record.id, JSON.stringify(record)]));
 					for (const record of updated)
-						if (previous.get(record.id) !== JSON.stringify(record))
+						if (previous.get(record.id) !== current.get(record.id))
 							writes.push(setValue(recordAddress(record.id), record));
 					assertCurrent?.();
 					await mutation.commit(writes, context);

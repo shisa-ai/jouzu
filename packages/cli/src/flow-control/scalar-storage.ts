@@ -80,6 +80,7 @@ export interface SessionMetadata {
 	legacyParentSessionPath?: string;
 }
 
+/** Every read returns detached data, including nested values, even within a mutation. */
 export interface SessionReader {
 	getValue<T>(address: Value<T>, context: ScalarContext): Promise<StoredValue<T> | undefined>;
 	scanValues<T>(prefix: Value<T>, context: ScalarContext): Promise<StoredValue<T>[]>;

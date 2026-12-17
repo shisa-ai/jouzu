@@ -40,7 +40,12 @@ test("waits persist original deadlines and one terminal outcome across reopen", 
 	const f = await fixture(t);
 	await f.attachment.waits.declare(request(), observations(), 0, 80);
 	const store = await f.reopen();
-	assert.equal((await store.snapshot())[0].expiresAt, 80);
+	const [snapshot] = await store.snapshot();
+	snapshot.expiresAt = 1;
+	snapshot.on[0].execution = "other";
+	const [current] = await store.snapshot();
+	assert.equal(current.expiresAt, 80);
+	assert.equal(current.on[0].execution, handle.execution);
 	const expired = await store.reconcile("token", observations(), 90);
 	assert.equal(expired.state, "expired");
 	assert.deepEqual(await (await f.reopen()).cancel("token", "late", 100), expired);
