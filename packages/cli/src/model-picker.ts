@@ -2322,6 +2322,7 @@ export function createJouzuModelPicker(
 			pi.on("before_provider_request", (_event, ctx) => {
 				catalogDefaultSettled = true;
 				activeCtx = ctx;
+				if (ctx.mode === "print") return;
 				const dispatched = modelReference(ctx.model, catalog);
 				if (!dispatched || !pendingDispatch || !modelReferencesEqual(dispatched, pendingDispatch)) return;
 				try {
@@ -2337,7 +2338,8 @@ export function createJouzuModelPicker(
 				}
 			});
 			pi.on("message_end", ({ message }, ctx) => {
-				if (message.role !== "assistant" || providerErrorCode(message) !== "model_not_in_plan") return;
+				if (ctx.mode === "print" || message.role !== "assistant" || providerErrorCode(message) !== "model_not_in_plan")
+					return;
 				const refused = modelReference({ provider: message.provider, id: message.model }, catalog);
 				if (!refused) return;
 				// The account cannot use this model, so the request was not a use. The next one counts again.

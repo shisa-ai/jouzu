@@ -88,8 +88,9 @@ Catalog recommendations apply to each new session until a model choice is saved.
 - If a saved model from step 3 or 4 cannot be selected, Jouzu names it in a warning and continues with the next step. The saved choice is kept. If steps 5 and 6 do not apply and the model arrives with a later catalog, Jouzu selects it then, provided you have not selected a model or started a conversation.
 - A request refused with `model_not_in_plan` does not count as use: the model leaves the recent models and step 4, and the model used before it applies again. The current session keeps its model, and project defaults and favorites stay.
 - Resume, continue, session, model, and scoped-model arguments skip steps 3, 4, and 6.
-- Interactive, RPC, and [ACP](acp.md) starts follow every step. Print and JSON modes skip steps 3, 4, and 6.
-- Step 6 uses activated catalogs. Only an interactive start fetches catalogs as it starts; an RPC or ACP start uses the catalogs that are already activated.
+- Interactive, print, RPC, and [ACP](acp.md) starts follow every step. JSON mode skips steps 3, 4, and 6.
+- Print runs (`-p` or `--print`) leave the last-used model and recent models unchanged, even if you pass `--model` or the request fails.
+- Step 6 uses activated catalogs. Only an interactive start fetches catalogs at startup.
 
 ## Thinking levels
 

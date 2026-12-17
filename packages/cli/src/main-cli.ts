@@ -598,10 +598,9 @@ export async function runMainCli(args: string[]): Promise<void> {
 	let dashboardEvents: WidgetClaimChannel["events"];
 	const dashboardVisibility = new DashboardVisibility();
 	let dashboardMode = loadDashboardPolicy(paths).mode;
-	// New sessions resolve their model the same way whether a person or an RPC client drives them.
-	// Pi decides the mode: a later --mode wins, and text after -- or another option's value is not one.
+	// Only JSON runs skip saved session choices. Let Pi distinguish mode flags from prompt text.
 	const flags = pi.parseArgs([...parsed.args]);
-	const sessionModelStartup = interactiveStartup || flags.mode === "rpc";
+	const sessionModelStartup = flags.mode !== "json";
 	/** Content checks for history sent outside the main session's own requests. */
 	const filterSideContext: SideContextFilter = async (sessionId, messages) => {
 		const policy = nativeTextguard.forSession(sessionId);

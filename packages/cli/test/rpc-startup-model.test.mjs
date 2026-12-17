@@ -87,7 +87,7 @@ function childEnv(home) {
  * A home with a local provider, a configured default model, and a different last used model. `refused`
  * holds the models the provider answers as outside the account's plan.
  */
-async function localHome(t, refused = []) {
+async function localHome(t, refused = [], unauthorized = []) {
 	const models = [];
 	const server = createServer((request, response) => {
 		let body = "";
@@ -97,6 +97,11 @@ async function localHome(t, refused = []) {
 		request.on("end", () => {
 			const { model } = JSON.parse(body);
 			models.push(model);
+			if (unauthorized.includes(model)) {
+				response.writeHead(401, { "content-type": "application/json" });
+				response.end(JSON.stringify({ error: { message: "Invalid API key" } }));
+				return;
+			}
 			if (refused.includes(model)) {
 				const error = { code: "model_not_in_plan", type: "model_not_in_plan", message: "Not in this plan." };
 				response.writeHead(403, { "content-type": "application/json" });
@@ -268,6 +273,29 @@ async function rpcSequence(home, commands) {
 		clearTimeout(timer);
 	}
 }
+
+test("print uses the last model and keeps an explicit override local to the run", async (t) => {
+	const { home, models } = await localHome(t);
+	const store = new ModelPickerStore(home.paths);
+	const before = store.load().state;
+	for (const args of [["-p"], ["--print", "--model", "fixture/configured"]]) {
+		const { code, stderr } = await runCli(home, [...args, "hi"]);
+		assert.equal(code, 0, stderr);
+	}
+	assert.deepEqual(models, ["last-used", "configured"]);
+	assert.deepEqual(store.load().state, before);
+});
+
+test("print honors the project default without saving it after an authentication failure", async (t) => {
+	const { home, models } = await localHome(t, [], ["configured"]);
+	const store = new ModelPickerStore(home.paths);
+	store.setProjectDefault({ provider: "fixture", modelId: "configured" }, deriveProjectKey(home.workspace));
+	const before = store.load().state;
+	const { code } = await runCli(home, ["-p", "hi"]);
+	assert.equal(code, 1);
+	assert.deepEqual(models, ["configured"]);
+	assert.deepEqual(store.load().state, before);
+});
 
 test("an RPC start uses the catalog recommendation when no model choice is saved", async (t) => {
 	const home = await catalogHome(t);
