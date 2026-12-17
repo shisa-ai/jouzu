@@ -889,7 +889,17 @@ test("a killed parent process leaves no running child shell or command", { timeo
 		script,
 		`import { SubagentManager } from ${JSON.stringify(new URL("../dist/subagents/manager.js", import.meta.url).href)};
 import { defaultAgentConfig } from ${JSON.stringify(new URL("../dist/subagents/roles.js", import.meta.url).href)};
+import { subscribe } from "node:diagnostics_channel";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 const { paths, model } = JSON.parse(process.argv[2]);
+// Git Bash can exit before the detached Windows worker releases its working directory.
+if (process.platform === "win32") subscribe("child_process", ({ process: child }) => {
+	child.once("spawn", () => {
+		if (child.connected && child.spawnargs.some(arg => arg.endsWith("worker.js")))
+			writeFileSync(join(paths.cwd, "worker.pid"), String(child.pid));
+	});
+});
 const manager = new SubagentManager(paths, "abrupt-parent", 1);
 manager.launch({
 	role: { ...defaultAgentConfig().roles[1], thinking: "off" },
@@ -935,10 +945,14 @@ setInterval(() => {}, 1000);
 			if (!pids) await new Promise((resolve) => setTimeout(resolve, 25));
 		}
 		assert.ok(pids, "the child never started the shell command");
+		if (process.platform === "win32") {
+			const worker = Number(readFileSync(join(p.cwd, "worker.pid"), "utf8"));
+			assert.ok(Number.isInteger(worker) && worker > 0);
+			pids.push(worker);
+		}
 		parent.kill("SIGKILL");
 		await once(parent, "exit");
-		// The command and its parent process: the shell, or the worker when the shell runs the command directly.
-		// The worker aborts its session when the parent disconnects and exits within 2.5 seconds.
+		// Wait for the command, its parent and the Windows worker before removing the fixture.
 		for (let i = 0; i < 600 && pids.some(alive); i++) await new Promise((resolve) => setTimeout(resolve, 25));
 		assert.deepEqual(pids.filter(alive), [], "processes started for the child outlived the killed parent");
 	} finally {
@@ -950,7 +964,7 @@ setInterval(() => {}, 1000);
 		}
 		server.closeAllConnections();
 		server.close();
-		// Windows can retain the working directory briefly after process exit. Keep the PID assertion above.
+		// Windows can retain the working directory briefly after process exit.
 		rmSync(p.cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 	}
 });
