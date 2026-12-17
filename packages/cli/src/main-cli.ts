@@ -8,7 +8,6 @@ import {
 	formatCatalogStatus,
 	validateCatalogFile,
 } from "./catalog-command.js";
-import { classicHostBuiltinOverrides, createDirectToolPolicyExtension } from "./classic-host-policy.js";
 import {
 	CatalogError,
 	CatalogMessageId,
@@ -529,6 +528,7 @@ export async function runMainCli(args: string[]): Promise<void> {
 		catalog: preRuntime.catalog.bundle,
 	});
 	const [
+		{ classicHostBuiltinOverrides, createDirectToolPolicyExtension },
 		presentation,
 		{ createJouzuModelPicker },
 		{ createJouzuHelpExtension },
@@ -537,6 +537,7 @@ export async function runMainCli(args: string[]): Promise<void> {
 		{ createSideConversationExtension },
 		{ createSessionUiExtension, SESSION_UI_MESSAGE_IDS, WorkDashboardController, selectWork },
 	] = await Promise.all([
+		import("./classic-host-policy.js"),
 		import("./presentation.js"),
 		import("./model-picker.js"),
 		import("./help.js"),

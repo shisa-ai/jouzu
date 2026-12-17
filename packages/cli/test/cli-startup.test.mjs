@@ -74,6 +74,7 @@ test("help validates locale inputs and version still validates the loaded runtim
 		preload,
 		`import { registerHooks } from "node:module";
 registerHooks({ resolve(specifier, context, nextResolve) {
+  if (specifier === "./classic-host-policy.js") throw new Error("Loaded tool providers before runtime validation");
   if (specifier === "@earendil-works/pi-coding-agent" && context.parentURL.endsWith("/main-cli.js")) {
     return { shortCircuit: true, url: "data:text/javascript,export const VERSION = '0.0.0';" };
   }
