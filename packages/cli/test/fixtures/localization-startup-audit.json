@@ -15,6 +15,18 @@
       "detail_surfaces": "not-exercised"
     },
     {
+      "command": "analyze",
+      "registered_extension": true,
+      "english": "Analyze this session and save a report",
+      "japanese": "このセッションを分析してレポートを保存",
+      "catalog": "translation-exists",
+      "message_ids": [
+        "jouzu.cli.analyze.description"
+      ],
+      "startup_description": "catalog-japanese-observed",
+      "detail_surfaces": "not-exercised"
+    },
+    {
       "command": "bg",
       "registered_extension": true,
       "english": "Background shell task dashboard and controls.",

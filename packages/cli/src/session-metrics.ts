@@ -1,0 +1,255 @@
+import type { ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
+import { createSessionStatusSnapshot } from "./session-ui/index.js";
+import type { AgentRun } from "./subagents/manager.js";
+import { sanitizeTerminalText } from "./terminal-layout.js";
+
+const valid = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0;
+const count = (n: unknown) => (valid(n) ? n : 0);
+const label = (s: unknown) => (typeof s === "string" ? sanitizeTerminalText(s.slice(0, 160)) : "—");
+function modelRow(provider: string, model: string, thinking: string) {
+	return {
+		provider,
+		model,
+		thinking,
+		turns: 0,
+		timed: 0,
+		ms: 0,
+		input: 0,
+		cacheRead: 0,
+		cacheWrite: 0,
+		output: 0,
+		reasoning: 0,
+		reasoningRecords: 0,
+		errors: 0,
+		persistent: 0,
+	};
+}
+function toolRow(name: string) {
+	return { name, calls: 0, results: 0, errors: 0, timed: 0, ms: 0 };
+}
+function phase(prompt: number, firstTurn: number) {
+	return {
+		prompt,
+		firstTurn,
+		turns: 0,
+		modelMs: 0,
+		toolMs: 0,
+		timedTurns: 0,
+		timedTools: 0,
+		output: 0,
+		calls: 0,
+		errors: 0,
+	};
+}
+function flowKinds(entry: Extract<SessionEntry, { type: "custom_message" }>) {
+	const parts = typeof entry.content === "string" ? [{ type: "text", text: entry.content }] : entry.content;
+	const kinds: string[] = [];
+	for (const part of parts) {
+		if (part.type !== "text" || !("text" in part)) continue;
+		try {
+			const frame = JSON.parse(part.text);
+			if (frame?.flowInput?.[0] === "jouzu-flow" && ["user", "work", "result", "wait", "alert"].includes(frame.kind))
+				kinds.push(frame.kind);
+		} catch {
+			/* Plain text is not a delivery. */
+		}
+	}
+	return kinds;
+}
+
+export function measureSession(ctx: ExtensionContext, runs: AgentRun[]) {
+	const entries = ctx.sessionManager.getBranch();
+	const sessionId = ctx.sessionManager.getSessionId();
+	const usage = createSessionStatusSnapshot(ctx).usage.value;
+	const models = new Map<string, ReturnType<typeof modelRow>>();
+	const tools = new Map<string, ReturnType<typeof toolRow>>();
+	const tool = (name: string) => {
+		let row = tools.get(name);
+		if (!row) {
+			row = toolRow(name);
+			tools.set(name, row);
+		}
+		return row;
+	};
+	const flow: Record<string, number> = {};
+	const loops: { kind: string; mode: string; outcome: string; steps: number; turns: number | null }[] = [];
+	const actions = new Map<string, number>();
+	const durations: number[] = [];
+	const slowest: { turn: number; prompt: number; model: string; ms: number; output: number | null; tools: string[] }[] =
+		[];
+	const phases = [phase(0, 1)];
+	let current = phases[0];
+	let persistent = false,
+		thinking = "—",
+		prompts = 0,
+		turns = 0,
+		persistentTurns = 0,
+		compactions = 0,
+		modelMs = 0,
+		toolMs = 0,
+		peakPrompt = 0,
+		timedOutput = 0,
+		outputMs = 0;
+	let start: number | undefined, end: number | undefined;
+	for (const entry of entries) {
+		if (entry.type === "thinking_level_change") thinking = label(entry.thinkingLevel);
+		if (entry.type === "custom") {
+			if (entry.customType === "jouzu-persistent")
+				persistent = (entry.data as { enabled?: boolean } | undefined)?.enabled === true;
+			if (entry.customType === "multiloop-run-summary") {
+				const data = entry.data as
+					| { kind?: string; mode?: string; outcome?: string; steps?: number; accounting?: { turns?: number } }
+					| undefined;
+				if (data)
+					loops.push({
+						kind: label(data.kind),
+						mode: label(data.mode),
+						outcome: label(data.outcome),
+						steps: count(data.steps),
+						turns: valid(data.accounting?.turns) ? data.accounting.turns : null,
+					});
+			}
+		}
+		if (entry.type === "compaction") compactions++;
+		if (entry.type === "custom_message" && entry.customType === "jouzu-flow")
+			for (const kind of flowKinds(entry)) flow[kind] = (flow[kind] ?? 0) + 1;
+		if (entry.type !== "message") continue;
+		const m = entry.message;
+		const at = Date.parse(entry.timestamp);
+		if (Number.isFinite(at)) {
+			start ??= at;
+			end = at;
+		}
+		if (m.role === "user") {
+			current = phase(++prompts, turns + 1);
+			phases.push(current);
+		}
+		if (m.role === "toolResult") {
+			const row = tool(label(m.toolName));
+			row.results++;
+			if (m.isError) {
+				row.errors++;
+				current.errors++;
+			}
+			if (valid(m.durationMs)) {
+				row.timed++;
+				row.ms += m.durationMs;
+				toolMs += m.durationMs;
+				current.timedTools++;
+				current.toolMs += m.durationMs;
+			}
+		}
+		if (m.role !== "assistant") continue;
+		turns++;
+		current.turns++;
+		const level = label(m.thinkingLevel ?? thinking);
+		const key = JSON.stringify([m.provider, m.model, level]);
+		const row = models.get(key) ?? modelRow(label(m.provider), label(m.model), level);
+		models.set(key, row);
+		row.turns++;
+		if (persistent) {
+			persistentTurns++;
+			row.persistent++;
+		}
+		if (m.stopReason === "error" || m.stopReason === "aborted") {
+			row.errors++;
+			current.errors++;
+		}
+		if (valid(m.durationMs)) {
+			durations.push(m.durationMs);
+			row.timed++;
+			row.ms += m.durationMs;
+			modelMs += m.durationMs;
+			current.timedTurns++;
+			current.modelMs += m.durationMs;
+			if (slowest.length < 5 || m.durationMs > slowest[4].ms) {
+				slowest.push({
+					turn: turns,
+					prompt: prompts,
+					model: row.model,
+					ms: m.durationMs,
+					output: valid(m.usage?.output) ? m.usage.output : null,
+					tools: m.content.flatMap((p) => (p.type === "toolCall" ? [label(p.name)] : [])).slice(0, 5),
+				});
+				slowest.sort((a, b) => b.ms - a.ms);
+				if (slowest.length > 5) slowest.pop();
+			}
+			if (valid(m.usage?.output) && m.durationMs > 0) {
+				timedOutput += m.usage.output;
+				outputMs += m.durationMs;
+			}
+		}
+		const u = m.usage;
+		if (u) {
+			for (const field of ["input", "cacheRead", "cacheWrite", "output", "reasoning"] as const)
+				row[field] += count(u[field]);
+			if (valid(u.reasoning)) row.reasoningRecords++;
+			current.output += count(u.output);
+			if ([u.input, u.cacheRead, u.cacheWrite].every(valid))
+				peakPrompt = Math.max(peakPrompt, u.input + u.cacheRead + u.cacheWrite);
+		}
+		for (const part of m.content) {
+			if (part.type !== "toolCall") continue;
+			const name = label(part.name);
+			tool(name).calls++;
+			current.calls++;
+			const args = part.arguments;
+			const action =
+				name === "TaskUpdate"
+					? args?.status
+					: name === "subagent"
+						? args?.op
+						: name === "bg_task"
+							? args?.action
+							: undefined;
+			if (
+				typeof action === "string" &&
+				/^(pending|in_progress|completed|deleted|launch|resume|read|steer|stop|trace|list|roles|acknowledge|spawn|log|clear)$/.test(
+					action,
+				)
+			) {
+				const id = `${name}.${action}`;
+				actions.set(id, (actions.get(id) ?? 0) + 1);
+			}
+		}
+	}
+	durations.sort((a, b) => a - b);
+	const ids = new Set(entries.map((e) => e.id));
+	const children = runs
+		.filter((r) => !r.purpose && r.parentSessionId === sessionId && r.parentEntryId && ids.has(r.parentEntryId))
+		.map((r) => ({
+			role: label(r.role.id),
+			model: label(r.model.id),
+			status: label(r.status),
+			resumed: !!r.previousRunId,
+			input: r.usage.input + r.usage.cacheRead + r.usage.cacheWrite,
+			output: r.usage.output,
+		}));
+	return {
+		version: 1,
+		sessionId: label(sessionId),
+		through: label(entries.at(-1)?.id),
+		prompts,
+		turns,
+		persistentTurns,
+		compactions,
+		wallMs: start !== undefined && end !== undefined && end >= start ? end - start : null,
+		modelMs,
+		toolMs,
+		slowest,
+		timedTurns: durations.length,
+		p50Ms: durations[Math.ceil(durations.length * 0.5) - 1] ?? null,
+		p90Ms: durations[Math.ceil(durations.length * 0.9) - 1] ?? null,
+		outputPerSecond: outputMs ? Math.round((timedOutput * 10000) / outputMs) / 10 : null,
+		peakPrompt,
+		usage,
+		models: [...models.values()],
+		tools: [...tools.values()].sort((a, b) => b.ms - a.ms || b.calls - a.calls),
+		actions: Object.fromEntries(actions),
+		loops,
+		flow,
+		children,
+		phases: phases.filter((p) => p.turns || p.calls || p.toolMs || p.prompt),
+	};
+}
+export type SessionMetrics = ReturnType<typeof measureSession>;

@@ -7,6 +7,7 @@
     "zh-Hant": "c7d626e3c1dcda1763d1cebca7f240b7e83b9d5ff66b7fe2ed4f41dcf60abf65"
   },
   "extra": {
+    "en/analyze.ftl": "0e24fc8e01342664fc2d71d9104ea59d713a2522c0d7334d4258074d1e1a5f7d",
     "en/btw.ftl": "8e662b39a0e65e70338c1ee5e64f3021705ba5760f482b5d858a9c57a76a67c5",
     "en/compaction.ftl": "04cd2f1efd45825c059a598dcab4a805432323d6a2a875e92e3f8e0e2cf9e54d",
     "en/cua.ftl": "edcde34398efb6dedf91df15b31150f7bcd1b81c8444a943b2fe2ddd204b9353",
@@ -24,6 +25,7 @@
     "en/sandbox.ftl": "4f0b83ccf116f77d1ca0d98e02837b34d87c3cb5d20df266df5688aa3e676300",
     "en/slash-commands.ftl": "efa3deee1855f8d15c93da63cd56848c35cb61641a6d5ea11ceadc3e36942ce0",
     "en/user-input.ftl": "0ba85cac7baace66ce14ef3666f162db7e2457c159db73d01b797f1f6ad20a92",
+    "ja/analyze.ftl": "4de78227fd1556378c7538a5ce393f530d5ec1feb2f064e94b0b4a91b960295b",
     "ja/btw.ftl": "31ca96cc93a14facbabbf56d5ea2849f46663e27bec8dc9b7209ea1a9128ca39",
     "ja/compaction.ftl": "58432b76d1edc7c7dea1c49d13303c226c42e33fd3b6a2aea03c7fe2373dfb73",
     "ja/cua.ftl": "5c862882ddf56d6b98bda48e7736a524bf97f125b146cfd04143f26232d9c8a2",
@@ -41,6 +43,7 @@
     "ja/sandbox.ftl": "c7d79aa3fa2e8e8ed6a0eeccd383a0500b0901af5c59dce04d22797a9ae3c812",
     "ja/slash-commands.ftl": "842fdeede84a6392386cd9ad204e37f1cff79c00765a0a1388385a6c6cde3db1",
     "ja/user-input.ftl": "121191b999beebfd34bb9ba0b8126de320a46fb9914e2cc26b72c9053ae1398f",
+    "zh-Hans/analyze.ftl": "1ed9c67d09c5d59cbd46f2939081b1a6015e02cd657dd0758226f1bdcde6410a",
     "zh-Hans/btw.ftl": "3d422506e1b781530f9e688f2feb391002eb3aafef142a432aa8557849f009a8",
     "zh-Hans/compaction.ftl": "04cd2f1efd45825c059a598dcab4a805432323d6a2a875e92e3f8e0e2cf9e54d",
     "zh-Hans/cua.ftl": "20ec68f148a6614db3fe2672055f4e06239e82e4fc8320aaac5be1f69a8455e6",
@@ -58,6 +61,7 @@
     "zh-Hans/sandbox.ftl": "04035e64ffc351d93ee7f92f28b107eeeab12f6e6ce96ad7a7b0d89f7dd78798",
     "zh-Hans/slash-commands.ftl": "b6536c91abb8432fe6857d08eaefc313d6046c8cb746061adf2873938bc90960",
     "zh-Hans/user-input.ftl": "f5654e271da53728a42398a29c3ab65d3c2a5483c2053d5fa7db38b0e7ccb193",
+    "zh-Hant/analyze.ftl": "667b3a6498cb623beeedfdf3917b7de9b27d571d1ad5d7bdd89c06f2c460f2f7",
     "zh-Hant/btw.ftl": "3d422506e1b781530f9e688f2feb391002eb3aafef142a432aa8557849f009a8",
     "zh-Hant/compaction.ftl": "04cd2f1efd45825c059a598dcab4a805432323d6a2a875e92e3f8e0e2cf9e54d",
     "zh-Hant/cua.ftl": "41fa890e494619c0e0578354ad2792e9eb7f1e0c71d40e4146bf633065d4584e",

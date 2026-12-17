@@ -543,6 +543,7 @@ export async function runMainCli(args: string[], sandbox?: SandboxHost): Promise
 		{ createPluginsExtension },
 		{ createScrollbackExtension },
 		{ createSideConversationExtension },
+		{ createAnalysisExtension },
 		{ createSessionUiExtension, SESSION_UI_MESSAGE_IDS, WorkDashboardController, selectWork },
 	] = await Promise.all([
 		import("./classic-host-policy.js"),
@@ -552,6 +553,7 @@ export async function runMainCli(args: string[], sandbox?: SandboxHost): Promise
 		import("./plugins.js"),
 		import("./scrollback.js"),
 		import("./side-conversation.js"),
+		import("./session-analysis.js"),
 		import("./session-ui/index.js"),
 	]);
 	presentation.clearInteractiveStartup(parsed.args);
@@ -912,6 +914,12 @@ export async function runMainCli(args: string[], sandbox?: SandboxHost): Promise
 				modelPicker.extension,
 				modelPicker.workflowExtension,
 				createSideConversationExtension(modelPicker.workflowService, preRuntime.catalog.bundle),
+				createAnalysisExtension(
+					paths.stateDir,
+					preRuntime.catalog.bundle,
+					() => modelPicker.workflowService.runs(),
+					() => languageContract.currentSection(),
+				),
 				createAstraCompatibilityExtension(),
 				createFastModeExtension(preRuntime.catalog.bundle),
 				createPersistentExtension(preRuntime.catalog.bundle),
