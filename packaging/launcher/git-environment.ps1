@@ -88,7 +88,7 @@ if ($Report) {
   bundled_present = $bundledPresent
   managed_present = $managedPresent
   system_present = $systemPresent
-  update_available = [bool]($ownedInfo -and $ownedInfo.git -ne 'git version 2.56.0.windows.2')
+  update_available = [bool]($ownedInfo -and $ownedInfo.git -ne 'git version 2.56.1.windows.2')
   archive = (Test-Path -LiteralPath $archive -PathType Leaf)
  }
  Write-Output ($value | ConvertTo-Json -Compress -Depth 4)
@@ -98,7 +98,7 @@ if ($Report) {
 # Launches may use an existing copy. Preparation and explicit installation require the pinned
 # bundled version, so a full installer does not leave a working but outdated Git in place.
 if ($Prepare -or $Install) {
- if ($bundledInfo -and $bundledInfo.git -eq 'git version 2.56.0.windows.2') { Write-Output $bundledInfo.path; exit 0 }
+ if ($bundledInfo -and $bundledInfo.git -eq 'git version 2.56.1.windows.2') { Write-Output $bundledInfo.path; exit 0 }
 } else {
  foreach ($info in @($bundledInfo, $managedInfo)) {
   if ($info) { Write-Output $info.path; exit 0 }
@@ -113,11 +113,11 @@ $parent = Join-Path $InstallRoot 'runtime\git'
 New-Item -ItemType Directory -Path $parent -Force | Out-Null
 if (-not (Test-Path -LiteralPath $archive -PathType Leaf)) {
  if (-not $Install) { throw 'The bundled Git Bash package is missing. Repair the installation.' }
- $url = 'https://github.com/git-for-windows/git/releases/download/v2.56.0.windows.2/PortableGit-2.56.0.2-64-bit.7z.exe'
+ $url = 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/PortableGit-2.56.1.2-64-bit.7z.exe'
  Invoke-WebRequest -Uri $url -OutFile $archive
 }
 $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-if ($hash -ne '075e158ef8e1f0ab80b347e245405d3eca735c2dc88fd8e032e137d0ca61f61b') {
+if ($hash -ne '61c3b2828a05e801c8b0f70abfd6df3d8af8c25dfd117d96aadb28f6f326f391') {
  if (-not $Install) { throw 'PortableGit integrity verification failed' }
  Remove-Item -LiteralPath $archive -Force
  throw 'PortableGit integrity verification failed; the download was discarded'
@@ -137,7 +137,7 @@ try {
  $exitCode = Invoke-PortableGitExtraction $archive $stage
  $deadline = [DateTime]::UtcNow.AddSeconds(30)
  $preparedInfo = if ($exitCode -eq 0) { Get-GitEnvironment $stage } else { $null }
- if (-not $preparedInfo -or $preparedInfo.git -ne 'git version 2.56.0.windows.2') { throw 'PortableGit preparation failed' }
+ if (-not $preparedInfo -or $preparedInfo.git -ne 'git version 2.56.1.windows.2') { throw 'PortableGit preparation failed' }
  if (Test-Path -LiteralPath $destination) {
   $backup = Join-Path $parent ('replaced-' + [guid]::NewGuid().ToString('N'))
   Move-Item -LiteralPath $destination -Destination $backup

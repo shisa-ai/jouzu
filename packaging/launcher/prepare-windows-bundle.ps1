@@ -13,8 +13,8 @@ New-Item -ItemType Directory -Path $Output | Out-Null
 $Output = (Resolve-Path $Output).Path
 $runtime = (Join-Path $Output 'runtime').Replace('\','/')
 New-Item -ItemType Directory -Path "$runtime/git" -Force | Out-Null
-$nodeVersion = '24.22.1'
-$nodeDigest = 'd2046d28c2c3dcd211ac5145c0bf30e2047ef9dfb306693c8c6e2eccd8b95fa5'
+$nodeVersion = '24.24.0'
+$nodeDigest = '97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc'
 $archive = "node-v$nodeVersion-win-x64.zip"
 Invoke-WebRequest "https://nodejs.org/dist/v$nodeVersion/SHASUMS256.txt" -OutFile "$Output/node-shasums.txt"
 Invoke-WebRequest "https://nodejs.org/dist/v$nodeVersion/$archive" -OutFile "$Output/$archive"
@@ -31,10 +31,10 @@ $terminalArchive = "$runtime/terminal/WindowsTerminal.zip"
 New-Item -ItemType Directory -Path "$runtime/terminal" -Force | Out-Null
 Invoke-WebRequest "https://github.com/microsoft/terminal/releases/download/v$terminalVersion/Microsoft.WindowsTerminal_${terminalVersion}_x64.zip" -OutFile $terminalArchive
 if ((Get-FileHash $terminalArchive -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'bf3ef2012f6c44d8340a4c58125acc9498d19b580f9890dc043cdf831852e796') { throw 'Windows Terminal archive integrity mismatch' }
-$gitUrl = 'https://github.com/git-for-windows/git/releases/download/v2.56.0.windows.2/PortableGit-2.56.0.2-64-bit.7z.exe'
+$gitUrl = 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/PortableGit-2.56.1.2-64-bit.7z.exe'
 $gitArchive = "$runtime/git/PortableGit.exe"
 Invoke-WebRequest $gitUrl -OutFile $gitArchive
-if ((Get-FileHash $gitArchive -Algorithm SHA256).Hash.ToLowerInvariant() -ne '075e158ef8e1f0ab80b347e245405d3eca735c2dc88fd8e032e137d0ca61f61b') { throw 'PortableGit integrity mismatch' }
+if ((Get-FileHash $gitArchive -Algorithm SHA256).Hash.ToLowerInvariant() -ne '61c3b2828a05e801c8b0f70abfd6df3d8af8c25dfd117d96aadb28f6f326f391') { throw 'PortableGit integrity mismatch' }
 $resources = @{}
 $resources["$Prepared/app/"] = 'app/'
 $resources["$runtime/"] = 'runtime/'
