@@ -74,7 +74,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
       - name: Install private build package manager
         run: |
           npm install --prefix "$env:RUNNER_TEMP/build-tools" pnpm@10.34.7 --ignore-scripts --no-audit --no-fund
@@ -196,7 +196,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
       - name: Check protected signing configuration
         run: node packaging/launcher/signing-preflight.mjs launcher
       - name: Download build outputs
