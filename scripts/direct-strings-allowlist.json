@@ -1,5 +1,40 @@
 [
 	{
+		"file": "packages/cli/src/bash-jobs.ts",
+		"kind": "fallback-branch",
+		"text": "No running Bash jobs.",
+		"category": "model-facing",
+		"reason": "Bash tool description or job result returned to the model."
+	},
+	{
+		"file": "packages/cli/src/bash-jobs.ts",
+		"kind": "fallback-branch",
+		"text": "(no output)",
+		"category": "model-facing",
+		"reason": "Bash tool description or job result returned to the model."
+	},
+	{
+		"file": "packages/cli/src/bash-jobs.ts",
+		"kind": "conditional-branch",
+		"text": " After {…}s the command continues as a bash_job. Do not restart it.",
+		"category": "model-facing",
+		"reason": "Bash tool description or job result returned to the model."
+	},
+	{
+		"file": "packages/cli/src/bash-jobs.ts",
+		"kind": "conditional-branch",
+		"text": " Hard limit: {…}s.",
+		"category": "model-facing",
+		"reason": "Bash tool description or job result returned to the model."
+	},
+	{
+		"file": "packages/cli/src/bash-jobs.ts",
+		"kind": "text-property",
+		"text": "{…}\nStill running after {…}s as {…}. Use bash_job to inspect or stop it. You will be notified on completion. Do not restart it.",
+		"category": "model-facing",
+		"reason": "Bash tool description or job result returned to the model."
+	},
+	{
 		"file": "packages/cli/src/sandbox/extension.ts",
 		"kind": "variable-literal",
 		"text": "[Sandbox: this may be a local file restriction. Check the failing path and any partial changes. If more access is needed, call request_access with the exact foreground command, then run it unchanged.]",

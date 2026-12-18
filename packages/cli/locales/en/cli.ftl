@@ -1779,6 +1779,7 @@ jouzu-cli-settings-dashboardUnreadable = Dashboard settings could not be read: {
 # screenshot lines. A tool name, a tool ID, and a parameter name stay in code;
 # only the display text moves here.
 jouzu-cli-tool-fetchUrl-label = Fetch URL
+jouzu-cli-tool-bashJob-label = Bash job
 jouzu-cli-tool-searchWeb-label = Search web
 jouzu-cli-tool-parentContext-label = Parent Context
 jouzu-cli-tool-subagent-label = Subagent

@@ -1754,6 +1754,7 @@ jouzu-cli-settings-dashboardUnreadable = ダッシュボード設定を読み込
 # スクリーンショット行。ツール名、ツール ID、パラメーター名はコードに残し、
 # 表示テキストだけをここへ移す。
 jouzu-cli-tool-fetchUrl-label = URL を取得
+jouzu-cli-tool-bashJob-label = Bash ジョブ
 jouzu-cli-tool-searchWeb-label = ウェブを検索
 jouzu-cli-tool-parentContext-label = 親コンテキスト
 jouzu-cli-tool-subagent-label = サブエージェント

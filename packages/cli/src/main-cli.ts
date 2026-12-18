@@ -535,6 +535,7 @@ export async function runMainCli(args: string[]): Promise<void> {
 	});
 	const [
 		{ classicHostBuiltinOverrides, createDirectToolPolicyExtension },
+		{ createBashJobs },
 		presentation,
 		{ createJouzuModelPicker },
 		{ createJouzuHelpExtension },
@@ -545,6 +546,7 @@ export async function runMainCli(args: string[]): Promise<void> {
 		{ createSessionUiExtension, SESSION_UI_MESSAGE_IDS, WorkDashboardController, selectWork },
 	] = await Promise.all([
 		import("./classic-host-policy.js"),
+		import("./bash-jobs.js"),
 		import("./presentation.js"),
 		import("./model-picker.js"),
 		import("./help.js"),
@@ -841,6 +843,7 @@ export async function runMainCli(args: string[]): Promise<void> {
 					}),
 				),
 				createDirectToolPolicyExtension(),
+				createBashJobs(undefined, preRuntime.catalog.bundle),
 				// First argument handler, so later handlers and the tool see normalized input.
 				createToolArgumentExtension(),
 				createToolRepeatGuardExtension({

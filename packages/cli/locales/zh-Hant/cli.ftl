@@ -1616,6 +1616,7 @@ jouzu-cli-sessionLabels-value-none = 無
 
 jouzu-cli-settings-dashboardUnreadable = 無法讀取儀表板設定: { $message }
 jouzu-cli-tool-fetchUrl-label = Fetch URL
+jouzu-cli-tool-bashJob-label = Bash 工作
 jouzu-cli-tool-searchWeb-label = Search web
 jouzu-cli-tool-parentContext-label = Parent Context
 jouzu-cli-tool-subagent-label = Subagent

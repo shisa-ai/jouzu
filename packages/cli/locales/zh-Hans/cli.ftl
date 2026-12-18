@@ -1789,6 +1789,7 @@ jouzu-cli-settings-dashboardUnreadable = 无法读取仪表板设置：{ $messag
 # screenshot lines. A tool name, a tool ID, and a parameter name stay in code;
 # only the display text moves here.
 jouzu-cli-tool-fetchUrl-label = 获取 URL
+jouzu-cli-tool-bashJob-label = Bash 任务
 jouzu-cli-tool-searchWeb-label = 搜索网络
 jouzu-cli-tool-parentContext-label = 父上下文
 jouzu-cli-tool-subagent-label = 子代理

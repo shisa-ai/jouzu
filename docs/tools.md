@@ -20,6 +20,20 @@ Also included:
 - Code previews for supported tool calls and results. Syntax colors follow Pi's light or dark theme when a session starts. To choose a fixed Shiki theme, set `CODE_PREVIEW_THEME` (for example `CODE_PREVIEW_THEME=github-light`) or pick one in `/code-preview-settings`.
 - Skill suggestions when you type `$` at the start of a word.
 
+## Long Bash commands
+
+In the main CLI session, a model's Bash command that runs for 120 seconds returns its output so far and a job ID. The same process keeps running. The assistant can use `bash_job` to list running IDs, read output (`log`), or stop a job (`stop`). It gets one reminder after 600 seconds without output and a separate completion message. The quiet period starts at launch and resets on output. Closing or reloading the session stops these jobs.
+
+Set these environment variables before starting Jouzu. Values are seconds. Set any one to `0` to disable that limit or reminder.
+
+| Variable | Default | Effect |
+| --- | ---: | --- |
+| `JOUZU_BASH_FOREGROUND_SECONDS` | `120` | Return control while the command continues |
+| `JOUZU_BASH_QUIET_SECONDS` | `600` | Remind the assistant once about a quiet job |
+| `JOUZU_BASH_MAX_SECONDS` | `0` | Stop the command after this much total runtime, including background time |
+
+A shorter per-call `timeout` still stops the command. If you use `--tools`, include `bash_job` alongside `bash` for automatic handoff. These settings apply to built-in model Bash calls, including with `--no-extensions`. Commands launched by `bg_task` or diverted directly to it as monitoring loops use that extension's own settings.
+
 ## MCP servers
 
 Jouzu connects to Model Context Protocol (MCP) servers to use their tools and resources. Put user-level servers in `mcp.json` inside your [agent/config directory](../README.md#state-and-isolation), or project servers in `.pi/mcp.json`.
