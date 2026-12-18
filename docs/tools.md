@@ -48,7 +48,7 @@ Use `/mcp` to inspect connections, sign in, reconnect, or enable and disable ser
 
 MCP tool results and resources pass through [TextGuard](textguard.md) by default. The default (`/textguard on`) mode annotates flagged visible content and omits structured metadata; strict mode withholds flagged results until approval.
 
-By default, server tools are **deferred**: the assistant uses `tool_search` to find them, then calls the matched tools directly.
+By default, server tools are **deferred**: the assistant uses `tool_search` to find them, then calls the matched tools directly. `--no-extensions --extension builtin:mcp` includes discovery. If you restrict tools with `--tools`, include `tool_search` for deferred servers.
 
 Set `exposure` to `direct` to declare a server's tools immediately, or `hidden` to make them unreachable. `toolExposure` overrides this per tool. Jouzu also maps saved `codemode` exposure to `deferred` without rewriting your configuration.
 

@@ -3,7 +3,6 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createToolSearchExtension } from "@earendil-works/pi-coding-agent";
 import { assistant, createFlowSession } from "../../../scripts/fixtures/pi-flow-session.mjs";
 import { classicHostBuiltinOverrides } from "../dist/classic-host-policy.js";
 import { deferredMcpConfig } from "../dist/mcp.js";
@@ -52,8 +51,8 @@ test("configured MCP tools are discovered and called directly while codemode sta
 		root,
 		tools: ["tool_search", "mcp__fixture__echo"],
 		shutdownExtensions: true,
-		additionalExtensionPaths: ["builtin:mcp", "builtin:codemode"],
-		extensions: [...classicHostBuiltinOverrides(), createToolSearchExtension()],
+		additionalExtensionPaths: ["builtin:mcp"],
+		extensions: classicHostBuiltinOverrides(),
 	});
 	await session.bindExtensions({
 		onError: (error) => {

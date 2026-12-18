@@ -36,13 +36,22 @@ export function createDeferredMcpExtension(
 		builtin: true,
 		replaceable: true,
 		async factory(pi) {
-			const { createMcpExtension, getAgentDir } = await import("@earendil-works/pi-coding-agent");
+			const { createMcpExtension, createToolSearchExtension, getAgentDir } = await import(
+				"@earendil-works/pi-coding-agent"
+			);
 			// The exact Pi pin exports the extension factory, but not its configuration loader.
 			const { loadMcpConfig } = (await import(
 				new URL("./extensions/mcp/config.js", import.meta.resolve("@earendil-works/pi-coding-agent")).href
 			)) as {
 				loadMcpConfig(options: { agentDir: string; cwd: string; projectTrusted: boolean }): LoadedMcpConfig;
 			};
+			// Check after all factories have registered, before MCP activates discovery. Pi's
+			// tool filters still apply, and an installed search provider keeps ownership.
+			pi.on("session_start", async () => {
+				if (!pi.getAllTools().some((tool) => tool.name === "tool_search")) {
+					await createToolSearchExtension()(pi);
+				}
+			});
 			let names: string[] = [];
 			const managed = attach?.(pi, () => names);
 			const runtime = managed
