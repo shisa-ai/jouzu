@@ -22,7 +22,7 @@ describe('bundled Git update recovery', () => {
   });
 
   it('disables repair after the helper confirms the pinned copy is installed', () => {
-    const current = { ...own, git: 'git version 2.56.0.windows.2' };
+    const current = { ...own, git: 'git version 2.56.1.windows.2' };
     const html = render({ ...state, bundled: current, effective: current, update_available: false });
     expect(html).not.toContain('Update available');
     expect(html).toMatch(/<button\b[^>]*\sdisabled(?:=|[ >])/);

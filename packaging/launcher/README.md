@@ -32,9 +32,9 @@ The launcher binaries come from the Tauri CLI (`tauri build --no-bundle`), which
 frontend into them; a binary from a plain `cargo build` would load the development URL instead, so the
 packaging step runs the launcher's own production build check and refuses to bundle one.
 
-Pinned inputs: Node 24.22.1 from nodejs.org (the Windows x64 ZIP's pinned SHA-256 must also
-match `SHASUMS256.txt`), PortableGit 2.56.0.2 from git-for-windows (release
-`v2.56.0.windows.2`, pinned SHA-256), and pnpm 10.34.7 from npm (registry integrity checked
+Pinned inputs: Node 24.24.0 from nodejs.org (the Windows x64 ZIP's pinned SHA-256 must also
+match `SHASUMS256.txt`), PortableGit 2.56.1.2 from git-for-windows (release
+`v2.56.1.windows.2`, pinned SHA-256), and pnpm 10.34.7 from npm (registry integrity checked
 by npm during the private build-tools installation). Windows Terminal stays at 1.25.2733.0.
 `NOTICES.md` lists the bundled components and their licences.
 
@@ -136,7 +136,7 @@ pins above before applying a new Jouzu recipe:
    & "$installRoot\runtime\git\installed\cmd\git.exe" --version
    ```
 
-   Expect `v24.22.1`, `10.34.7`, and `git version 2.56.0.windows.2`. If Git preparation
+   Expect `v24.24.0`, `10.34.7`, and `git version 2.56.1.windows.2`. If Git preparation
    failed, use the Git Bash repair action in the launcher's System section and check again.
 5. Reopen Jouzu and confirm the selected application and settings, then retry its update.
 
@@ -160,7 +160,7 @@ values and local user paths removed. A failed attempt also writes
 keeps that failure report. If a report cannot be saved, the installer still reports failure.
 
 The updated staging helper checks the installed Node executable and private pnpm metadata and
-version before running an install. It requires Node 24.22.1 or a newer Node 24 release
+version before running an install. It requires Node 24.24.0 or a newer Node 24 release
 and pnpm 10.34.7. A failing check produces a full-installer repair instruction without
 activating an application slot. If Node itself cannot start the helper, run the full installer
 directly. pnpm's automatic package-manager download is disabled; a recipe's `packageManager`
