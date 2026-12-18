@@ -14,12 +14,15 @@ test('launcher builders and installed-update requirements use the same qualified
  assert.ok(bundle.includes("$nodeDigest = 'd2046d28c2c3dcd211ac5145c0bf30e2047ef9dfb306693c8c6e2eccd8b95fa5'"));
  assert.match(bundle, /\$record\[0\].*-ne \$nodeDigest/);
  assert.match(bundle, /Get-FileHash.*-ne \$nodeDigest/);
+ const npmVersion = read('../../.github/workflows/publish-npm.yml').match(/npm install --global npm@(\d+\.\d+\.\d+) --ignore-scripts/)?.[1];
+ assert.ok(npmVersion, 'publish-npm npm pin');
+ const buildTools = { 'launcher-recipe': `pnpm@${PNPM_VERSION} npm@${npmVersion} --ignore-scripts`, 'launcher-runtime': `pnpm@${PNPM_VERSION} --ignore-scripts` };
  for (const name of ['launcher-checks', 'launcher-feed-guard', 'launcher-recipe', 'launcher-runtime']) {
   const workflow = read(`../../.github/workflows/${name}.yml`);
   const pins = [...workflow.matchAll(/node-version: '([^']+)'/g)].map(match => match[1]);
   assert.ok(pins.length > 0, name);
   assert.deepEqual([...new Set(pins)], [NODE_VERSION], name);
-  if (['launcher-recipe', 'launcher-runtime'].includes(name)) assert.ok(workflow.includes(`pnpm@${PNPM_VERSION} --ignore-scripts`), name);
+  if (name in buildTools) assert.ok(workflow.includes(buildTools[name]), name);
  }
 });
 
