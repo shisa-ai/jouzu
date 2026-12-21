@@ -1,6 +1,6 @@
-import { readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { readdir, readFile, rename } from "node:fs/promises";
 import { join } from "node:path";
-import { ensurePrivateDirectory } from "../private-fs.js";
+import { ensurePrivateDirectory, writeFilePrivateAtomic } from "../private-fs.js";
 import { createJournalSession, type DeferredJournal, openJournalSession } from "./journal-storage.js";
 import { FlowOwnershipError } from "./ownership.js";
 import type { Session } from "./scalar-storage.js";
@@ -42,7 +42,8 @@ export async function reconcileFlowStateVersion(directory: string): Promise<stri
 		isolated = `${sessions}.v${current ?? "unversioned"}-${Date.now()}`;
 		await rename(sessions, isolated);
 	}
-	await writeFile(marker, `${JSON.stringify({ version: FLOW_STATE_VERSION })}\n`, { flag: "w" });
+	// Replace the marker only with a complete file, so an interrupted write cannot leave it unreadable.
+	writeFilePrivateAtomic(marker, `${JSON.stringify({ version: FLOW_STATE_VERSION })}\n`, directory);
 	return isolated;
 }
 

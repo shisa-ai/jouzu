@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { catalogText } from "../dist/cli-messages.js";
-import { providerPause } from "../dist/flow-control/flow-pause.js";
+import { providerPause, storagePause } from "../dist/flow-control/flow-pause.js";
 import { createFlowStatusExtension } from "../dist/flow-control/flow-status-extension.js";
 import { FlowLedgerError } from "../dist/flow-control/receipt-ledger.js";
 import { loadCatalog, resolveCatalog } from "../dist/locale-catalog.js";
@@ -78,6 +78,31 @@ for (const locale of ["en", "ja", "zh-Hans", "zh-Hant"]) {
 		assert.ok(f.notices.at(-1).includes(detail));
 		assert.match(f.notices.at(-1), /\/flow/);
 		if (locale !== "en") assert.doesNotMatch(f.notices.at(-1), /Flow control paused after|a provider request failed/);
+	});
+
+	test(`/flow ${locale} storage notice preserves diagnostic detail and explains recovery`, async () => {
+		const f = fixture(locale, {
+			automatedPause: () => storagePause("ENOSPC: no space left on device, write"),
+		});
+		await f.start();
+		await f.extension.announcePause();
+		const notice = f.notices.at(-1);
+		assert.ok(notice.includes("ENOSPC: no space left on device, write"));
+		assert.match(notice, /\/flow/);
+		if (locale !== "en") assert.doesNotMatch(notice, /Flow control paused after|local storage failed/);
+	});
+
+	test(`/flow ${locale} storage operation failure explains freeing space`, async () => {
+		const detail = "ENOSPC: no space left on device, write";
+		const f = fixture(locale, {
+			clearFlow: async () => {
+				const error = new Error(detail);
+				error.code = "ENOSPC";
+				throw error;
+			},
+		});
+		await f.run("clear");
+		assert.equal(f.notices.at(-1), catalogText(f.catalog, "jouzu.cli.flow.control.storageUnavailable", { detail }));
 	});
 
 	test(`/flow ${locale} localizes known recovery holds and deduplicates input notices`, async () => {

@@ -9,7 +9,7 @@
 
 import { isUtf8 } from "node:buffer";
 import { randomUUID } from "node:crypto";
-import { appendFile, mkdir, open, readFile, rename, rm, truncate, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, open, readFile, rename, rm, truncate } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { checkpointFlowJournal, FLOW_JOURNAL_CHECKPOINT_BYTES } from "./journal-checkpoint.js";
 import {
@@ -170,6 +170,49 @@ function headerMetadata(header: JournalHeader, path: string): JournalSessionMeta
 	};
 }
 
+interface ParsedJournal {
+	metadata: JournalSessionMetadata;
+	values: ScalarState;
+	nextSeq: number;
+	completeBytes: number;
+	contentLength: number;
+}
+
+/** Read and validate the complete transactions without repairing or compacting the file. */
+async function readJournalState(
+	path: string,
+	validateMetadata?: (metadata: JournalSessionMetadata) => void | Promise<void>,
+): Promise<ParsedJournal> {
+	const content = await readFile(path);
+	// Newline offsets must be bytes, not UTF-16 indices: complete records can contain Japanese.
+	const completeBytes = content.lastIndexOf(10) + 1;
+	if (completeBytes === 0) throw new Error(`Invalid flow journal ${path}: missing complete header.`);
+	const complete = content.subarray(0, completeBytes);
+	if (!isUtf8(complete)) throw new Error(`Invalid flow journal ${path}: complete records contain invalid UTF-8.`);
+	const lines = complete.toString("utf8").slice(0, -1).split("\n");
+	const header = parseJournalHeader(lines[0] ?? "", path);
+	const metadata = headerMetadata(header, path);
+	await validateMetadata?.(metadata);
+	const values: ScalarState = new Map();
+	let lastSeq = 0;
+	for (let index = 1; index < lines.length; index++) {
+		const writes = parseTransaction(lines[index] ?? "", path, index + 1);
+		for (const write of writes) {
+			if (write.seq <= lastSeq)
+				throw new Error(`Invalid flow journal ${path}: line ${index + 1} repeats or lowers a sequence.`);
+			lastSeq = write.seq;
+		}
+		applyValueWrites(values, writes);
+	}
+	return {
+		metadata,
+		values,
+		nextSeq: Math.max(header.nextSeq ?? 1, lastSeq + 1),
+		completeBytes,
+		contentLength: content.length,
+	};
+}
+
 /** Refuse metadata that would produce a header this module could not open again. */
 function validateCreateMetadata(metadata: JournalCreateMetadata): void {
 	if (typeof metadata.id !== "string" || metadata.id.length === 0)
@@ -192,7 +235,7 @@ class JournalScalarStorage implements ScalarStorage {
 	private state: "open" | "closing" | "closed" = "open";
 	private commitQueue: Promise<void> = Promise.resolve();
 	private closePromise: Promise<void> | undefined;
-	/** Set when an append failed, so later commits cannot append onto uncertain bytes. */
+	/** Set when an append failed, so later commits replay the file instead of appending blindly. */
 	private fence: Error | undefined;
 
 	constructor(
@@ -201,16 +244,15 @@ class JournalScalarStorage implements ScalarStorage {
 		values: ScalarState,
 		nextSeq: number,
 		checkpointBytes: number,
+		private readonly validateMetadata?: (metadata: JournalSessionMetadata) => void | Promise<void>,
 	) {
 		this.values = values;
 		this.nextSeq = nextSeq;
 		this.checkpointBytes = checkpointBytes;
 	}
 
-	commit(writes: readonly Write[], _context: ScalarContext): Promise<CommitResult> {
-		if (this.state !== "open") return Promise.reject(new Error("Flow journal storage is closed"));
-		if (this.fence !== undefined) return Promise.reject(this.fence);
-		const result = this.commitQueue.then(() => this.applyCommit(writes));
+	private enqueue<T>(work: () => Promise<T>): Promise<T> {
+		const result = this.commitQueue.then(work);
 		this.commitQueue = result.then(
 			() => undefined,
 			() => undefined,
@@ -218,14 +260,21 @@ class JournalScalarStorage implements ScalarStorage {
 		return result;
 	}
 
-	getValue<T>(address: Value<T>, _context: ScalarContext): Promise<StoredValue<T> | undefined> {
+	commit(writes: readonly Write[], _context: ScalarContext): Promise<CommitResult> {
 		if (this.state !== "open") return Promise.reject(new Error("Flow journal storage is closed"));
-		return Promise.resolve(readStoredValue(this.values, address));
+		return this.enqueue(() => this.applyCommit(writes));
 	}
 
-	scanValues<T>(prefix: Value<T>, _context: ScalarContext): Promise<StoredValue<T>[]> {
-		if (this.state !== "open") return Promise.reject(new Error("Flow journal storage is closed"));
-		return Promise.resolve(scanStoredValues(this.values, prefix));
+	async getValue<T>(address: Value<T>, _context: ScalarContext): Promise<StoredValue<T> | undefined> {
+		if (this.state !== "open") throw new Error("Flow journal storage is closed");
+		await this.recoverForRead();
+		return readStoredValue(this.values, address);
+	}
+
+	async scanValues<T>(prefix: Value<T>, _context: ScalarContext): Promise<StoredValue<T>[]> {
+		if (this.state !== "open") throw new Error("Flow journal storage is closed");
+		await this.recoverForRead();
+		return scanStoredValues(this.values, prefix);
 	}
 
 	close(_context: ScalarContext): Promise<void> {
@@ -237,9 +286,32 @@ class JournalScalarStorage implements ScalarStorage {
 		return this.closePromise;
 	}
 
+	/** Re-read the file after an uncertain append, preserving the last readable state on failure. */
+	private async recoverForRead(): Promise<void> {
+		if (this.fence === undefined) return;
+		await this.enqueue(async () => {
+			if (this.fence === undefined) return;
+			try {
+				await this.recover();
+			} catch {
+				// A failed repair must not hide the last committed records from inspection.
+			}
+		});
+	}
+
+	/** Replay complete records and truncate only a validated incomplete suffix. */
+	private async recover(): Promise<void> {
+		const loaded = await readJournalState(this.path, this.validateMetadata);
+		if (loaded.completeBytes !== loaded.contentLength) await truncate(this.path, loaded.completeBytes);
+		this.values.clear();
+		for (const [key, record] of loaded.values) this.values.set(key, record);
+		this.nextSeq = loaded.nextSeq;
+		this.fence = undefined;
+	}
+
 	private async applyCommit(writes: readonly Write[]): Promise<CommitResult> {
-		// A commit queued before an earlier append failed must not run on uncertain bytes.
-		if (this.fence !== undefined) throw this.fence;
+		// A commit queued behind an uncertain append must first replay what the file actually holds.
+		if (this.fence !== undefined) await this.recover();
 		const prepared = prepareValueCommit(writes, this.nextSeq, Date.now());
 		if (prepared.writes.length === 0) return prepared.result;
 		// Serialize before touching the journal: an unserializable value is a caller error, not an
@@ -250,8 +322,8 @@ class JournalScalarStorage implements ScalarStorage {
 			await this.append(this.path, text);
 		} catch (error) {
 			// The append may have written part or all of the transaction. Only the file can decide
-			// what committed, so refuse further appends until a reopen replays it.
-			this.fence ??= new Error("Flow journal append failed; reopen the journal before committing again.", {
+			// what committed, so the next access replays it before writing more.
+			this.fence ??= new Error("Flow journal append failed; the journal will reopen on the next attempt.", {
 				cause: error,
 			});
 			throw error;
@@ -446,7 +518,19 @@ export async function createJournalSession(
 		...(metadata.nextSeq === undefined ? {} : { nextSeq: metadata.nextSeq }),
 	};
 	await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-	await writeFile(path, `${JSON.stringify(header)}\n`, { flag: "wx", mode: 0o600 });
+	// A failed header write must not leave a partial journal that a later discovery treats as corrupt.
+	let output: Awaited<ReturnType<typeof open>> | undefined;
+	try {
+		output = await open(path, "wx", 0o600);
+		await output.writeFile(`${JSON.stringify(header)}\n`, "utf8");
+		await output.sync();
+		await output.close();
+		output = undefined;
+	} catch (error) {
+		await output?.close().catch(() => {});
+		if (output) await rm(path, { force: true }).catch(() => {});
+		throw error;
+	}
 	return createScalarSession(
 		headerMetadata(header, path),
 		new JournalScalarStorage(
@@ -468,36 +552,22 @@ export async function openJournalSession(
 	options: JournalOpenOptions = {},
 ): Promise<Session<JournalSessionMetadata>> {
 	let checkpointBytes = options.checkpointBytes ?? FLOW_JOURNAL_CHECKPOINT_BYTES;
-	const content = await readFile(path);
-	// Newline offsets must be bytes, not UTF-16 indices: complete records can contain Japanese.
-	const completeBytes = content.lastIndexOf(10) + 1;
-	if (completeBytes === 0) throw new Error(`Invalid flow journal ${path}: missing complete header.`);
-	const complete = content.subarray(0, completeBytes);
-	if (!isUtf8(complete)) throw new Error(`Invalid flow journal ${path}: complete records contain invalid UTF-8.`);
-	const lines = complete.toString("utf8").slice(0, -1).split("\n");
-	const header = parseJournalHeader(lines[0] ?? "", path);
-	const metadata = headerMetadata(header, path);
-	await options.validateMetadata?.(metadata);
-	const values: ScalarState = new Map();
-	let lastSeq = 0;
-	for (let index = 1; index < lines.length; index++) {
-		const writes = parseTransaction(lines[index] ?? "", path, index + 1);
-		for (const write of writes) {
-			if (write.seq <= lastSeq)
-				throw new Error(`Invalid flow journal ${path}: line ${index + 1} repeats or lowers a sequence.`);
-			lastSeq = write.seq;
-		}
-		applyValueWrites(values, writes);
-	}
-	const nextSeq = Math.max(header.nextSeq ?? 1, lastSeq + 1);
+	const loaded = await readJournalState(path, options.validateMetadata);
 	// Writer ownership excludes concurrent appends. Truncate only the validated incomplete suffix;
 	// interrupted repair must not leave a temporary file that blocks journal discovery.
-	if (completeBytes !== content.length) await truncate(path, completeBytes);
+	if (loaded.completeBytes !== loaded.contentLength) await truncate(path, loaded.completeBytes);
 	// Complete records and identity are validated before either repair or compaction can write.
 	const size = await checkpointFlowJournal(path, checkpointBytes);
 	if (size !== undefined) checkpointBytes = Math.max(FLOW_JOURNAL_CHECKPOINT_BYTES, size * 2);
 	return createScalarSession(
-		metadata,
-		new JournalScalarStorage(path, options.append ?? appendText, values, nextSeq, checkpointBytes),
+		loaded.metadata,
+		new JournalScalarStorage(
+			path,
+			options.append ?? appendText,
+			loaded.values,
+			loaded.nextSeq,
+			checkpointBytes,
+			options.validateMetadata,
+		),
 	);
 }

@@ -685,14 +685,18 @@ test("an incomplete UTF-8 character in a torn tail does not invalidate complete 
 	}
 });
 
-test("a complete append that rejects is fenced live and recovered on reopen", async (t) => {
+test("a complete append that rejects is replayed on the next read and commit", async (t) => {
 	const { path } = await fixture(t, [header(), set(1, "value", "old")]);
 	let appends = 0;
+	let fail = true;
 	const session = await openJournalSession(path, {
 		append: async (target, text) => {
 			appends++;
 			await appendFile(target, text);
-			throw new Error("completed append reported failure");
+			if (fail) {
+				fail = false;
+				throw new Error("completed append reported failure");
+			}
 		},
 	});
 	const address = value("probe", "value");
@@ -703,23 +707,21 @@ test("a complete append that rejects is fenced live and recovered on reopen", as
 		),
 		/completed append reported failure/,
 	);
-	assert.equal((await session.getValue(address, BACKGROUND_CONTEXT)).value, "old");
-	await assert.rejects(
-		session.mutate((mutator) => mutator.commit([setValue(address, "later")], BACKGROUND_CONTEXT), BACKGROUND_CONTEXT),
-		/reopen the journal/,
+	const replayed = await session.getValue(address, BACKGROUND_CONTEXT);
+	assert.equal(replayed.value, "complete");
+	assert.equal(replayed.seq, 2);
+	await session.mutate(
+		(mutator) => mutator.commit([setValue(address, "later")], BACKGROUND_CONTEXT),
+		BACKGROUND_CONTEXT,
 	);
-	assert.equal(appends, 1);
+	assert.equal((await session.getValue(address, BACKGROUND_CONTEXT)).value, "later");
+	assert.equal(appends, 2);
 	await session.close(BACKGROUND_CONTEXT);
 	const reopened = await openJournalSession(path);
 	try {
 		const stored = await reopened.getValue(address, BACKGROUND_CONTEXT);
-		assert.equal(stored.value, "complete");
-		assert.equal(stored.seq, 2);
-		await reopened.mutate(
-			(mutator) => mutator.commit([setValue(address, "next")], BACKGROUND_CONTEXT),
-			BACKGROUND_CONTEXT,
-		);
-		assert.equal((await reopened.getValue(address, BACKGROUND_CONTEXT)).seq, 3);
+		assert.equal(stored.value, "later");
+		assert.equal(stored.seq, 3);
 	} finally {
 		await reopened.close(BACKGROUND_CONTEXT);
 	}
@@ -760,7 +762,7 @@ test("journal close waits for a blocked unawaited append and rejects unstarted m
 	}
 });
 
-test("an uncertain append fences commits until reopen", async (t) => {
+test("an uncertain append truncates its torn suffix on the next read or commit", async (t) => {
 	const { path } = await fixture(t, [header()]);
 	let failNext = true;
 	const append = async (target, text) => {
@@ -783,19 +785,19 @@ test("an uncertain append fences commits until reopen", async (t) => {
 		undefined,
 		"an uncertain append must not apply in memory",
 	);
-	await assert.rejects(
-		session.mutate((mutator) => mutator.commit([setValue(address, "second")], BACKGROUND_CONTEXT), BACKGROUND_CONTEXT),
-		/reopen the journal/,
-	);
-	await session.close(BACKGROUND_CONTEXT);
-	const reopened = await openJournalSession(path);
-	assert.equal(await reopened.getValue(address, BACKGROUND_CONTEXT), undefined);
-	await reopened.mutate(
+	assert.equal((await readFile(path, "utf8")).trim().split("\n").length, 1, "the torn transaction is truncated");
+	await session.mutate(
 		(mutator) => mutator.commit([setValue(address, "recovered")], BACKGROUND_CONTEXT),
 		BACKGROUND_CONTEXT,
 	);
-	assert.equal((await reopened.getValue(address, BACKGROUND_CONTEXT)).value, "recovered");
-	await reopened.close(BACKGROUND_CONTEXT);
+	assert.equal((await session.getValue(address, BACKGROUND_CONTEXT)).value, "recovered");
+	await session.close(BACKGROUND_CONTEXT);
+	const reopened = await openJournalSession(path);
+	try {
+		assert.equal((await reopened.getValue(address, BACKGROUND_CONTEXT)).value, "recovered");
+	} finally {
+		await reopened.close(BACKGROUND_CONTEXT);
+	}
 });
 
 test("opening compacts above the threshold and then backs off proportionally", async (t) => {

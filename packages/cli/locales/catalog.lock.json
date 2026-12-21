@@ -1,10 +1,10 @@
 {
   "version": "2",
   "locales": {
-    "en": "afe921a67e1afd788662280b5c8f74444f11353c45ae44fd0a18435a52fdee2e",
-    "ja": "993733b4198e1db2ca7e9c65f8941f969464119a674e8c353ae6529242791bf7",
-    "zh-Hans": "10bd34103261d4f97aa05999f202bc7f12d0173b3a8bd06136de122a4588007b",
-    "zh-Hant": "5566ef2263164ccb06e0b2942d6742f55c5d4937027e5f4a8c96fd5ec40ea174"
+    "en": "a1b4fd37f53945d7c12dbf6db6d601bf8c8e207fbb9e795529ddf23ec63b45ee",
+    "ja": "f604dfc294002792e3a269b0731ed551939bb439a16910d37816bef8f20805de",
+    "zh-Hans": "6eba70279a7e1d5b9c4230e746f2359106edb9a51cc10bf8f6a50150d9468996",
+    "zh-Hant": "5b2a562d57187dbafc0c331905ea11ad99acd24a44fe17cf039be24a7a7ac6fc"
   },
   "extra": {
     "en/analyze.ftl": "e7f17dba2898a183cf41523fcc73cb39575d0ab89dd5088e900bac034844d4b3",
@@ -12,7 +12,7 @@
     "en/compaction.ftl": "04cd2f1efd45825c059a598dcab4a805432323d6a2a875e92e3f8e0e2cf9e54d",
     "en/cua.ftl": "edcde34398efb6dedf91df15b31150f7bcd1b81c8444a943b2fe2ddd204b9353",
     "en/fixed-labels.ftl": "3cf37818cdea8b173fccfbcdc1b4a28f0b21d519760e3377e6bc968461cc2ba7",
-    "en/flow-controls.ftl": "a06413ccc59528f1057ac29e960b01c32a727532d4946b83640a082bf9ca950b",
+    "en/flow-controls.ftl": "56d627f8be7776797abb665cef8afb8fc4e458f6ffa81a93c4e989a28f45f591",
     "en/images.ftl": "b48a407bb06b51bb3bb44cb3626bfedcb24035177edd085bd4e0c550d487fcc9",
     "en/localization-deferral.ftl": "8a609fcd4f5bfe420f0f399cbe5cca1dab3d1617c46c26a8ba29308508febece",
     "en/localization-settings.ftl": "e8d1a7fa300bda060f2d50c0ba9a78d8a03bd83afcd9e0517b2e41d92f7c6ddc",
@@ -30,7 +30,7 @@
     "ja/compaction.ftl": "58432b76d1edc7c7dea1c49d13303c226c42e33fd3b6a2aea03c7fe2373dfb73",
     "ja/cua.ftl": "5c862882ddf56d6b98bda48e7736a524bf97f125b146cfd04143f26232d9c8a2",
     "ja/fixed-labels.ftl": "d5677012b507c382902186ff002110342d85e701ecec1656e223ec66b5c28181",
-    "ja/flow-controls.ftl": "be7d1507bab286346723227b1d97a4d0185f0faf4d0e1b7c5de22956c9109c71",
+    "ja/flow-controls.ftl": "5fe90d16fb286e77bb793dde906c17fe637e01bb625bd2eef370a4d9df8f4902",
     "ja/images.ftl": "5be98ec12cfe12b8644da5b3b5d8f44b8d48402be86c52eec57b1df008d662f6",
     "ja/localization-deferral.ftl": "5d1ff4ae935ece7c906119bbd45a6e4a87727b25132e8965d5e4b68671940179",
     "ja/localization-settings.ftl": "3e2f0680f52e5c7977aebf9d833226c0d7dd7d352e99482a6997f197482600d3",
@@ -48,7 +48,7 @@
     "zh-Hans/compaction.ftl": "04cd2f1efd45825c059a598dcab4a805432323d6a2a875e92e3f8e0e2cf9e54d",
     "zh-Hans/cua.ftl": "20ec68f148a6614db3fe2672055f4e06239e82e4fc8320aaac5be1f69a8455e6",
     "zh-Hans/fixed-labels.ftl": "edc0f9a9fe5c3e2b2d7a67cc5e971e079dc55e97b8ae115214f2d1073a90fce8",
-    "zh-Hans/flow-controls.ftl": "760e2dd00cab0c9a22fb2b0fb7580f5be9f71aa345ba8258e5c5be79b326f66f",
+    "zh-Hans/flow-controls.ftl": "b1dfbaf8b6523beeaea7806b1494652fe1be3bc60449c95d5db2c995d84cd9fa",
     "zh-Hans/images.ftl": "cc540d11f57c133037b045237ba28a9768d94694ef2334f4e6a4a7f785eb0c53",
     "zh-Hans/localization-deferral.ftl": "8aad4d0690a7c1863c34c150916fcc2f8e5bba1fa09e660f3777cc3d7c5123c7",
     "zh-Hans/localization-settings.ftl": "dd1b584ed1a0e631ef5aabd17340807b1f8635f1b0ef97975fead594aa88d01b",
@@ -66,7 +66,7 @@
     "zh-Hant/compaction.ftl": "04cd2f1efd45825c059a598dcab4a805432323d6a2a875e92e3f8e0e2cf9e54d",
     "zh-Hant/cua.ftl": "41fa890e494619c0e0578354ad2792e9eb7f1e0c71d40e4146bf633065d4584e",
     "zh-Hant/fixed-labels.ftl": "98fcc81c9774488a86ef44d746b6f886d3dbcf8d6d7995d26aef3db5a03491a2",
-    "zh-Hant/flow-controls.ftl": "822d110674e2ceb8a7a8b37225f3f94175dbb423428b9f03c9817ec77b055cf3",
+    "zh-Hant/flow-controls.ftl": "944b5263cb890502eac3ac21042d2864388b4b705ccd6487d792a073f5dcaa5b",
     "zh-Hant/images.ftl": "1441253afde774eea7429df5628a6bcf3c592b6de21590c66e3a4f3cb532182b",
     "zh-Hant/localization-deferral.ftl": "5bafb9887c7970e76b29d3f2c7440060a8da464bb1abaffdd56640aa712e72f8",
     "zh-Hant/localization-settings.ftl": "8f4aceb7068b10e0549b53d3f233e86700735efc0754c087a0eaa1939f727cf7",

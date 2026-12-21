@@ -308,6 +308,13 @@
 		"reason": "Prefix of persisted provider failure reasons used to classify retry behavior."
 	},
 	{
+		"file": "packages/cli/src/flow-control/flow-pause.ts",
+		"kind": "variable-literal",
+		"text": "local storage failed",
+		"category": "protected-values",
+		"reason": "Prefix of persisted local storage failure reasons used to classify retry behavior; the user-facing text is localized separately."
+	},
+	{
 		"file": "packages/cli/src/flow-control/flow-hold-reasons.ts",
 		"kind": "record-value",
 		"text": "host recovery is still in progress",

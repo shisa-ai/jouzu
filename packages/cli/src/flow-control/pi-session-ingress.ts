@@ -8,7 +8,13 @@ import type { CatalogBundle } from "../locale-catalog.js";
 import { retiredMemberHash } from "./attempt-retention.js";
 import { type FlowProducer, retainedByReceipt } from "./controller.js";
 import { flowInputHoldReason, flowRecoveryHoldReason } from "./flow-hold-reasons.js";
-import { admissionPause, INTERRUPTED_PAUSE, isAdmissionPause, providerPause } from "./flow-pause.js";
+import {
+	admissionPause,
+	INTERRUPTED_PAUSE,
+	isAdmissionPause,
+	providerPause,
+	storagePause,
+} from "./flow-pause.js";
 import type { FlowInputItem } from "./model-input.js";
 import {
 	awaitingNativeInput,
@@ -28,6 +34,7 @@ import {
 } from "./pi-session-service.js";
 import { settlePrintWork } from "./print-settle.js";
 import { FlowLedgerError, type FlowLedgerState } from "./receipt-ledger.js";
+import { storageFailureDetail } from "./storage-failure.js";
 import type { FlowNativeInput } from "./submission-store.js";
 import { activeAdmissionHolds } from "./submission-view.js";
 import { UserInputAdapters, userInputError } from "./user-input-adapters.js";
@@ -249,7 +256,9 @@ export class PiSessionFlowIngress implements Ingress {
 							["capacity", "identity", "schema", "stale", "transition"].includes(error.code)
 						) {
 							if (this.pauseAutomated(admissionPause(error.code))) this.options.onAutomatedPause?.();
+							return;
 						}
+						this.noteStorageFailure(error);
 					},
 					// An interrupt is not observable directly, so an aborted turn stands for it.
 					aborted: () => {
@@ -257,7 +266,9 @@ export class PiSessionFlowIngress implements Ingress {
 					},
 					// Host recovery has ended. Hold further automatic turns until the user intervenes.
 					providerFailed: (detail) => {
-						if (this.pauseAutomated(providerPause(detail))) this.options.onAutomatedPause?.();
+						const storage = storageFailureDetail(detail);
+						if (this.pauseAutomated(storage !== undefined ? storagePause(storage) : providerPause(detail)))
+							this.options.onAutomatedPause?.();
 					},
 				},
 				decorateNativeContext: async (messages, sources, signal) => {
@@ -1237,9 +1248,22 @@ export class PiSessionFlowIngress implements Ingress {
 			throw new FlowLedgerError("stale", "Flow ingress is not attached to an active branch.");
 		return this.service.branch();
 	}
+	private noteStorageFailure(error: unknown): void {
+		if (this.suspended || this.disposed || this.automatedPauseReason !== undefined) return;
+		const detail = storageFailureDetail(error);
+		if (detail === undefined) return;
+		if (this.pauseAutomated(storagePause(detail))) this.options.onAutomatedPause?.();
+	}
 	private track<T>(run: () => Promise<T>, id?: string): Promise<T> {
 		const frame = { active: true, id };
-		const operation = this.frames.run(frame, run);
+		const operation = this.frames.run(frame, async () => {
+			try {
+				return await run();
+			} catch (error) {
+				this.noteStorageFailure(error);
+				throw error;
+			}
+		});
 		void operation
 			.finally(() => {
 				frame.active = false;

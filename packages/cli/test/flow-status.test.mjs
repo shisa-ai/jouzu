@@ -7,6 +7,7 @@ import {
 	INTERRUPTED_PAUSE,
 	providerPause,
 	REOPENED_PAUSE,
+	storagePause,
 } from "../dist/flow-control/flow-pause.js";
 import { formatFlowStatus, projectFlowStatus } from "../dist/flow-control/flow-status.js";
 import { resolveCatalog } from "../dist/locale-catalog.js";
@@ -274,6 +275,12 @@ test("pause reasons render in the reader's language and keep codes and provider 
 			providerPause("429 rate limited"),
 			"a provider request failed (429 rate limited)",
 			"プロバイダーへのリクエストが失敗しました（429 rate limited）",
+		],
+		[storagePause(""), "local storage failed", "ローカルストレージに失敗しました"],
+		[
+			storagePause("ENOSPC: no space left on device, write"),
+			"local storage failed (ENOSPC: no space left on device, write)",
+			"ローカルストレージに失敗しました（ENOSPC: no space left on device, write）",
 		],
 		["an unrecognized reason", "an unrecognized reason", "an unrecognized reason"],
 	];

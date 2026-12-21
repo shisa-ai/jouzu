@@ -11,6 +11,7 @@ import {
 	isAdmissionPause,
 	isProviderPause,
 	isRepeatPause,
+	isStoragePause,
 	REOPENED_PAUSE,
 } from "./flow-pause.js";
 import { styleFlowReport } from "./flow-report-style.js";
@@ -20,6 +21,7 @@ import { nativeHoldHash, nativeHoldPending } from "./native-request-store.js";
 import type { PiSessionFlowIngress } from "./pi-session-ingress.js";
 import type { PiFlowClearExpectation } from "./pi-session-service.js";
 import { FlowLedgerError } from "./receipt-ledger.js";
+import { storageFailureDetail } from "./storage-failure.js";
 import type { FlowTask } from "./task-producer.js";
 
 export interface FlowStatusOptions {
@@ -70,6 +72,7 @@ export function flowPauseCode(reason: string): string {
 	if (reason === REOPENED_PAUSE) return "reopened";
 	if (reason === COMMAND_PAUSE) return "command";
 	if (isProviderPause(reason)) return "provider";
+	if (isStoragePause(reason)) return "storage";
 	if (isRepeatPause(reason)) return "repeat";
 	if (isAdmissionPause(reason)) return "admission";
 	return "other";
@@ -197,6 +200,10 @@ export function createFlowStatusExtension(options: FlowStatusOptions): InlineExt
 			void publishStatus();
 			const reason = options.ingress().automatedPause();
 			if (!reason || !announce || !flowOn(options)) return;
+			if (isStoragePause(reason)) {
+				announce(text("storagePause", { reason: flowPauseText(reason, catalog, 200) }));
+				return;
+			}
 			if (isProviderPause(reason) || isRepeatPause(reason)) {
 				announce(text("providerPause", { reason: flowPauseText(reason, catalog, 200) }));
 				return;
@@ -595,10 +602,15 @@ export function createFlowStatusExtension(options: FlowStatusOptions): InlineExt
 						}
 						notify(USAGE, "error");
 					} catch (error) {
-						notify(
-							`${text("operationFailed1", { detail: flowDisplayText(error instanceof Error ? error.message : String(error), 500) })}\n${text("operationFailed2")}`,
-							"error",
-						);
+						const storage = storageFailureDetail(error);
+						if (storage !== undefined) {
+							notify(text("storageUnavailable", { detail: flowDisplayText(storage, 200) }), "error");
+						} else {
+							notify(
+								`${text("operationFailed1", { detail: flowDisplayText(error instanceof Error ? error.message : String(error), 500) })}\n${text("operationFailed2")}`,
+								"error",
+							);
+						}
 					} finally {
 						// Every command may change what is held, so clients get the state that follows it.
 						void publishStatus();
