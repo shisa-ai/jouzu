@@ -1,6 +1,6 @@
 {
 	"name": "jouzu",
-	"version": "0.3.0",
+	"version": "0.3.1",
 	"description": "Agentic AI environment built on the Pi coding agent harness",
 	"type": "module",
 	"bin": {

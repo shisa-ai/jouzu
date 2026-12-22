@@ -1,10 +1,23 @@
 # Changelog
 
-## Unreleased
+## 0.3.1 - 2026-12-22
+
+### Added
+
+- Return control to the assistant after a [long Bash command](docs/tools.md#long-bash-commands) runs for 120 seconds. The command keeps running and the assistant can check its output or stop it with `bash_job`.
+- Let [RPC hosts](docs/tools.md#rpc-hosts) opt into desktop control for person-started requests. Hosts can show the approved app, time limits, permissions and action results, and pause or stop control during a turn.
 
 ### Changed
 
 - Update the embedded Pi runtime to 1.11.0. File tools keep leading `@` and Unicode spaces in paths; `/settings` adds Show link URLs; thinking-level descriptions no longer show token budgets; `models.json` accepts decision and image models; Claude Opus 5.6 and Sonnet 5.6 are available on Anthropic. Long transcripts and prompts redraw faster. See [Pi update review](docs/PI-UPDATES.md).
+
+- Update the Windows installer to Node.js 24.24.0 and PortableGit 2.56.1.2 for security fixes. If the Launcher reports an older bundled runtime, run the full installer.
+
+### Fixed
+
+- Keep saved session history readable when the disk fills during a write or transcript upgrade. Pause automatic work on storage errors and preserve paused goals and turn counts. See [Flow control](docs/flow-control.md) before retrying an interrupted request.
+- Keep unrelated waits moving when another request has a recovery error. Save flow resets in one operation.
+- Make deferred MCP tools discoverable when loading `builtin:mcp` without a separate search extension.
 
 ## 0.3.0 - 2026-12-18
 
