@@ -1154,6 +1154,11 @@ export interface MainOptions {
 			"export interface CreateAgentSessionOptions {",
 			"export interface CreateAgentSessionOptions {\n    contentPolicy?: ContentPolicy;\n    flowCheckpoints?: FlowCheckpoints;\n    flowIngress?: FlowIngress;",
 		);
+	} else if (path === "dist/core/tools/edit.js" || path === "dist/core/tools/edit-diff.js") {
+		// Pi lists the requested spelling first. Never preview, queue or apply an edit to a read fallback.
+		const cwd = path.endsWith("/edit.js") ? "ctx?.cwd || cwd" : "cwd";
+		const candidates = `readCandidates(path, ${cwd})`;
+		change(candidates, `${candidates}.slice(0, 1)`);
 	} else if (path === "dist/core/tools/write.js") {
 		change("mkdir as fsMkdir, writeFile as fsWriteFile", "mkdir as fsMkdir, stat, writeFile as fsWriteFile");
 		change("const defaultWriteOperations = {", `${ensureWriteParent}\nconst defaultWriteOperations = {`);
@@ -2766,6 +2771,8 @@ export const paths = [
 	"dist/core/compaction/compaction.js",
 	"dist/core/compaction/branch-summarization.js",
 	"dist/core/compaction/branch-summarization.d.ts",
+	"dist/core/tools/edit.js",
+	"dist/core/tools/edit-diff.js",
 	"dist/core/tools/write.js",
 	"dist/core/agent-session.js",
 	"dist/core/agent-session.d.ts",

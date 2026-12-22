@@ -183,6 +183,14 @@
 			"before": "c11e0b9866c25beca811d37691f5c764a98433ed179ced530f6542295bf6ff58",
 			"after": "3cc710a88f726acfbddd8b15df1a6b097c40dd0750427a54835b2668bd120ec9"
 		},
+		"dist/core/tools/edit.js": {
+			"before": "1c5e4f22c4db848ea213eaf9cd387873a7a22da40875a97b8f89867f3b6ceeed",
+			"after": "1923482d498d1c2a0c51b019e6433f5e0a15d038322043110c163a5e70ecd19c"
+		},
+		"dist/core/tools/edit-diff.js": {
+			"before": "91da9f79d0b30f5226d40a9e90d3b791381db91b006c551367f7927cf0d6b54b",
+			"after": "c423e7ed8183b1198af4bbc8eb9bc107e84154dbdf9653ba30d0e8918553915b"
+		},
 		"dist/core/tools/write.js": {
 			"before": "0e9daec15a5001cafe651db391aed63a463c346d29b60e6dc91ef09477fd22f5",
 			"after": "586d49c828774110332ba760939fe236368c419028d181d51aed1c2f3b33ff2b"

@@ -65,7 +65,7 @@ test("file tools preserve an exact cwd and filename containing U+3000", async (t
 	assert.match(listing, /相対-結果\.txt/);
 });
 
-test("write creates the exact path while edit reports and uses an existing normalized spelling", async (t) => {
+test("write creates the exact path and edit refuses an existing sibling with a different spelling", async (t) => {
 	const { createEditTool, createWriteTool } = await import("@earendil-works/pi-coding-agent");
 	const temp = await mkdtemp(join(tmpdir(), "jouzu-path-utils-exact-"));
 	t.after(() => rm(temp, { recursive: true, force: true }));
@@ -86,24 +86,19 @@ test("write creates the exact path while edit reports and uses an existing norma
 	assert.equal(await readFile(join(temp, "absolute file.txt"), "utf8"), "absolute sentinel");
 
 	const edit = createEditTool(temp);
-	await writeFile(join(temp, "edit file.txt"), "relative edit sentinel");
-	const relativeFallback = await call(edit, {
-		path: `edit${IDEOGRAPHIC_SPACE}file.txt`,
-		edits: [{ oldText: "sentinel", newText: "changed" }],
-	});
-	assert.match(relativeFallback.content[0].text, /edit file\.txt/);
-	assert.equal(await readFile(join(temp, "edit file.txt"), "utf8"), "relative edit changed");
-	assert.equal(existsSync(join(temp, `edit${IDEOGRAPHIC_SPACE}file.txt`)), false);
-
-	const absoluteEdit = join(temp, `edit${IDEOGRAPHIC_SPACE}absolute.txt`);
-	await writeFile(join(temp, "edit absolute.txt"), "absolute edit sentinel");
-	const absoluteFallback = await call(edit, {
-		path: absoluteEdit,
-		edits: [{ oldText: "sentinel", newText: "changed" }],
-	});
-	assert.match(absoluteFallback.content[0].text, /edit absolute\.txt/);
-	assert.equal(await readFile(join(temp, "edit absolute.txt"), "utf8"), "absolute edit changed");
-	assert.equal(existsSync(absoluteEdit), false);
+	const { computeEditsDiff } = await import(
+		new URL("./core/tools/edit-diff.js", import.meta.resolve("@earendil-works/pi-coding-agent"))
+	);
+	const edits = [{ oldText: "sentinel", newText: "changed" }];
+	const sibling = join(temp, "edit file.txt");
+	const name = `edit${IDEOGRAPHIC_SPACE}file.txt`;
+	await writeFile(sibling, "sentinel");
+	for (const path of [name, join(temp, name)]) {
+		await assert.rejects(call(edit, { path, edits }), /Could not edit file/);
+		assert.match((await computeEditsDiff(path, edits, temp)).error, /Could not edit file/);
+		assert.equal(await readFile(sibling, "utf8"), "sentinel");
+		assert.equal(existsSync(join(temp, name)), false);
+	}
 
 	const exactExisting = join(temp, `edit${IDEOGRAPHIC_SPACE}exact.txt`);
 	await writeFile(exactExisting, "exact sentinel");
