@@ -9,7 +9,8 @@ import {
 import type { FlowOwnership } from "./ownership.js";
 import { FlowLedgerError, type FlowScope } from "./receipt-ledger.js";
 import { retiredIdentityHash } from "./retired-identities.js";
-import { BACKGROUND_CONTEXT, deleteValue, type Session, setValue, value } from "./scalar-storage.js";
+import { BACKGROUND_CONTEXT, deleteValue, type Session, setValue, value, type Write } from "./scalar-storage.js";
+import type { FlowSubmissionStore } from "./submission-store.js";
 
 export interface NativeRequestFailure {
 	stage: "provider-preparation" | "payload-admission" | "compaction-preparation";
@@ -735,6 +736,52 @@ export class FlowNativeRequestStore {
 	}
 	snapshot(): Promise<NativeRequest[]> {
 		return this.transact((records) => structuredClone(records));
+	}
+	/** Under the host's exclusive reset reservation, discard both sides of the join in one commit. */
+	async discardWithSubmissions(submissions: FlowSubmissionStore): Promise<number> {
+		const records = await this.snapshot();
+		const writes: Write[] = [
+			setValue(headerAddress, { version: 1, cancellationIndexVersion: 1, scope: this.scope, ids: [] }),
+		];
+		for (const record of records) {
+			writes.push(setValue(retiredAddress(requestIdentity(record.id)), true), deleteValue(address(record.id)));
+		}
+		await submissions.reset(writes);
+		this.blocked = false;
+		this.queueableRequest = undefined;
+		return records.filter((record) => nativeRequestUnresolved(record) || nativeHoldPending(record)).length;
+	}
+	/** On attach, retire settled receipts left behind by a reset, never live claims or unknown outcomes. */
+	async recoverDiscardedRequests(submissions: FlowSubmissionStore): Promise<void> {
+		const records = await this.snapshot();
+		const discarded = await submissions.discardedOperations(
+			new Set(records.flatMap((record) => record.sourceCapture?.members.map((source) => source.operationId) ?? [])),
+		);
+		if (!discarded.size) return;
+		const eligible = new Set<string>();
+		for (const record of records) {
+			const sources = record.sourceCapture?.members;
+			if (
+				!nativeRequestUnresolved(record) &&
+				!nativeHoldPending(record) &&
+				sources?.length &&
+				sources.every((source) => discarded.has(source.operationId))
+			)
+				eligible.add(record.id);
+		}
+		// Retry chains must stay intact. Propagate protection in both directions in request order.
+		for (const record of records) {
+			if (record.retryOf && !eligible.has(record.retryOf)) eligible.delete(record.id);
+		}
+		for (const record of records.reverse()) {
+			const child = record.retryAuthorization?.requestId;
+			if (child && !eligible.has(child)) eligible.delete(record.id);
+		}
+		if (!eligible.size) return;
+		await this.transact((active, retired) => {
+			retired.push(...[...eligible].map(requestIdentity));
+			active.splice(0, active.length, ...active.filter((record) => !eligible.has(record.id)));
+		});
 	}
 	/** Preserve receipts while explicitly releasing their unresolved holds. */
 	reset(): Promise<number> {

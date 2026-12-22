@@ -781,6 +781,7 @@ export class FlowSubmissionStore {
 		) => { result: T; changed: boolean } | Promise<{ result: T; changed: boolean }>,
 		includeArchived: ArchivedSelection = false,
 		assertCurrent?: () => void,
+		additionalWrites: readonly Write[] = [],
 	): Promise<T> {
 		return this.ownership.run(() =>
 			this.session.mutate(async (mutation, context) => {
@@ -821,7 +822,7 @@ export class FlowSubmissionStore {
 					: { version: 1, scope: this.ownership.scope, revision: 0, records: [] };
 				const previous = this.validate(state, (record) => unchanged.has(record));
 				this.validatedActive = sequences;
-				const writes: Write[] = [];
+				const writes: Write[] = [...additionalWrites];
 				const load = async (entry: ArchivedSubmission) => {
 					const stored = await mutation.getValue(recordAddress(entry.id), context);
 					const record = stored?.value;
@@ -1207,14 +1208,36 @@ export class FlowSubmissionStore {
 			includeArchived,
 		);
 	}
-	reset(): Promise<void> {
-		return this.transact((state) => {
-			state.records = [];
-			delete state.externalBudget;
-			state.externalEpoch = randomUUID();
-			state.history = { generation: state.revision + 1, next: 0, active: [] };
-			return { changed: true, result: undefined };
+	/** Reset keeps old bodies outside the current generation. Only consult them for legacy reset recovery. */
+	async discardedOperations(operations: Set<string>): Promise<Set<string>> {
+		if (!operations.size || !(await this.journalVersion()).generation) return new Set();
+		const missing = new Set(operations);
+		for (const record of await this.forOperations([...operations])) {
+			if (record.dispatch) missing.delete(record.dispatch.operationId);
+		}
+		if (!missing.size) return new Set();
+		return this.ownership.run(async () => {
+			const discarded = new Set<string>();
+			for (const { value: record, address } of await this.session.scanValues(recordAddress(""), BACKGROUND_CONTEXT)) {
+				const operation = record.dispatch?.operationId;
+				if (operation && missing.has(operation) && record.id === address.key) discarded.add(operation);
+			}
+			return discarded;
 		});
+	}
+	reset(requestWrites: readonly Write[] = []): Promise<void> {
+		return this.transact(
+			(state) => {
+				state.records = [];
+				delete state.externalBudget;
+				state.externalEpoch = randomUUID();
+				state.history = { generation: state.revision + 1, next: 0, active: [] };
+				return { changed: true, result: undefined };
+			},
+			false,
+			undefined,
+			requestWrites,
+		);
 	}
 	/**
 	 * A callback that ended before this record acquired any dispatch intent. `undispatchedRecord` also

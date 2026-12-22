@@ -785,7 +785,9 @@ export class PiSessionFlowIngress implements Ingress {
 							try {
 								await this.service?.retireFlowHistory();
 							} catch (error) {
-								if (error instanceof FlowLedgerError && error.code === "capacity")
+								// A failed history join prevents retirement, not an independent wake. Delivery still
+								// checks its own evidence and recovery gates. Storage errors remain fatal to this pass.
+								if (error instanceof FlowLedgerError && (error.code === "capacity" || error.code === "identity"))
 									automatic?.onError(error);
 								else if (!(error instanceof FlowLedgerError) || !["busy", "stale"].includes(error.code)) throw error;
 							}

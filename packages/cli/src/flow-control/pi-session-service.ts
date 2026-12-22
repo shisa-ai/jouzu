@@ -642,12 +642,13 @@ export class PiFlowSessionService {
 				// A clear preserves evidence and reconciles it. A reset explicitly discards flow
 				// delivery state after the idle boundary, so an unknown provider outcome cannot keep
 				// the session blocked indefinitely.
+				let releasedRequests: number;
 				if (destructive) {
 					branch.host.invalidate();
 					branch.native.reset();
 					await branch.attachment.waits.reset();
 					await branch.attachment.ledger.reset();
-					await branch.attachment.submissions.reset();
+					releasedRequests = await branch.attachment.nativeRequests.discardWithSubmissions(branch.attachment.submissions);
 					onReset?.();
 					this.outcomeUnresolved = false;
 					Object.assign(branch.recovery, { recovered: 0, unresolved: 0 });
@@ -661,9 +662,9 @@ export class PiFlowSessionService {
 					Object.assign(branch.sourceRecovery, await branch.native.recoverSources());
 					await branch.attachment.submissions.archiveCompleted();
 					await reconcileNativeSources(this.session, branch.attachment, branch.native, "reset");
+					releasedRequests = await branch.attachment.nativeRequests.reset();
+					await branch.attachment.nativeRequests.retireSuperseded();
 				}
-				const releasedRequests = await branch.attachment.nativeRequests.reset();
-				await branch.attachment.nativeRequests.retireSuperseded();
 				const ledgerAfter = await branch.attachment.ledger.snapshot();
 				const waitRecoveryHeld = branch.waitSourceRecovery.missing.length > 0;
 				const recoveryHeld = destructive

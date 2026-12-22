@@ -70,6 +70,7 @@ export class PiFlowAttachment {
 			const results = await FlowResultManifestStore.attach(session, ownership);
 			const nativeRequests = await FlowNativeRequestStore.attach(session, ownership);
 			const waits = await FlowWaitStore.attach(session, ownership);
+			if (await waits.hasReset()) await nativeRequests.recoverDiscardedRequests(submissions);
 			return new PiFlowAttachment(
 				ownership,
 				session,

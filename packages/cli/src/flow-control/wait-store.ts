@@ -396,6 +396,9 @@ export class FlowWaitStore {
 			this.mutations--;
 		}
 	}
+	async hasReset(): Promise<boolean> {
+		return this.ownership.run(async () => ((await this.read(this.session)).retirementEpoch ?? 0) > 0);
+	}
 	snapshot(): Promise<FlowWaitState[]> {
 		return this.ownership.run(() =>
 			this.session.mutate(async (reader) => (await this.read(reader)).waits, BACKGROUND_CONTEXT),
