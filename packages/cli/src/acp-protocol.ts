@@ -277,11 +277,15 @@ export function replayUpdates(messages: readonly unknown[]): ReplayUpdate[] {
 	return updates;
 }
 
-export function isRejectOption(name: string): boolean {
-	return /(?:deny|reject|block|cancel|no\b)/iu.test(name);
+/** Extensions send only labels, so match Jouzu's own cancel label in the session language as well. */
+export function isRejectOption(name: string, catalog: CatalogBundle = defaultCatalog()): boolean {
+	return name === catalogText(catalog, "jouzu.cli.cua.cancel") || /(?:deny|reject|block|cancel|no\b)/iu.test(name);
 }
 
-export function selectPermissionOptions(options: readonly string[]): Array<{
+export function selectPermissionOptions(
+	options: readonly string[],
+	catalog: CatalogBundle = defaultCatalog(),
+): Array<{
 	option: PermissionOption;
 	original: string;
 }> {
@@ -290,7 +294,7 @@ export function selectPermissionOptions(options: readonly string[]): Array<{
 		option: {
 			optionId: `option-${index}`,
 			name: option,
-			kind: isRejectOption(option) ? "reject_once" : "allow_once",
+			kind: isRejectOption(option, catalog) ? "reject_once" : "allow_once",
 		},
 	}));
 }

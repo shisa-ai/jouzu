@@ -181,6 +181,11 @@ export async function runMainCli(args: string[]): Promise<void> {
 		return;
 	}
 
+	// The opt-in describes this process's own RPC input. Tools, MCP servers and nested Jouzu
+	// processes must not inherit it. The ACP branch above still passes it to its RPC child.
+	const cuaRpcUserInput = process.env.JOUZU_CUA_RPC_USER_INPUT === "1";
+	delete process.env.JOUZU_CUA_RPC_USER_INPUT;
+
 	if (parsed.kind === "catalog") {
 		if (parsed.operation === "status") {
 			const status = catalogStatus(paths, process.env, parsed.sourceId, preRuntime.catalog.bundle);
@@ -816,7 +821,7 @@ export async function runMainCli(args: string[]): Promise<void> {
 				})
 			: undefined;
 	const cua =
-		(interactiveStartup || (rpcStartup && process.env.JOUZU_CUA_RPC_USER_INPUT === "1")) &&
+		(interactiveStartup || (rpcStartup && cuaRpcUserInput)) &&
 		process.env.JOUZU_CUA === "1" &&
 		!flags.noExtensions &&
 		!flags.noMcp &&
@@ -841,6 +846,7 @@ export async function runMainCli(args: string[]): Promise<void> {
 						stateDir: paths.stateDir,
 						catalog: preRuntime.catalog.bundle,
 						offline: flags.offline || process.env.PI_OFFLINE === "1",
+						rpcUserInput: cuaRpcUserInput,
 					}),
 				),
 				createDirectToolPolicyExtension(),

@@ -249,6 +249,13 @@ async function runPrompt(message) {
 		settle("Tool finished");
 		return;
 	}
+	if (message.includes("permission-cua")) {
+		pendingPrompt = { kind: "permission" };
+		const options = JSON.parse(process.env.ACP_FAKE_CUA_OPTIONS);
+		const response = await extensionRequest("select", { title: "Desktop control", options });
+		settle(`selected:${response.cancelled ? "cancelled" : response.value}`);
+		return;
+	}
 	if (message.includes("permission-select")) {
 		pendingPrompt = { kind: "permission" };
 		const response = await extensionRequest("select", { title: "Allow command?", options: ["Allow", "Block"] });

@@ -64,6 +64,16 @@ test("RPC approval, interruption, MCP discovery and driver results reach the hos
 		assert.equal(ack.data?.disposition, "handled", JSON.stringify(ack));
 		await f.waitFor(() => status()?.state === state, state);
 	};
+	// Automation started by the agent must not count as this host's person-started input.
+	const probe = f.frames.length;
+	script.push({
+		name: "bash",
+		arguments: { command: 'echo "cua=$JOUZU_CUA input=${JOUZU_CUA_RPC_USER_INPUT-unset}"' },
+	});
+	f.send({ id: "environment", type: "prompt", message: "Print the environment" });
+	await f.waitFor(() => f.frames.slice(probe).some((frame) => frame.type === "agent_settled"), "environment");
+	const printed = f.frames.slice(probe).find((frame) => frame.type === "tool_execution_end");
+	assert.match(JSON.stringify(printed?.result), /cua=1 input=unset/);
 	for (const action of ["deny", "cancel", "pause", "approve"]) {
 		const start = f.frames.length;
 		const since = (predicate) => f.frames.slice(start).find(predicate);
@@ -75,6 +85,7 @@ test("RPC approval, interruption, MCP discovery and driver results reach the hos
 		);
 		assert.equal(dialog.method, "select", JSON.stringify(bodies.at(-1)?.messages.at(-1)));
 		assert.ok(dialog.title.includes(app));
+		assert.ok(dialog.title.includes("/cua-stop"), dialog.title);
 		await f.waitFor(() => status()?.pendingApp === app, "pending app");
 		if (action === "approve") {
 			script.push(

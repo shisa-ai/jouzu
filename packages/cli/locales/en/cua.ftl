@@ -1,6 +1,6 @@
 jouzu-cli-doctor-field-cua-runtime = Optional Cua Driver
 jouzu-cli-cua-label = Desktop control
-jouzu-cli-cua-prompt = Allow Cua Driver { $version } for this session? { $source } It can launch { $app }, list, read and capture its windows, click and type. Text and images may reach your model provider and remain in session history. Disable jouzu_cua in /mcp to stop.
+jouzu-cli-cua-prompt = Allow Cua Driver { $version } for this session? { $source } It can launch { $app }, list, read and capture its windows, click and type. Text and images may reach your model provider and remain in session history. Run /cua-stop to stop.
 jouzu-cli-cua-cached = Use the verified local copy.
 jouzu-cli-cua-download = Download { $bytes } bytes from github.com/trycua/cua.
 jouzu-cli-cua-allow = Allow for this session

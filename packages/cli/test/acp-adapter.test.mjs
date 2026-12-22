@@ -383,6 +383,24 @@ test("ACP maps select, confirm, input, and editor interactions", async (t) => {
 	assert.equal(await prompt("permission-editor"), "editor:Edited text");
 });
 
+test("ACP marks the localized desktop-control cancel option as a rejection", async (t) => {
+	for (const locale of ["en", "ja"]) {
+		const catalog = resolveCatalog(locale).bundle;
+		const options = ["cancel", "allow"].map((key) => catalog.format(`jouzu.cli.cua.${key}`));
+		const h = await harness(t, { catalog, env: { ACP_FAKE_CUA_OPTIONS: JSON.stringify(options) } });
+		const { sessionId } = await h.request("session/new", { cwd: h.cwd, mcpServers: [] });
+		await h.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "permission-cua" }] });
+		assert.deepEqual(
+			h.permissionRequests[0].options.map(({ name, kind }) => [name, kind]),
+			[
+				[options[0], "reject_once"],
+				[options[1], "allow_once"],
+			],
+			locale,
+		);
+	}
+});
+
 test("ACP renders Japanese model, reject, and form labels from the resolved catalog", async (t) => {
 	const h = await harness(t, {
 		catalog: resolveCatalog("ja").bundle,

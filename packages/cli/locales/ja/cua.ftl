@@ -1,6 +1,6 @@
 jouzu-cli-doctor-field-cua-runtime = 任意の Cua Driver
 jouzu-cli-cua-label = デスクトップ操作
-jouzu-cli-cua-prompt = このセッションで Cua Driver { $version } を許可しますか？ { $source } { $app } の起動と、そのウインドウの一覧取得、読み取り、撮影、クリック、文字入力ができます。テキストと画像はモデル提供元に送信され、セッション履歴に残る場合があります。停止するには /mcp で jouzu_cua を無効にしてください。
+jouzu-cli-cua-prompt = このセッションで Cua Driver { $version } を許可しますか？ { $source } { $app } の起動と、そのウインドウの一覧取得、読み取り、撮影、クリック、文字入力ができます。テキストと画像はモデル提供元に送信され、セッション履歴に残る場合があります。停止するには /cua-stop を実行してください。
 jouzu-cli-cua-cached = 検証済みのローカル版を使います。
 jouzu-cli-cua-download = github.com/trycua/cua から { $bytes } バイトをダウンロードします。
 jouzu-cli-cua-allow = このセッションで許可

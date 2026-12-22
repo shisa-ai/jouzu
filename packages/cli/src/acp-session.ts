@@ -621,7 +621,7 @@ export class AcpSession {
 	}
 
 	private async handleSelect(request: Extract<RpcExtensionUIRequest, { method: "select" }>): Promise<void> {
-		const mapped = selectPermissionOptions(request.options);
+		const mapped = selectPermissionOptions(request.options, this.catalog);
 		if (mapped.length === 0) {
 			await this.respondExtensionUi({ type: "extension_ui_response", id: request.id, cancelled: true });
 			return;

@@ -1,6 +1,6 @@
 jouzu-cli-doctor-field-cua-runtime = 可选的 Cua Driver
 jouzu-cli-cua-label = 桌面控制
-jouzu-cli-cua-prompt = 允许本次会话使用 Cua Driver { $version } 吗？{ $source } 它可以启动 { $app }，列出并读取其窗口、截图、点击和输入文字。文字和图片可能会发送给模型提供商并保留在会话历史中。在 /mcp 中禁用 jouzu_cua 即可停止。
+jouzu-cli-cua-prompt = 允许本次会话使用 Cua Driver { $version } 吗？{ $source } 它可以启动 { $app }，列出并读取其窗口、截图、点击和输入文字。文字和图片可能会发送给模型提供商并保留在会话历史中。运行 /cua-stop 即可停止。
 jouzu-cli-cua-cached = 使用已验证的本地副本。
 jouzu-cli-cua-download = 从 github.com/trycua/cua 下载 { $bytes } 字节。
 jouzu-cli-cua-allow = 允许本次会话使用

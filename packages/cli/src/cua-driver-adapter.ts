@@ -306,13 +306,7 @@ export function attachCuaDriver(
 	configured: () => string[],
 	stoppedSessions = new Set<string>(),
 ) {
-	const {
-		stateDir,
-		catalog,
-		inspect = inspectCuaRuntime,
-		platform = process.platform,
-		rpcUserInput = process.env.JOUZU_CUA_RPC_USER_INPUT === "1",
-	} = options;
+	const { stateDir, catalog, inspect = inspectCuaRuntime, platform = process.platform, rpcUserInput = false } = options;
 	const mac = platform === "darwin";
 	const text = (key: string, args?: Record<string, string>) => catalogText(catalog, `jouzu.cli.cua.${key}`, args);
 	let lifetime = new AbortController();

@@ -91,7 +91,7 @@ The `computer_use` tool asks before the first download or desktop access. Check 
 
 Approval allows launching the selected app, listing, reading and capturing its windows, and mouse and keyboard input. Close sensitive windows first. Text and images can reach your model provider and stay in session history. [TextGuard](textguard.md) cannot inspect pixels.
 
-Use `/mcp` to check, reconnect or disable `jouzu_cua`. The server details show the driver version and approved app. Jouzu registers it for this session without editing `mcp.json`. Start a new session to choose another app. Disconnecting does not erase history or revoke macOS permissions. If a response is missing, check the window before asking Jouzu to retry an action.
+Run `/cua-stop` to end desktop control for the session, or `/cua-pause` and `/cua-resume` to suspend it. Use `/mcp` to check or reconnect `jouzu_cua`; in the terminal, it can also disable the server. The server details show the driver version and approved app. Jouzu registers it for this session without editing `mcp.json`. Start a new session to choose another app. Disconnecting does not erase history or revoke macOS permissions. If a response is missing, check the window before asking Jouzu to retry an action.
 
 ### macOS permissions
 
@@ -101,13 +101,13 @@ Run `/cua-permissions` to reopen either setting later. Reconnect `jouzu_cua` in 
 
 ### RPC hosts
 
-An RPC host offers desktop control when it launches Jouzu with `JOUZU_CUA=1` and `JOUZU_CUA_RPC_USER_INPUT=1` in `--mode rpc`. Set the second variable only if the host sends prompts, steers and follow-ups exclusively from a person. Jouzu cannot distinguish a script from a person on the same RPC connection. Run automation in a separate process without this opt-in. Jouzu rejects flow messages, extension input and mixed input sources for desktop control. Approval prompts use the RPC `extension_ui_request` `select` method.
+An RPC host offers desktop control when it launches Jouzu with `JOUZU_CUA=1` and `JOUZU_CUA_RPC_USER_INPUT=1` in `--mode rpc`. Set the second variable only if the host sends prompts, steers and follow-ups exclusively from a person. Jouzu cannot distinguish a script from a person on the same RPC connection. Run automation in a separate process without this opt-in. Jouzu removes the variable from its own environment at startup, so commands, MCP servers and nested Jouzu processes do not inherit it. Jouzu rejects flow messages, extension input and mixed input sources for desktop control. Approval prompts use the RPC `extension_ui_request` `select` method. RPC has no message that withdraws a prompt: close an open approval dialog when `state` leaves `pending`, for example after `/cua-pause` or `/cua-stop`. Jouzu ignores a later answer.
 
 The runtime publishes desktop-control state as JSON under the `jouzu-cua` status key through `setStatus`. The payload carries `version` (`1`), `state` (`available`, `pending`, `active`, `paused`, or `stopped`), `pendingApp` while an app awaits approval, `grant` while active or paused (`app`, `driverVersion`, `grantedAt`, `expiresAt` 8 hours after the grant, `idleExpiresAt` 30 minutes after the last desktop-control tool call), `permissions` after a `check_permissions` result (`accessibility`, `screenRecording`, optional `inputMonitoring`, `checkedAt`), and `activity` for the latest desktop-control tool call (`tool`, optional `effect` of `confirmed`, `partial`, `unverifiable`, `suspected_noop`, or `refused`, and `at`).
 
 When either deadline passes, Jouzu disconnects the driver and requires fresh approval. Pausing or reconnecting does not extend the deadlines.
 
-Send `/cua-pause` to unregister `jouzu_cua` without discarding the session grant; `/cua-resume` registers it again. `/cua-stop` revokes the grant and disconnects `jouzu_cua` for the rest of the session. `/cua-permissions` runs the macOS permission setup. RPC clients send these as prompts; each is handled as an extension command without a model turn. ACP hosts that opt in receive the same state as `_jouzu/status` notifications.
+Send `/cua-pause` to unregister `jouzu_cua` without discarding the session grant; `/cua-resume` registers it again. `/cua-stop` revokes the grant and disconnects `jouzu_cua` for the rest of the session in the current Jouzu process. Resuming the session in a new process, including through ACP `session/load`, makes desktop control available again, with fresh approval required. `/cua-permissions` runs the macOS permission setup. RPC clients send these as prompts; each is handled as an extension command without a model turn. ACP hosts that opt in receive the same state as `_jouzu/status` notifications.
 
 ## Goals and loops
 
