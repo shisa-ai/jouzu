@@ -23,7 +23,7 @@
 		},
 		{
 			"path": "upstream/pi-content-policy/patch.lock.json",
-			"sha256": "a5f1521bfebac3175038a121c91e671dce2b59b6147ee29d20b8f9529eb98ee4"
+			"sha256": "133d7159efa7bf7ea6bdd6ee1e14c07a83c7cd36e99592c33bb6a5590d785553"
 		},
 		{
 			"path": "upstream/pi-flow-control/patch.lock.json",

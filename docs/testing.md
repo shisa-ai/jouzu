@@ -210,7 +210,7 @@ These checks establish transport and storage preservation for those transitions.
 
 ### Disk-full recovery
 
-`packages/cli/test/flow-disk-full.test.mjs` fills a real filesystem instead of injecting errors. It mounts a 32 MB tmpfs in a private user and mount namespace, so it needs no root and cannot affect other filesystems. The cases fill the disk before a message, during a reply, and after a tool call, with different amounts of space left. After space is freed, `/flow clear` and one new message must work, both in the same session and after a restart, without a torn history record or a replayed request.
+`packages/cli/test/flow-disk-full.test.mjs` fills a real filesystem instead of injecting errors. It mounts a 32 MB tmpfs in a private user and mount namespace, so it needs no root and cannot affect other filesystems. The cases fill the disk before a message, during a reply, and after a tool call, with different amounts of space left. After space is freed, `/flow clear` and one new message must work, both in the same session and after a restart, without a torn history record or a replayed request. Opening an old-format session on a full disk must leave its transcript unchanged.
 
 ```bash
 npm run test:node -- packages/cli/test/flow-disk-full.test.mjs

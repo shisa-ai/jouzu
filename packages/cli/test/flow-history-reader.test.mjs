@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
 import fs, { appendFileSync, existsSync } from "node:fs";
-import { appendFile, mkdtemp, readFile, rename, rm, stat, truncate, writeFile } from "node:fs/promises";
+import {
+	appendFile,
+	chmod,
+	lstat,
+	mkdtemp,
+	readFile,
+	rename,
+	rm,
+	stat,
+	symlink,
+	truncate,
+	writeFile,
+} from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -214,6 +226,20 @@ test("a torn first history write is removed so the next entry can create the fil
 	assert.equal(existsSync(manager.getSessionFile()), false);
 	const user = manager.appendMessage(message);
 	assert.equal((await verifyPiHistoryEntry(manager, user)).kind, "persisted");
+});
+
+test("a history rewrite keeps the file's mode and symbolic link", {
+	skip: process.platform === "win32" && "POSIX modes and unprivileged symbolic links",
+}, async (t) => {
+	const { manager, first, path } = await fixture(t);
+	const target = `${path}.target`;
+	await rename(path, target);
+	await chmod(target, 0o600);
+	await symlink(target, path);
+	manager._rewriteFile();
+	assert.ok((await lstat(path)).isSymbolicLink());
+	assert.equal((await stat(target)).mode & 0o777, 0o600);
+	assert.equal((await verifyPiHistoryEntry(manager, first)).kind, "persisted");
 });
 
 test("concurrent batch readers do not double-count new records", async (t) => {

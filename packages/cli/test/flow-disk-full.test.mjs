@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { mkdtempSync, rmdirSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -116,6 +116,33 @@ function defineCases(directory) {
 					assertSentOnce(reopened, 0, "Fourth turn");
 					assert.deepEqual(reopened.errors, []);
 				});
+	for (const reserve of [0, 4096])
+		test(`an old-format session survives a full disk during its upgrade, ${reserve} bytes left`, async (t) => {
+			const sessions = join(directory, `upgrade-${reserve}`);
+			await mkdir(sessions);
+			const path = join(sessions, "old.jsonl");
+			// Version 1 entries have no ids, so the upgraded file is larger than the original.
+			const timestamp = "2025-01-01T00:00:00.000Z";
+			const entries = Array.from({ length: 400 }, (_, index) => ({
+				type: "message",
+				timestamp,
+				message: { role: "user", content: `Message ${index}`, timestamp: index },
+			}));
+			const header = { type: "session", id: "old-session", timestamp, cwd: directory };
+			const original = [header, ...entries].map((entry) => `${JSON.stringify(entry)}\n`).join("");
+			await writeFile(path, original);
+			let release = fillDisk(directory, reserve);
+			t.after(() => release?.());
+			assert.throws(() => SessionManager.open(path), { code: "ENOSPC" });
+			assert.equal(await readFile(path, "utf8"), original, "the transcript is unchanged");
+			assert.deepEqual(await readdir(sessions), ["old.jsonl"], "no temporary file remains");
+			release();
+			release = undefined;
+			assert.equal(SessionManager.open(path).getEntries().length, entries.length);
+			assert.equal(JSON.parse((await readFile(path, "utf8")).split("\n")[0]).version, 3);
+			await assertHistoryIntact(path);
+			assert.deepEqual(await readdir(sessions), ["old.jsonl"]);
+		});
 	test("the sweep made writes fail at every point", () => {
 		assert.deepEqual([...failures.keys()].sort(), ["after a tool call", "before the message", "during the reply"]);
 	});

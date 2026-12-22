@@ -332,6 +332,41 @@ async function buildSessionInfosWithConcurrency(files, onLoaded, signal, openCac
                 throw error;
             }`,
 		);
+		// Replace an existing transcript only with a complete copy, so a failed rewrite cannot lose it.
+		change("mkdirSync, openSync,", "fsyncSync, mkdirSync, openSync,");
+		change("readSync, statSync,", "readSync, realpathSync, renameSync, statSync,");
+		change(
+			`        const fd = openSync(this.sessionFile, "w");
+        try {
+            for (const entry of this.fileEntries) {
+                writeFileSync(fd, \`\${JSON.stringify(entry)}\\n\`);
+            }
+        }
+        finally {
+            closeSync(fd);
+        }`,
+			`        const existing = statSync(this.sessionFile, { throwIfNoEntry: false });
+        const target = existing ? realpathSync(this.sessionFile) : this.sessionFile;
+        // Session discovery reads only .jsonl files, so an interrupted copy is never listed.
+        const temporary = \`\${target}.\${randomUUID()}.tmp\`;
+        const fd = openSync(temporary, "wx", existing ? existing.mode & 0o777 : 0o666);
+        try {
+            try {
+                for (const entry of this.fileEntries) {
+                    writeFileSync(fd, \`\${JSON.stringify(entry)}\\n\`);
+                }
+                fsyncSync(fd);
+            }
+            finally {
+                closeSync(fd);
+            }
+            renameSync(temporary, target);
+        }
+        catch (error) {
+            try { unlinkSync(temporary); } catch {}
+            throw error;
+        }`,
+		);
 		// Observe every persistence boundary, including rewrites and failed/partial writes.
 		// Consumers may reuse a verified prefix only across these known writer operations.
 		for (const [method, args, call, kind] of [
