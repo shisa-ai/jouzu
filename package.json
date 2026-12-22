@@ -42,7 +42,7 @@
 		"check:python": "uvx --from twine twine check dist/python/*",
 		"release:metadata": "node scripts/check-release-metadata.mjs",
 		"release:check:candidate": "npm run build && npm run check:static && npm test && npm run pack:check && npm run test:packed && npm run test:auto-update && npm run build:python && npm run check:python",
-		"pi:check": "node scripts/apply-pi-content-policy.mjs --check && node scripts/apply-pi-path-utils.mjs --check && node scripts/apply-pi-terminal-clipboard.mjs --check && node scripts/pi-upstream.mjs check && node scripts/run-tests.mjs scripts/pi-content-policy.test.mjs scripts/pi-print-settle.test.mjs scripts/pi-user-input-binding.test.mjs scripts/pi-flow-control.test.mjs scripts/pi-flow-ingress.test.mjs scripts/pi-flow-ingress-dispositions.test.mjs scripts/pi-flow-rpc.test.mjs scripts/pi-flow-rpc-drain.test.mjs scripts/pi-flow-rpc-responses.test.mjs scripts/pi-flow-rpc-shutdown.test.mjs scripts/pi-path-utils.test.mjs scripts/pi-provider-receipts.test.mjs scripts/pi-retry-policy.test.mjs scripts/pi-upstream.test.mjs scripts/code-previews.test.mjs",
+		"pi:check": "node scripts/apply-pi-content-policy.mjs --check && node scripts/apply-pi-terminal-clipboard.mjs --check && node scripts/pi-upstream.mjs check && node scripts/run-tests.mjs scripts/pi-content-policy.test.mjs scripts/pi-print-settle.test.mjs scripts/pi-user-input-binding.test.mjs scripts/pi-flow-control.test.mjs scripts/pi-flow-ingress.test.mjs scripts/pi-flow-ingress-dispositions.test.mjs scripts/pi-flow-rpc.test.mjs scripts/pi-flow-rpc-drain.test.mjs scripts/pi-flow-rpc-responses.test.mjs scripts/pi-flow-rpc-shutdown.test.mjs scripts/pi-path-utils.test.mjs scripts/pi-provider-receipts.test.mjs scripts/pi-retry-policy.test.mjs scripts/pi-upstream.test.mjs scripts/code-previews.test.mjs",
 		"pi:check:online": "node scripts/pi-upstream.mjs check --online && node scripts/pi-upstream.mjs latest --require-latest",
 		"pi:latest": "node scripts/pi-upstream.mjs latest",
 		"pi:update": "node scripts/pi-upstream.mjs update",
@@ -54,7 +54,6 @@
 		"cross-spawn": "7.1.2",
 		"fast-uri": "3.1.9",
 		"ip-address": "10.7.7",
-		"minimatch": "11.0.12",
 		"semver": "7.8.6",
 		"undici": "8.14.0",
 		"zod": "4.6.7"
@@ -62,12 +61,12 @@
 	"devDependencies": {
 		"@biomejs/biome": "2.6.9",
 		"@fluent/syntax": "0.19.0",
-		"@earendil-works/pi-coding-agent": "1.10.0",
-		"@earendil-works/pi-tui": "1.10.0",
+		"@earendil-works/pi-coding-agent": "1.11.0",
+		"@earendil-works/pi-tui": "1.11.0",
 		"@types/node": "24.19.4",
 		"@types/ws": "8.18.2",
 		"typescript": "6.0.3",
-		"@earendil-works/pi-agent-core": "1.10.0",
-		"@earendil-works/pi-ai": "1.10.0"
+		"@earendil-works/pi-agent-core": "1.11.0",
+		"@earendil-works/pi-ai": "1.11.0"
 	}
 }

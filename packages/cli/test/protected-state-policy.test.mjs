@@ -43,7 +43,6 @@ test("file tools cannot change TextGuard or flow-control records, by any spellin
 		join(f.state, "flow", "branch", "sessions", "flow", "journal.jsonl"),
 		join(f.state, "subagents", "parent", "run", "flow", "branch", "schema.json"),
 		join(f.state, "subagents", "parent", "run", "textguard-scans.json"),
-		`@${f.approvals}`,
 		"../../home/cache/textguard/approvals.json",
 		pathToFileURL(f.approvals).href,
 	]) {
@@ -100,6 +99,7 @@ test("every other write stays allowed, in and out of the state and cache folders
 		join(f.state, "subagents", "parent", "run", ".multiloop", "notes.md"),
 		join(f.state, "..", "textguard", "notes.md"),
 		"file://remote-host/not-a-local-path",
+		`@${f.approvals}`,
 		"",
 	])
 		f.allowed(path);

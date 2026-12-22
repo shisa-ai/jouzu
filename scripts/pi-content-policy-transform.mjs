@@ -589,12 +589,9 @@ export interface SessionInfo {`,
 		const end = text.lastIndexOf("\n}");
 		if (start < 0 || end < start) throw new Error("Pi main flow lifecycle boundary is missing.");
 		let body = text.slice(start, end);
-		body = replace(
-			body,
-			"        process.exit(0);",
-			"        if (options?.flowIngressFactory) await runtime.session.dispose();\n        process.exit(0);",
-			2,
-		);
+		if (body.includes("        process.exit(0);")) {
+			throw new Error("Pi main flow lifecycle has an unreviewed exit(0); wrap it with session disposal");
+		}
 		body = replace(
 			body,
 			"        process.exit(1);",

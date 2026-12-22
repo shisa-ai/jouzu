@@ -215,7 +215,11 @@ test("code previews resolution keeps mutation paths exact and never selects an A
 	await writeFile(exactExisting, "exact existing");
 	await writeFile(join(asciiProject, "existing.txt"), "normalized existing");
 	assert.equal(resolvePreviewPath(exactExisting, temp), exactExisting, "an existing exact file must still win");
-	assert.equal(resolvePreviewPath(`@${relativeName}`, project), join(project, relativeName), "@ stripping must stay");
+	assert.equal(
+		resolvePreviewPath(`@${relativeName}`, project),
+		join(project, `@${relativeName}`),
+		"a leading @ must stay part of the path",
+	);
 	assert.equal(resolvePreviewPath("~", temp), homedir(), "~ expansion must stay");
 });
 

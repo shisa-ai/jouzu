@@ -41,7 +41,7 @@ export async function bundlePiDependencies(cli) {
 		await bundle(
 			owner,
 			"@earendil-works/pi-schema",
-			"1.10.0",
+			"1.11.0",
 			["./dist/index.js", "./dist/formats/index.js"],
 			["dist/index.js", "dist/formats/index.js", "chunk-*.js", "THIRD_PARTY_NOTICES", "CHANGELOG.md"],
 		);

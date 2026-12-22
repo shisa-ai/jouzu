@@ -114,6 +114,10 @@ export const PI_SETTINGS_ITEM_IDS: Readonly<
 		labelId: "jouzu.cli.piUi.settings.mermaidRendering.label",
 		descriptionId: "jouzu.cli.piUi.settings.mermaidRendering.description",
 	},
+	"show-link-urls": {
+		labelId: "jouzu.cli.piUi.settings.showLinkUrls.label",
+		descriptionId: "jouzu.cli.piUi.settings.showLinkUrls.description",
+	},
 	notices: {
 		labelId: "jouzu.cli.piUi.settings.notices.label",
 		descriptionId: "jouzu.cli.piUi.settings.notices.description",

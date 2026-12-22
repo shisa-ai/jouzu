@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -251,10 +252,17 @@ await main(${JSON.stringify(args)}, {
 			);
 			child.stdin.end();
 		});
-		assert.deepEqual(
-			(await readFile(log, "utf8")).trim().split("\n").map(JSON.parse),
-			mode === "help" ? ["factory", "attach", "dispose"] : ["factory", "attach", "submit", "dispose"],
-		);
+		if (mode === "help") {
+			// Pi handles --help before it creates a session, so there is no flow ingress to attach or dispose.
+			assert.equal(existsSync(log), false, "help must not create a flow ingress");
+			return;
+		}
+		assert.deepEqual((await readFile(log, "utf8")).trim().split("\n").map(JSON.parse), [
+			"factory",
+			"attach",
+			"submit",
+			"dispose",
+		]);
 	});
 
 test("every AgentSession send API can be retained without native queue, history, or provider writes", async (t) => {

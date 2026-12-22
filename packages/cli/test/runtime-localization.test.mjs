@@ -285,7 +285,7 @@ test("withPiUiLocalization localizes Pi /settings, submenus, and selector compon
 			assert.match(renderedThinking, /思考レベル/u);
 			assert.match(renderedThinking, /✓ 中/u);
 			assert.doesNotMatch(renderedThinking, /\bmedium\b|\bhigh\b/u);
-			assert.match(renderedThinking, /標準の推論（約 8k トークン） · 既定/u);
+			assert.match(renderedThinking, /標準の推論 · 既定/u);
 
 			// TrustSelectorComponent (/trust)
 			const trust = new TrustSelectorComponent({

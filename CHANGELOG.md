@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Update the embedded Pi runtime to 1.11.0. File tools keep leading `@` and Unicode spaces in paths; `/settings` adds Show link URLs; thinking-level descriptions no longer show token budgets; `models.json` accepts decision and image models; Claude Opus 5.6 and Sonnet 5.6 are available on Anthropic. Long transcripts and prompts redraw faster. See [Pi update review](docs/PI-UPDATES.md).
+
 ## 0.3.0 - 2026-12-18
 
 ### Added

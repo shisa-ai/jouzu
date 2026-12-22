@@ -1,23 +1,23 @@
 {
 	"schemaVersion": 1,
 	"package": "@earendil-works/pi-agent-core",
-	"version": "1.10.0",
+	"version": "1.11.0",
 	"files": {
 		"dist/agent.js": {
-			"before": "f45ae001e2b14fced8ae151f0a00303b5fbdb5fc4b25418d45de6a5546f48a8c",
-			"after": "9dc9025ea8e2804983ca5bf1b9d4cbd28db2cab6edc2ba57307cd9f4c72a8272"
+			"before": "391255bcabfbdc8427c18a3a0ac313466282d1cebc966d83a224594db1eb3a5c",
+			"after": "b8d876013b1ddbd655b511a60c7ab602170319fce05bd0ceae90cd6da7363639"
 		},
 		"dist/agent-loop.js": {
-			"before": "804c6b15e67f265cb1fe5f09b4e0c7a3fd502e3e5f086ae0378ca6864436b75e",
-			"after": "ca4478b05f82ba01050ef8bfa87361d6fe4cba5402149404f91f0b5292e44c5b"
+			"before": "34fb3d04548ac39260162abac40ff6d2f5f1be0022b28f08f9bb184281c97e0c",
+			"after": "59fc8a89741e66ed7c2a583d41d28bcebb78aacae87bd22e22de2b1d5bd76866"
 		},
 		"dist/agent.d.ts": {
-			"before": "05968f90cf20eec86cfd352c6a87dff94f7e177d8579c3864697e8a7bb773ace",
-			"after": "2bdbb70277525d73f1d992563f1aa0ab8848b504b2a8d5bc044e81d90971c83b"
+			"before": "9bba850745e5ed8d2b03ad88753dd0fd56aaaae244829ae980f5e81e5401d401",
+			"after": "e75fc133a44f48a8bae06d13bba29c17263865b36d2f70c54f34dbf37ce1b4eb"
 		},
 		"dist/types.d.ts": {
-			"before": "dbdda5a3f7d873b07c9aa0502ab165672d898c9114767a95c28e987daab0075d",
-			"after": "447a212ae28fe9e2691a21acb2fa3ee64c49fc361a81e3c529cfc93ff97502e2"
+			"before": "2bcfe68a4bd7364fd47a98a734b6dfb5777fec2355b54caf32139813c36d1d51",
+			"after": "2fcd46264849c9da91a6b1ab5466a57e66498f85c014fb6c59bf8d63a1988946"
 		}
 	},
 	"types": "d36f2353a97ebd6fe66e7a479b5ee1da8ae76f2934e5193ce8df06300e80e55c"

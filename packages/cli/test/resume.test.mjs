@@ -132,7 +132,7 @@ test("the install-change warning renders the Jouzu command before terminal wrapp
 		const sessionManager = SessionManager.create(process.cwd(), root, {id:'${sessionId}'});
 		sessionManager.appendMessage({role:'user', content:'saved turn', timestamp:Date.now()});
 		process.stdout.isTTY = true;
-		writeFileSync('package.json', JSON.stringify({version:'1.10.0'}));
+		writeFileSync('package.json', JSON.stringify({version:'1.11.0'}));
 		const children = [];
 		const mode = {sessionManager, ui:{requestRender(){}}, chatContainer:{addChild(c){children.push(c)}},
 			showWarning(text){InteractiveMode.prototype.showWarning.call(this,text)}};
@@ -151,7 +151,7 @@ test("the install-change warning renders the Jouzu command before terminal wrapp
 	});
 	assert.ifError(result.error);
 	assert.equal(result.status, 0, result.stderr);
-	assert.match(result.stdout, /updated to 1\.10\.0/);
+	assert.match(result.stdout, /updated to 1\.11\.0/);
 	assert.ok(result.stdout.replace(/\s+/g, " ").includes(`jz --session ${sessionId}`), result.stdout);
 	assert.doesNotMatch(result.stdout, /--session-dir|--agent-dir|pi --session/);
 });

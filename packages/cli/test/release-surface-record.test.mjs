@@ -77,9 +77,9 @@ test("gives every release extension a versioned display entry point without rewr
 
 test("records the inspected Pi provenance and flags version changes for reinspection", () => {
 	assert.deepEqual(RELEASE_SURFACE_PI_PROVENANCE, {
-		version: "1.10.0",
-		tag: "v1.10.0",
-		commit: "23b38e60d3506a7fefc2b31db65e680f4d7a8350",
+		version: "1.11.0",
+		tag: "v1.11.0",
+		commit: "968e93846beaa5c881d32ed95dd8b7be072e323f",
 	});
 	const pi = RELEASE_SURFACES.filter((candidate) => candidate.owner === "pi");
 	for (const surface of pi) {

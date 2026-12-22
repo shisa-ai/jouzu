@@ -1,34 +1,14 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { test } from "node:test";
-import { applyPathUtils } from "./apply-pi-path-utils.mjs";
 
 const IDEOGRAPHIC_SPACE = "\u3000";
 const NO_BREAK_SPACE = "\u00A0";
-const packageRoots = [
-	resolve("node_modules/@earendil-works/pi-coding-agent"),
-	resolve("packages/cli/node_modules/@earendil-works/pi-coding-agent"),
-];
-
-test("path deviation locks exact bytes and both installed host trees are idempotent", async () => {
-	const pin = JSON.parse(await readFile(new URL("../upstream/pi.lock.json", import.meta.url)));
-	const bytes = await readFile(new URL("../upstream/pi-path-utils/patch.lock.json", import.meta.url));
-	assert.deepEqual(
-		pin.deviations.filter((item) => item.path === "upstream/pi-path-utils/patch.lock.json"),
-		[{ path: "upstream/pi-path-utils/patch.lock.json", sha256: createHash("sha256").update(bytes).digest("hex") }],
-	);
-	for (const packageRoot of packageRoots) {
-		assert.equal(await applyPathUtils(packageRoot, true), 0);
-		assert.equal(await applyPathUtils(packageRoot), 0);
-	}
-});
 
 test("file tools preserve an exact cwd and filename containing U+3000", async (t) => {
-	assert.equal(await applyPathUtils(packageRoots[0]), 0);
 	const { createEditTool, createLsTool, createReadTool, createWriteTool } = await import(
 		"@earendil-works/pi-coding-agent"
 	);
@@ -85,8 +65,7 @@ test("file tools preserve an exact cwd and filename containing U+3000", async (t
 	assert.match(listing, /相対-結果\.txt/);
 });
 
-test("write and edit never mutate an existing ASCII-space sibling", async (t) => {
-	assert.equal(await applyPathUtils(packageRoots[0]), 0);
+test("write creates the exact path while edit reports and uses an existing normalized spelling", async (t) => {
 	const { createEditTool, createWriteTool } = await import("@earendil-works/pi-coding-agent");
 	const temp = await mkdtemp(join(tmpdir(), "jouzu-path-utils-exact-"));
 	t.after(() => rm(temp, { recursive: true, force: true }));
@@ -108,25 +87,33 @@ test("write and edit never mutate an existing ASCII-space sibling", async (t) =>
 
 	const edit = createEditTool(temp);
 	await writeFile(join(temp, "edit file.txt"), "relative edit sentinel");
-	await assert.rejects(
-		call(edit, { path: `edit${IDEOGRAPHIC_SPACE}file.txt`, edits: [{ oldText: "sentinel", newText: "changed" }] }),
-		/Could not edit file/,
-	);
-	assert.equal(await readFile(join(temp, "edit file.txt"), "utf8"), "relative edit sentinel");
+	const relativeFallback = await call(edit, {
+		path: `edit${IDEOGRAPHIC_SPACE}file.txt`,
+		edits: [{ oldText: "sentinel", newText: "changed" }],
+	});
+	assert.match(relativeFallback.content[0].text, /edit file\.txt/);
+	assert.equal(await readFile(join(temp, "edit file.txt"), "utf8"), "relative edit changed");
 	assert.equal(existsSync(join(temp, `edit${IDEOGRAPHIC_SPACE}file.txt`)), false);
 
 	const absoluteEdit = join(temp, `edit${IDEOGRAPHIC_SPACE}absolute.txt`);
 	await writeFile(join(temp, "edit absolute.txt"), "absolute edit sentinel");
-	await assert.rejects(
-		call(edit, { path: absoluteEdit, edits: [{ oldText: "sentinel", newText: "changed" }] }),
-		/Could not edit file/,
-	);
-	assert.equal(await readFile(join(temp, "edit absolute.txt"), "utf8"), "absolute edit sentinel");
+	const absoluteFallback = await call(edit, {
+		path: absoluteEdit,
+		edits: [{ oldText: "sentinel", newText: "changed" }],
+	});
+	assert.match(absoluteFallback.content[0].text, /edit absolute\.txt/);
+	assert.equal(await readFile(join(temp, "edit absolute.txt"), "utf8"), "absolute edit changed");
 	assert.equal(existsSync(absoluteEdit), false);
+
+	const exactExisting = join(temp, `edit${IDEOGRAPHIC_SPACE}exact.txt`);
+	await writeFile(exactExisting, "exact sentinel");
+	await writeFile(join(temp, "edit exact.txt"), "normalized sentinel");
+	await call(edit, { path: exactExisting, edits: [{ oldText: "sentinel", newText: "changed" }] });
+	assert.equal(await readFile(exactExisting, "utf8"), "exact changed");
+	assert.equal(await readFile(join(temp, "edit exact.txt"), "utf8"), "normalized sentinel");
 });
 
 test("read-only unicode-space fallback resolves an existing normalized path", async (t) => {
-	assert.equal(await applyPathUtils(packageRoots[0]), 0);
 	const { createReadTool } = await import("@earendil-works/pi-coding-agent");
 	const temp = await mkdtemp(join(tmpdir(), "jouzu-path-utils-fallback-"));
 	t.after(() => rm(temp, { recursive: true, force: true }));
@@ -148,20 +135,21 @@ test("read-only unicode-space fallback resolves an existing normalized path", as
 	assert.equal(absolute.content[0].text, "legacy");
 });
 
-test("unrecognized bytes are refused without overwriting them", async (t) => {
-	const directory = await mkdtemp(join(tmpdir(), "jouzu-path-utils-patch-"));
-	t.after(() => rm(directory, { recursive: true, force: true }));
-	const packageRoot = join(directory, "node_modules/@earendil-works/pi-coding-agent");
-	await mkdir(join(packageRoot, "dist/core/tools"), { recursive: true });
-	await writeFile(
-		join(packageRoot, "package.json"),
-		JSON.stringify({
-			name: "@earendil-works/pi-coding-agent",
-			version: JSON.parse(await readFile(new URL("../upstream/pi-path-utils/patch.lock.json", import.meta.url)))
-				.version,
-		}),
-	);
-	await writeFile(join(packageRoot, "dist/core/tools/path-utils.js"), "unrecognized");
-	await assert.rejects(applyPathUtils(packageRoot), /hash mismatch/);
-	assert.equal(await readFile(join(packageRoot, "dist/core/tools/path-utils.js"), "utf8"), "unrecognized");
+test("file tools keep a leading @ in paths", async (t) => {
+	const { createEditTool, createReadTool, createWriteTool } = await import("@earendil-works/pi-coding-agent");
+	const temp = await mkdtemp(join(tmpdir(), "jouzu-path-utils-at-"));
+	t.after(() => rm(temp, { recursive: true, force: true }));
+	const ctx = { cwd: temp };
+	const call = (tool, args) => tool.execute("call", args, undefined, undefined, ctx);
+	const path = "@types/global.d.ts";
+
+	await call(createWriteTool(temp), { path, content: "export type Fixture = string;\n" });
+	assert.equal(await readFile(join(temp, "@types", "global.d.ts"), "utf8"), "export type Fixture = string;\n");
+	assert.equal(existsSync(join(temp, "types")), false, "write dropped the leading @");
+	assert.equal((await call(createReadTool(temp), { path })).content[0].text, "export type Fixture = string;\n");
+	await call(createEditTool(temp), {
+		path,
+		edits: [{ oldText: "string", newText: "number" }],
+	});
+	assert.equal(await readFile(join(temp, "@types", "global.d.ts"), "utf8"), "export type Fixture = number;\n");
 });

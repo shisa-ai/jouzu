@@ -314,11 +314,11 @@ async function assertPackedPdf(pdfRequire) {
 }
 
 /**
- * Run the packed CLI's actual write and edit tools through a loopback provider and prove an
- * absent U+3000 path stays exact: the write creates the exact file without touching an
- * existing ASCII-space sibling sentinel, and the missing edit fails without mutating it.
- * The runtime write route is the bundled pi-code-previews override, so a source-only Pi
- * import cannot cover this regression.
+ * Run the packed CLI's actual write and edit tools through a loopback provider. A write to an
+ * absent U+3000 path creates the exact file without touching an existing ASCII-space sibling
+ * sentinel. An edit of an absent U+3000 path uses the existing sibling, reports that spelling,
+ * and does not create the exact file. The runtime write route is the bundled pi-code-previews
+ * override, so a source-only Pi import cannot cover this regression.
  */
 async function assertPackedUnicodePaths(installedCli, temp) {
 	const expected = "日本語のツール確認\n完了 🦁";
@@ -462,10 +462,10 @@ async function assertPackedUnicodePaths(installedCli, temp) {
 		assert.equal(readFileSync(resolve(project, relativePath), "utf8"), expected);
 		assert.equal(readFileSync(absoluteSentinel, "utf8"), "absolute sentinel");
 		assert.equal(readFileSync(relativeSentinel, "utf8"), "relative sentinel");
-		assert.equal(readFileSync(editSentinel, "utf8"), "edit sentinel");
+		assert.equal(readFileSync(editSentinel, "utf8"), "changed");
 		const edits = events.filter((event) => event.type === "tool_execution_end" && event.toolName === "edit");
 		assert.equal(edits.length, 1, "packed unicode path smoke did not run the edit probe");
-		assert.equal(edits[0].isError, true, "a missing U+3000 edit must fail");
+		assert.equal(edits[0].isError, false, "the existing ASCII-space sibling must accept the edit");
 		assert.equal(existsSync(editPath), false, "a missing U+3000 edit must not create the exact file");
 	} finally {
 		await new Promise((done) => server.close(done));

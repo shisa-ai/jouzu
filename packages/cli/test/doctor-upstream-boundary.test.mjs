@@ -105,7 +105,7 @@ test("doctor shows the support stage and the upstream boundary counts in both lo
 	}
 });
 
-test("doctor marks the Pi 1.10 surface inspection stale for a different runtime", () => {
+test("doctor marks the Pi 1.11 surface inspection stale for a different runtime", () => {
 	const root = mkdtempSync(join(tmpdir(), "jouzu-doctor-surface-recheck-"));
 	try {
 		const current = context(root);
@@ -115,7 +115,7 @@ test("doctor marks the Pi 1.10 surface inspection stale for a different runtime"
 		const before = JSON.stringify(report);
 		assert.match(
 			flat(formatDoctorReport(report, RENDER)),
-			/inspected against Pi 1\.10\.0, not the running Pi 1\.4\.0/u,
+			/inspected against Pi 1\.11\.0, not the running Pi 1\.4\.0/u,
 		);
 		assert.match(flat(formatDoctorReport(report, { ...RENDER, catalog: loadCatalog("ja") })), /Pi 1\.4\.0 では未確認/u);
 		assert.equal(JSON.stringify(report), before);

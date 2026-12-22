@@ -87,6 +87,13 @@ Review all generated manifest and lock changes before qualification. Run focused
 
 ## Update log
 
+### Pi 1.11.0
+
+- **Provenance:** The npm tarball matches the registry SHA-512 and build attestation. The attestation and Git tag `v1.11.0` identify `968e93846beaa5c881d32ed95dd8b7be072e323f`. npm reports no separate `gitHead`.
+- **Dependencies:** The embedded runtime and schema packages use 1.11.0. Pi Server and Protocol stay at 1.1.0. Pi pins minimatch 11.0.13, so Jouzu retires its 11.0.12 override; the semver 7.8.6 and undici 8.14.0 overrides stay. css-what 8.1.0 and the Hono packages are unchanged. The Node minimum and native package set are unchanged.
+- **Integration:** Pi now resolves file-tool paths as written, keeps leading `@`, and preserves Unicode-space read and edit fallbacks, so Jouzu retires the `pi-path-utils` deviation; nine deviations remain. Pi handles `--help` and `--list-models` before creating a session, so the main lifecycle transform wraps only exits after runtime creation. The content-policy, flow-control, provider-receipts and clipboard transforms still apply. `closeModelsStores` remains because `ModelRuntime.dispose()` waits for credential writes, not models-store lock operations. The new decision and image model catalog APIs need no Jouzu transform.
+- **Interface:** Pi removes token-budget text from thinking-level descriptions and adds the `markdown.showLinkUrls` setting. Jouzu updates its thinking-level descriptions and adds `show-link-urls` to the localized settings catalog in all four locales. The compaction history notice, Markdown link rendering and Radius billing labels remain Pi-owned surfaces; the surface record names Pi 1.11.0. These changes add no localization hook or default keybinding.
+
 ### Pi 1.10.0
 
 - **Provenance:** The npm tarball matches the registry SHA-512 and build attestation. The attestation and Git tag `v1.10.0` identify `23b38e60d3506a7fefc2b31db65e680f4d7a8350`. npm reports no separate `gitHead`.
