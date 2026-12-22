@@ -9,6 +9,12 @@ import { verifyPiHistoryEntries } from "./pi-history-receipts.js";
 import { FlowLedgerError } from "./receipt-ledger.js";
 import type { FlowNativeInput, FlowSubmissionStore } from "./submission-store.js";
 
+export class TranscriptMismatchError extends FlowLedgerError {
+	constructor() {
+		super("identity", "Live context differs from Pi's transcript reconstruction.");
+	}
+}
+
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 type Source = Omit<NativeRequestSource, "index">;
 interface MemoryReceipt {
@@ -104,8 +110,7 @@ export async function recoverNativeSources(
 	// Pi timestamps a custom transcript entry separately from its live message.
 	// Compare every other field, then retain the exact live object and bytes.
 	const comparable = (message: AgentMessage) => (message.role === "custom" ? { ...message, timestamp: 0 } : message);
-	if (!isDeepStrictEqual(messages.map(comparable), live.map(comparable)))
-		throw new FlowLedgerError("identity", "Live context differs from Pi's transcript reconstruction.");
+	if (!isDeepStrictEqual(messages.map(comparable), live.map(comparable))) throw new TranscriptMismatchError();
 	const memoryReceipts = memorySourceReceipts(manager);
 	const records = await store.snapshot();
 	assertCurrent();

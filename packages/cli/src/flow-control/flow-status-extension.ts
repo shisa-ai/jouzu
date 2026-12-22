@@ -18,6 +18,7 @@ import { styleFlowReport } from "./flow-report-style.js";
 import { type FlowUnaccountableWork, formatFlowStatus, projectFlowStatus } from "./flow-status.js";
 import { captureFlowStatusContext, flowDisplayText, FlowStatusMessageId as Id } from "./flow-status-context.js";
 import { nativeHoldHash, nativeHoldPending } from "./native-request-store.js";
+import { TranscriptMismatchError } from "./pi-native-source-recovery.js";
 import type { PiSessionFlowIngress } from "./pi-session-ingress.js";
 import type { PiFlowClearExpectation } from "./pi-session-service.js";
 import { FlowLedgerError } from "./receipt-ledger.js";
@@ -508,6 +509,10 @@ export function createFlowStatusExtension(options: FlowStatusOptions): InlineExt
 							} catch (error) {
 								if (error instanceof FlowLedgerError && error.code === "busy") {
 									notify(text("clearBusy"), "error");
+									return;
+								}
+								if (error instanceof TranscriptMismatchError) {
+									notify(text("clearMismatch"), "error");
 									return;
 								}
 								throw error;

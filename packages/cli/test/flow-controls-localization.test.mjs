@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { catalogText } from "../dist/cli-messages.js";
 import { flowPauseText, providerPause, storagePause } from "../dist/flow-control/flow-pause.js";
 import { createFlowStatusExtension } from "../dist/flow-control/flow-status-extension.js";
+import { TranscriptMismatchError } from "../dist/flow-control/pi-native-source-recovery.js";
 import { FlowLedgerError } from "../dist/flow-control/receipt-ledger.js";
 import { loadCatalog, resolveCatalog } from "../dist/locale-catalog.js";
 
@@ -88,7 +89,8 @@ for (const locale of ["en", "ja", "zh-Hans", "zh-Hant"]) {
 		await f.extension.announcePause();
 		const notice = f.notices.at(-1);
 		assert.ok(notice.includes("ENOSPC: no space left on device, write"));
-		assert.match(notice, /\/flow clear/);
+		assert.match(notice, /\/flow clear.*\/flow details/);
+		if (locale === "en") assert.match(notice, /may not have been saved/);
 		if (locale !== "en") assert.doesNotMatch(notice, /Flow control paused after|local storage failed/);
 	});
 
@@ -101,6 +103,23 @@ for (const locale of ["en", "ja", "zh-Hans", "zh-Hant"]) {
 			f.notices.at(-1),
 			catalogText(f.catalog, "jouzu.cli.flow.control.storageErrorPause", { reason: flowPauseText(reason, f.catalog) }),
 		);
+	});
+
+	test(`/flow ${locale} clear explains the destructive fallback only for a transcript mismatch`, async () => {
+		for (const error of [new TranscriptMismatchError(), new FlowLedgerError("identity", "unknown")]) {
+			const f = fixture(locale, {
+				clearFlow: async () => {
+					throw error;
+				},
+			});
+			await f.run("clear");
+			const notice = f.notices.at(-1);
+			if (error instanceof TranscriptMismatchError) {
+				assert.match(notice, /\/flow details.*\/flow reset confirm/);
+				assert.doesNotMatch(notice, /\/flow runtime/);
+				if (locale === "en") assert.match(notice, /queued messages, receipts, and waits/);
+			} else assert.doesNotMatch(notice, /\/flow reset confirm/);
+		}
 	});
 
 	test(`/flow ${locale} storage operation failure explains freeing space`, async () => {
