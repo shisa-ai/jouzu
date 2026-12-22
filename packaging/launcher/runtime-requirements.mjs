@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PNPM_VERSION } from './prepare-starter.mjs';
 
-export const NODE_VERSION = '24.22.1';
+export const NODE_VERSION = '24.24.0';
 export const RUNTIME_REPAIR_CODE = 'JOUZU_RUNTIME_REPAIR_REQUIRED';
 export const RUNTIME_REPAIR_MESSAGE = 'Jouzu needs an updated Node and pnpm runtime. Close Jouzu sessions and run the full Windows installer in the existing installation folder, without uninstalling first. Launcher-only updates and Repair Jouzu do not update Node or pnpm.';
 

@@ -30,7 +30,7 @@ test('update runtime checks the installed executables without switching package 
  assert.ok(calls[1].args.includes('--config.manage-package-manager-versions=false'));
 });
 
-for (const version of ['24.19.0', '24.22.0', '22.23.4', '25.0.0', '24.22.1-rc.1', 'garbage']) {
+for (const version of ['24.19.0', '24.22.0', '24.22.1', '24.23.0', '22.23.4', '25.0.0', '24.22.1-rc.1', 'garbage']) {
  test(`update rejects Node ${version} with a full-installer repair instruction`, t => {
   const runtime = fixture(t);
   assert.throws(() => assertUpdateRuntime(runtime, () => ({ status: 0, stdout: `v${version}` })), error => {
@@ -43,7 +43,7 @@ for (const version of ['24.19.0', '24.22.0', '22.23.4', '25.0.0', '24.22.1-rc.1'
 
 test('a later patch in the supported Node line remains usable', t => {
  const runtime = fixture(t);
- assertUpdateRuntime(runtime, (_executable, args) => ({ status: 0, stdout: args[0] === '--version' ? 'v24.22.2' : PNPM_VERSION }));
+ assertUpdateRuntime(runtime, (_executable, args) => ({ status: 0, stdout: args[0] === '--version' ? 'v24.24.1' : PNPM_VERSION }));
 });
 
 test('old pnpm metadata is rejected before any executable starts', t => {
