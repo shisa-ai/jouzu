@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { pinnedNpm } from '../../scripts/release-artifact.mjs';
 import { PNPM_VERSION } from './prepare-starter.mjs';
 import { NODE_VERSION } from './runtime-requirements.mjs';
 
@@ -19,7 +20,14 @@ test('launcher builders and installed-update requirements use the same qualified
   const pins = [...workflow.matchAll(/node-version: '([^']+)'/g)].map(match => match[1]);
   assert.ok(pins.length > 0, name);
   assert.deepEqual([...new Set(pins)], [NODE_VERSION], name);
-  if (['launcher-recipe', 'launcher-runtime'].includes(name)) assert.ok(workflow.includes(`pnpm@${PNPM_VERSION} --ignore-scripts`), name);
+  if (name === 'launcher-recipe' || name === 'launcher-runtime') {
+   const install = workflow.match(/^\s*npm install --prefix "\$env:RUNNER_TEMP\/build-tools" (.+)$/m);
+   assert.ok(install, `${name}: missing build-tools install`);
+   const args = install[1].trim().split(/\s+/);
+   const expected = [`pnpm@${PNPM_VERSION}`, '--ignore-scripts', '--no-audit', '--no-fund'];
+   if (name === 'launcher-recipe') expected.push(`npm@${pinnedNpm}`);
+   assert.deepEqual(args.sort(), expected.sort(), `${name}: build-tools install arguments`);
+  }
  }
 });
 
