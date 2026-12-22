@@ -208,6 +208,16 @@ The files under `packages/cli/test/flow-*.test.mjs` substitute the provider, dri
 
 These checks establish transport and storage preservation for those transitions. They do not establish model obedience to a cancellation note or indefinite retention after historical references become eligible for retirement.
 
+### Disk-full recovery
+
+`packages/cli/test/flow-disk-full.test.mjs` fills a real filesystem instead of injecting errors. It mounts a 32 MB tmpfs in a private user and mount namespace, so it needs no root and cannot affect other filesystems. The cases fill the disk before a message, during a reply, and after a tool call, with different amounts of space left. After space is freed, `/flow clear` and one new message must work, both in the same session and after a restart, without a torn history record or a replayed request.
+
+```bash
+npm run test:node -- packages/cli/test/flow-disk-full.test.mjs
+```
+
+The test skips with the reason when the host does not allow unprivileged user namespaces. Ubuntu 24.04 restricts them by default; `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0` allows them until the next restart. Use `scripts/fixtures/tmpfs.mjs` for other tests that need a full disk.
+
 ### Installed task adapter
 
 Task continuation delivery has one owner. With flow control on, the task adapter supplies a text builder; Jouzu admits the work, delivers a `jouzu-flow` message, and rechecks task validity before provider dispatch. With flow control off or no flow host attached, pi-tasks sends its own `pi-tasks:continuation` message and guards that message itself. The upstream message's `triggerTurn: true` starts native delivery from idle.
