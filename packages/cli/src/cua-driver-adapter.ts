@@ -274,7 +274,9 @@ export function cuaAvailable(
 }
 export function createCuaAttachment(options: Options) {
 	if (!cuaAvailable()) return undefined;
-	return (pi: ExtensionAPI, configured: () => string[]) => attachCuaDriver(pi, options, configured);
+	// Reload creates a new extension instance for the same session.
+	const stoppedSessions = new Set<string>();
+	return (pi: ExtensionAPI, configured: () => string[]) => attachCuaDriver(pi, options, configured, stoppedSessions);
 }
 function cuaResultData(event: {
 	structuredContent?: unknown;
@@ -298,7 +300,12 @@ function cuaResultData(event: {
 		return undefined;
 	}
 }
-export function attachCuaDriver(pi: ExtensionAPI, options: Options, configured: () => string[]) {
+export function attachCuaDriver(
+	pi: ExtensionAPI,
+	options: Options,
+	configured: () => string[],
+	stoppedSessions = new Set<string>(),
+) {
 	const {
 		stateDir,
 		catalog,
@@ -310,7 +317,7 @@ export function attachCuaDriver(pi: ExtensionAPI, options: Options, configured: 
 	const text = (key: string, args?: Record<string, string>) => catalogText(catalog, `jouzu.cli.cua.${key}`, args);
 	let lifetime = new AbortController();
 	let pauseAbort = new AbortController();
-	let input: string | undefined;
+	let userInput = false;
 	let mixed = false;
 	let interactive = false;
 	let paused = false;
@@ -365,6 +372,30 @@ export function attachCuaDriver(pi: ExtensionAPI, options: Options, configured: 
 		published = json;
 		current.ui.setStatus(CUA_STATUS_KEY, json);
 	};
+	let expiryTimer: NodeJS.Timeout | undefined;
+	const revoke = () => {
+		clearTimeout(expiryTimer);
+		expiryTimer = undefined;
+		if (!grant) return;
+		grant = undefined;
+		if (!paused) pi.unregisterMcpServer(server);
+	};
+	// A reconnect starts a fresh driver. Its policy cannot enforce the original session deadlines.
+	const checkDeadline = (now = Date.now()) => {
+		if (!grant) return false;
+		const remaining = Math.min(grant.grantedAt + CUA_GRANT_MS, grant.lastActivityAt + CUA_IDLE_MS) - now;
+		if (remaining > 0) {
+			// Activity can only move the next deadline later. Recheck when the timer wakes.
+			expiryTimer ??= setTimeout(() => {
+				expiryTimer = undefined;
+				checkDeadline();
+			}, remaining).unref();
+			return true;
+		}
+		revoke();
+		publishStatus();
+		return false;
+	};
 	const registerGrant = () => {
 		if (!grant) return;
 		pi.registerMcpServer(server, {
@@ -380,42 +411,40 @@ export function attachCuaDriver(pi: ExtensionAPI, options: Options, configured: 
 	const reset = () => {
 		lifetime.abort();
 		pauseAbort.abort();
+		revoke();
 		pending = undefined;
 		interactive = false;
-		input = undefined;
+		userInput = false;
 		mixed = false;
 		paused = false;
 		stopped = false;
 		permissionState = undefined;
 		activity = undefined;
 		published = "";
-		if (grant) {
-			grant = undefined;
-			pi.unregisterMcpServer(server);
-		}
+		statusContext = undefined;
 	};
 	pi.on("session_shutdown", reset);
-	const restart = (ctx?: ExtensionContext) => {
+	const restart = (ctx?: ExtensionContext, keepPaused = false) => {
 		reset();
+		paused = keepPaused;
+		stopped = !!ctx && stoppedSessions.has(ctx.sessionManager.getSessionId());
 		lifetime = new AbortController();
 		pauseAbort = new AbortController();
 		publishStatus(ctx);
 	};
 	pi.on("session_start", (_event, ctx) => restart(ctx));
-	pi.on("session_tree", (_event, ctx) => restart(ctx));
+	pi.on("session_tree", (_event, ctx) => restart(ctx, paused));
 	pi.on("input", (event) => {
-		const sourceAllowed = event.source === "interactive" || (event.source === "rpc" && rpcUserInput);
-		input = sourceAllowed ? event.text : undefined;
-		if (input === undefined) {
+		userInput = event.source === "interactive" || (event.source === "rpc" && rpcUserInput);
+		if (!userInput) {
 			interactive = false;
 			mixed = true;
 		}
 	});
 	pi.on("before_agent_start", (event) => {
-		// Skills and prompt templates expand after the input event, so their text differs here. Accept a
-		// difference only when no automated input could have started this run instead.
-		interactive = event.messageType === "user" && input !== undefined && (input === event.prompt || !mixed);
-		input = undefined;
+		// Equal text cannot establish provenance. Reject mixed sources even for identical prompts.
+		interactive = event.messageType === "user" && userInput && !mixed;
+		userInput = false;
 		mixed = false;
 	});
 	pi.on("message_start", ({ message }) => {
@@ -423,30 +452,30 @@ export function attachCuaDriver(pi: ExtensionAPI, options: Options, configured: 
 	});
 	pi.on("agent_end", () => {
 		interactive = false;
-		input = undefined;
+		userInput = false;
 		mixed = false;
 	});
 	pi.on("tool_call", (event, ctx) => {
-		const owned = grant && event.toolName.startsWith(prefix);
+		const owned = event.toolName.startsWith(prefix);
 		if (event.toolName !== "computer_use" && !owned) return;
+		if (owned && !grant && conflict()) return;
+		const now = Date.now();
+		if (!checkDeadline(now) && owned) return { block: true, reason: text("denied") };
 		const reason = stopped ? "stoppedDenied" : paused ? "pausedDenied" : "denied";
 		if (event.parentToolCallId || !eligible(ctx) || (owned && !CUA_TOOLS.includes(event.toolName.slice(prefix.length))))
 			return { block: true, reason: text(reason) };
 		if (owned && grant) {
-			grant.lastActivityAt = Date.now();
+			grant.lastActivityAt = now;
 			activity = { tool: event.toolName.slice(prefix.length), at: new Date().toISOString() };
 			publishStatus(ctx);
 		}
 	});
 	pi.on("tool_result", (event, ctx) => {
-		if (!event.toolName.startsWith(prefix)) return;
+		if (!event.toolName.startsWith(prefix) || paused || !checkDeadline()) return;
 		const tool = event.toolName.slice(prefix.length);
 		const data = cuaResultData(event);
-		if (!stopped) {
-			if (grant) grant.lastActivityAt = Date.now();
-			const effect = typeof data?.effect === "string" && CUA_EFFECTS.has(data.effect) ? data.effect : undefined;
-			activity = { tool, ...(effect ? { effect } : {}), at: new Date().toISOString() };
-		}
+		const effect = typeof data?.effect === "string" && CUA_EFFECTS.has(data.effect) ? data.effect : undefined;
+		activity = { tool, ...(effect ? { effect } : {}), at: new Date().toISOString() };
 		if (
 			tool === "check_permissions" &&
 			data &&
@@ -508,6 +537,7 @@ export function attachCuaDriver(pi: ExtensionAPI, options: Options, configured: 
 		async handler(_args, ctx) {
 			if (stopped) return ctx.ui.notify(text("stopped"), "info");
 			if (paused) return ctx.ui.notify(text("paused"), "info");
+			checkDeadline();
 			paused = true;
 			pauseAbort.abort();
 			pauseAbort = new AbortController();
@@ -526,7 +556,7 @@ export function attachCuaDriver(pi: ExtensionAPI, options: Options, configured: 
 				return;
 			}
 			if (!modeEligible(ctx) || !ctx.hasUI || !ctx.isProjectTrusted()) return ctx.ui.notify(text("denied"), "warning");
-			if (grant) {
+			if (checkDeadline()) {
 				try {
 					registerGrant();
 				} catch {
@@ -542,10 +572,8 @@ export function attachCuaDriver(pi: ExtensionAPI, options: Options, configured: 
 		description: text("stop"),
 		async handler(_args, ctx) {
 			if (stopped) return ctx.ui.notify(text("stopped"), "info");
-			if (grant) {
-				grant = undefined;
-				pi.unregisterMcpServer(server);
-			}
+			stoppedSessions.add(ctx.sessionManager.getSessionId());
+			revoke();
 			lifetime.abort();
 			pauseAbort.abort();
 			lifetime = new AbortController();
@@ -594,9 +622,11 @@ export function attachCuaDriver(pi: ExtensionAPI, options: Options, configured: 
 			if (!(await setup(ctx, signal, true))) throw new Error(text("denied"));
 			check();
 		}
-		grant = { app, directory, token: randomUUID(), grantedAt: Date.now(), lastActivityAt: Date.now() };
+		const grantedAt = Date.now();
+		grant = { app, directory, token: randomUUID(), grantedAt, lastActivityAt: grantedAt };
 		try {
 			registerGrant();
+			checkDeadline();
 		} catch (error) {
 			grant = undefined;
 			throw error;
@@ -619,6 +649,7 @@ export function attachCuaDriver(pi: ExtensionAPI, options: Options, configured: 
 			if (stopped) throw new Error(text("stoppedDenied"));
 			if (paused) throw new Error(text("pausedDenied"));
 			if (!eligible(ctx)) throw new Error(text("denied"));
+			checkDeadline();
 			const app = resolveCuaApp(input.app, platform);
 			if (!app) throw new Error(text(mac ? "bundle" : "program"));
 			if ((grant && grant.app !== app) || (pending && pending.app !== app)) throw new Error(text("different"));
@@ -661,7 +692,7 @@ export function attachCuaDriver(pi: ExtensionAPI, options: Options, configured: 
 			!entry.config.env?.JOUZU_CUA_REGISTRATION
 		)
 			return undefined;
-		if (!grant || paused || stopped || grant.token !== entry.config.env.JOUZU_CUA_REGISTRATION)
+		if (!checkDeadline() || !grant || paused || stopped || grant.token !== entry.config.env.JOUZU_CUA_REGISTRATION)
 			throw new Error(text(stopped ? "stoppedDenied" : paused ? "pausedDenied" : "denied"));
 		return (options.launch ?? launch)(stateDir, grant.directory, grant.app);
 	};

@@ -148,7 +148,7 @@ const cliPi = await import(
 export function assistantToolCalls(...calls) {
 	return { toolCalls: calls };
 }
-function sseFor(reply) {
+export function sseFor(reply) {
 	const frames = [];
 	if (reply?.toolCalls?.length) {
 		frames.push({

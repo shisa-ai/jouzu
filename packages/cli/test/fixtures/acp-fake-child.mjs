@@ -361,6 +361,11 @@ rl.on("line", (line) => {
 			return;
 		}
 		case "prompt": {
+			if (command.message === "/cua-pause" || command.message === "/cua-stop") {
+				setStatus("jouzu-cua", { version: 1, state: command.message === "/cua-stop" ? "stopped" : "paused" });
+				respond(command.id, "prompt", { disposition: "handled" });
+				return;
+			}
 			promptAborted = false;
 			messages.push({ role: "user", content: command.message, timestamp: Date.now() });
 			if (command.message.includes("crash-before-ack")) {

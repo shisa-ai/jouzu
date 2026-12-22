@@ -430,6 +430,23 @@ test("ACP declines input when the client does not advertise elicitation", async 
 	assert.equal(notice.title, "Enter a value");
 });
 
+test("ACP pauses and stops desktop control without replacing or waiting for an active turn", async (t) => {
+	const h = await harness(t, { env: { ACP_FAKE_STATUS: "1" }, clientCapabilities: STATUS_CAPABILITIES });
+	const { sessionId } = await h.request("session/new", { cwd: h.cwd, mcpServers: [] });
+	const send = (text) => h.request("session/prompt", { sessionId, prompt: [{ type: "text", text }] });
+	const turn = send("hang");
+	await waitFor(() => h.updates.some((update) => update.content?.text === "waiting"), "active turn");
+	for (const [command, state] of [
+		["/cua-pause", "paused"],
+		["/cua-stop", "stopped"],
+	]) {
+		assert.equal((await send(command)).stopReason, "end_turn");
+		await waitFor(() => h.statuses.some((item) => item.key === "jouzu-cua" && item.status.state === state), state);
+	}
+	await h.connection.agent.notify("session/cancel", { sessionId });
+	assert.equal((await turn).stopReason, "cancelled");
+});
+
 test("ACP cancels an active turn without waiting for agent_end", async (t) => {
 	const h = await harness(t);
 	const session = await h.request("session/new", { cwd: h.cwd, mcpServers: [] });

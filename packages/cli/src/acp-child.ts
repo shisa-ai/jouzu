@@ -191,6 +191,11 @@ export class AcpChild {
 		throw new Error("Pi RPC prompt response did not contain a disposition");
 	}
 
+	async interruptCua(message: "/cua-pause" | "/cua-stop", timeoutMs: number): Promise<void> {
+		const data = await this.request<{ disposition?: unknown }>({ type: "prompt", message }, timeoutMs, false);
+		if (data.disposition !== "handled") throw new Error(`Pi RPC did not handle ${message}`);
+	}
+
 	async abort(timeoutMs: number): Promise<void> {
 		await this.request({ type: "abort" }, timeoutMs);
 	}
@@ -301,7 +306,7 @@ export class AcpChild {
 		return result;
 	}
 
-	private request<T>(command: RpcCommand, timeoutMs: number): Promise<T> {
+	private request<T>(command: RpcCommand, timeoutMs: number, trackPrompt = true): Promise<T> {
 		const id = `acp-child-${++this.nextId}`;
 		const request = { ...command, id };
 		const promise = new Promise<T>((resolve, reject) => {
@@ -311,7 +316,7 @@ export class AcpChild {
 				commandType: command.type,
 			};
 			this.pending.set(id, pending);
-			if (command.type === "prompt") this.promptRequestId = id;
+			if (trackPrompt && command.type === "prompt") this.promptRequestId = id;
 			if (timeoutMs > 0) {
 				pending.timeoutMs = timeoutMs;
 				this.startPendingTimer(id, pending);

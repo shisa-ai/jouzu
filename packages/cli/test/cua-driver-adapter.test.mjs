@@ -61,6 +61,7 @@ function fixture(t, overrides = {}) {
 		unregisterMcpServer: (name) => servers.delete(name),
 	};
 	const ctx = {
+		sessionManager: { getSessionId: () => "current" },
 		mode: overrides.mode ?? "tui",
 		hasUI: true,
 		isProjectTrusted: () => true,
@@ -192,11 +193,74 @@ test("RPC host opt-in grants desktop control and publishes structured status", a
 	assert.throws(() => f.transport(entry), /stopped/);
 	assert.ok(f.notes.some(([message]) => /stopped/.test(message)));
 });
+test("CUA idle expiry disconnects the server and requires fresh consent", async (t) => {
+	t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
+	const f = fixture(t, { mode: "rpc", rpcUserInput: true });
+	await f.run();
+	const idle = 30 * 60_000;
+	t.mock.timers.tick(idle - 1);
+	const call = { toolName: "mcp__jouzu_cua__click" };
+	assert.equal(f.events.tool_call(call, f.ctx), undefined);
+	t.mock.timers.tick(1);
+	assert.equal(f.status().state, "active");
+	t.mock.timers.tick(idle - 1);
+	assert.equal(f.status().state, "available");
+	assert.equal(f.servers.size, 0);
+	assert.equal(f.events.tool_call(call, f.ctx).block, true);
+	await f.run();
+	assert.equal(f.counts.prompts, 2);
+});
+
+test("CUA checks deadlines before resume, reconnect and tool calls even when timers are late", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"] });
+	for (const action of ["resume", "connect", "call", "absolute"]) {
+		const f = fixture(t, { mode: "rpc", rpcUserInput: true, launch: () => true });
+		await f.run();
+		const entry = { scope: "extension", name: "jouzu_cua", config: f.servers.get("jouzu_cua") };
+		const call = { toolName: "mcp__jouzu_cua__click" };
+		if (action === "resume") await f.commands.get("cua-pause").handler("", f.ctx);
+		if (action === "absolute") {
+			for (let i = 1; i < 24; i++) {
+				t.mock.timers.tick(20 * 60_000);
+				assert.equal(f.events.tool_call(call, f.ctx), undefined);
+			}
+		}
+		t.mock.timers.tick((action === "absolute" ? 20 : 30) * 60_000);
+		if (action === "resume") await f.commands.get("cua-resume").handler("", f.ctx);
+		else if (action === "connect") assert.throws(() => f.transport(entry));
+		else assert.equal(f.events.tool_call(call, f.ctx).block, true);
+		assert.equal(f.status().state, "available");
+		assert.equal(f.servers.size, 0);
+		assert.throws(() => f.transport(entry));
+	}
+});
+
+test("CUA stop survives tree navigation and reload but not a new session", async (t) => {
+	const f = fixture(t, { mode: "rpc", rpcUserInput: true });
+	await f.run();
+	await f.commands.get("cua-stop").handler("", f.ctx);
+	for (const event of ["session_tree", "session_start"]) {
+		f.events[event]({ reason: "reload" }, f.ctx);
+		f.events.input({ source: "rpc", text: "again" });
+		f.events.before_agent_start({ messageType: "user", prompt: "again" });
+		await assert.rejects(f.run(), /stopped/);
+		assert.equal(f.status().state, "stopped");
+	}
+	f.ctx.sessionManager.getSessionId = () => "new";
+	f.events.session_start({ reason: "new" }, f.ctx);
+	assert.equal(f.status().state, "available");
+});
+
 test("RPC host opt-in still refuses automated input", async (t) => {
 	const f = fixture(t, { mode: "rpc", rpcUserInput: true });
 	f.events.agent_end();
 	f.events.input({ source: "extension", text: "automated" });
 	f.events.before_agent_start({ messageType: "user", prompt: "automated" });
+	await assert.rejects(f.run());
+	assert.equal(f.counts.prompts, 0);
+	f.events.input({ source: "extension", text: "same" });
+	f.events.input({ source: "rpc", text: "same" });
+	f.events.before_agent_start({ messageType: "user", prompt: "same" });
 	await assert.rejects(f.run());
 	assert.equal(f.counts.prompts, 0);
 	const g = fixture(t, { mode: "rpc", rpcUserInput: true });

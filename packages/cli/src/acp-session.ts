@@ -36,7 +36,7 @@ import {
 	userMessageUpdates,
 } from "./acp-protocol.js";
 import { CatalogMessageId, catalogText, defaultCatalog } from "./cli-messages.js";
-import { CLIENT_STATUS_KEYS } from "./client-status.js";
+import { CLIENT_STATUS_KEYS, CUA_STATUS_KEY } from "./client-status.js";
 import type { CatalogBundle } from "./locale-catalog.js";
 
 interface SettledEvent {
@@ -263,6 +263,26 @@ export class AcpSession {
 	}
 
 	async prompt(request: { prompt: ContentBlock[] }, signal?: AbortSignal): Promise<PromptResponse> {
+		// Only interrupt for a standalone safety command known to the running child. Keep the
+		// active turn, its permission dialog and all other prompts on their normal paths.
+		const [block] = request.prompt;
+		if (
+			this.active &&
+			!this.closed &&
+			!this.fatalError &&
+			request.prompt.length === 1 &&
+			block?.type === "text" &&
+			(block.text === "/cua-pause" || block.text === "/cua-stop") &&
+			this.child.clientStatuses().get(CUA_STATUS_KEY)
+		) {
+			if (signal?.aborted) return { stopReason: "cancelled" };
+			try {
+				await this.child.interruptCua(block.text, this.controlTimeoutMs);
+				return { stopReason: "end_turn" };
+			} catch (error) {
+				throw requestError(error);
+			}
+		}
 		const run = this.promptChain.then(() => this.runPrompt(request.prompt, signal));
 		this.promptChain = run.then(
 			() => undefined,

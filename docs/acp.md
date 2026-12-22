@@ -61,6 +61,8 @@ The adapter advertises the notification with `agentCapabilities._meta.jouzu.stat
 
 `key` is `jouzu-flow`, `jouzu-textguard`, `jouzu-images`, or `jouzu-cua`, and `status` is the latest state for that key; it replaces the previous one. [Flow control](flow-control.md#rpc-and-acp-clients), [TextGuard](textguard.md#notifications), [Models](models.md#images-a-provider-rejects), and [Desktop control](tools.md#desktop-control-experimental) describe each payload. After `session/new` or `session/load` responds, the adapter sends the latest state the session has published for each key, then every change. Nothing in these notifications can approve content or release a hold.
 
+For desktop control, follow the [RPC host requirements](tools.md#rpc-hosts). To pause or stop desktop control during a turn, send `/cua-pause` or `/cua-stop` as the only text block in a separate `session/prompt` request. The adapter forwards it immediately without cancelling the model turn.
+
 ## Qualification
 
 Automated tests exercise the ACP SDK client, protocol edge cases, and the full CLI-to-RPC path with a local model fixture. These checks do not certify an editor's interface behavior. Zed-specific interaction testing and native Windows/macOS qualification are separate from the Linux protocol tests.

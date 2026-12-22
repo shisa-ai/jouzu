@@ -101,9 +101,11 @@ Run `/cua-permissions` to reopen either setting later. Reconnect `jouzu_cua` in 
 
 ### RPC hosts
 
-An RPC host offers desktop control when it launches Jouzu with `JOUZU_CUA=1` and `JOUZU_CUA_RPC_USER_INPUT=1` in `--mode rpc`. The second variable is a host contract: set it only when prompts, steers and follow-ups sent over RPC come from the person using the host. Automated input, flow messages and extension input still cannot start desktop control. Approval prompts use the RPC `extension_ui_request` `select` method.
+An RPC host offers desktop control when it launches Jouzu with `JOUZU_CUA=1` and `JOUZU_CUA_RPC_USER_INPUT=1` in `--mode rpc`. Set the second variable only if the host sends prompts, steers and follow-ups exclusively from a person. Jouzu cannot distinguish a script from a person on the same RPC connection. Run automation in a separate process without this opt-in. Jouzu rejects flow messages, extension input and mixed input sources for desktop control. Approval prompts use the RPC `extension_ui_request` `select` method.
 
 The runtime publishes desktop-control state as JSON under the `jouzu-cua` status key through `setStatus`. The payload carries `version` (`1`), `state` (`available`, `pending`, `active`, `paused`, or `stopped`), `pendingApp` while an app awaits approval, `grant` while active or paused (`app`, `driverVersion`, `grantedAt`, `expiresAt` 8 hours after the grant, `idleExpiresAt` 30 minutes after the last desktop-control tool call), `permissions` after a `check_permissions` result (`accessibility`, `screenRecording`, optional `inputMonitoring`, `checkedAt`), and `activity` for the latest desktop-control tool call (`tool`, optional `effect` of `confirmed`, `partial`, `unverifiable`, `suspected_noop`, or `refused`, and `at`).
+
+When either deadline passes, Jouzu disconnects the driver and requires fresh approval. Pausing or reconnecting does not extend the deadlines.
 
 Send `/cua-pause` to unregister `jouzu_cua` without discarding the session grant; `/cua-resume` registers it again. `/cua-stop` revokes the grant and disconnects `jouzu_cua` for the rest of the session. `/cua-permissions` runs the macOS permission setup. RPC clients send these as prompts; each is handled as an extension command without a model turn. ACP hosts that opt in receive the same state as `_jouzu/status` notifications.
 
