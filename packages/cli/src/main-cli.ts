@@ -22,7 +22,7 @@ import { createDoctorReport } from "./doctor.js";
 import { createFastModeExtension, FAST_MODE_STATUS } from "./fast-mode.js";
 import { CliMessageId, protectedSourceError } from "./human-messages.js";
 import { createImageOmissionExtension } from "./image-omission.js";
-import { isInteractivePiStartup, usesMachineReadableStdout } from "./interactive-startup.js";
+import { isInteractivePiStartup, isRpcPiStartup, usesMachineReadableStdout } from "./interactive-startup.js";
 import { formatKeyId } from "./keybinding-hints.js";
 import {
 	applyKeybindings,
@@ -159,6 +159,7 @@ export async function runMainCli(args: string[]): Promise<void> {
 	}
 	const metadata = loadMetadata();
 	const interactiveStartup = parsed.kind === "pi" && isInteractivePiStartup(parsed.args);
+	const rpcStartup = parsed.kind === "pi" && isRpcPiStartup(parsed.args);
 	const executable = process.argv[1] ?? fileURLToPath(import.meta.url);
 
 	if (parsed.kind === "acp") {
@@ -815,7 +816,7 @@ export async function runMainCli(args: string[]): Promise<void> {
 				})
 			: undefined;
 	const cua =
-		interactiveStartup &&
+		(interactiveStartup || (rpcStartup && process.env.JOUZU_CUA_RPC_USER_INPUT === "1")) &&
 		process.env.JOUZU_CUA === "1" &&
 		!flags.noExtensions &&
 		!flags.noMcp &&

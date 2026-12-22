@@ -12,6 +12,7 @@ import type {
 import { StdioTransport } from "@earendil-works/pi-mcp";
 import { Type } from "typebox";
 import { catalogText } from "./cli-messages.js";
+import { CUA_STATUS_KEY } from "./client-status.js";
 import {
 	CUA_VERSION,
 	cuaProgram,
@@ -24,6 +25,12 @@ import type { CatalogBundle } from "./locale-catalog.js";
 
 const server = "jouzu_cua";
 const prefix = `mcp__${server}__`;
+const CUA_GRANT_MS = 8 * 60 * 60 * 1000;
+const CUA_IDLE_MS = 30 * 60 * 1000;
+const CUA_EFFECTS = new Set(["confirmed", "partial", "unverifiable", "suspected_noop", "refused"]);
+type JsonRecord = Record<string, unknown>;
+const record = (value: unknown): value is JsonRecord =>
+	typeof value === "object" && value !== null && !Array.isArray(value);
 // The single-app policy refuses list_apps and every other call that covers the whole desktop.
 export const CUA_TOOLS = [
 	"check_permissions",
@@ -252,6 +259,7 @@ interface Options {
 	install?: typeof installCuaRuntime;
 	launch?: typeof launch;
 	platform?: NodeJS.Platform;
+	rpcUserInput?: boolean;
 }
 /** A host can offer desktop control only when the driver has a build for it and a desktop to reach. */
 export function cuaAvailable(
@@ -268,40 +276,136 @@ export function createCuaAttachment(options: Options) {
 	if (!cuaAvailable()) return undefined;
 	return (pi: ExtensionAPI, configured: () => string[]) => attachCuaDriver(pi, options, configured);
 }
+function cuaResultData(event: {
+	structuredContent?: unknown;
+	content?: readonly { type: string; text?: string }[];
+}): JsonRecord | undefined {
+	const outer = event.structuredContent;
+	if (record(outer)) {
+		if (record(outer.structuredContent)) return outer.structuredContent;
+		if (["effect", "accessibility", "screen_recording"].some((key) => key in outer)) return outer;
+	}
+	const text = (event.content ?? [])
+		.filter((part) => part.type === "text" && typeof part.text === "string")
+		.map((part) => part.text)
+		.join("\n")
+		.trim();
+	if (!text.startsWith("{")) return undefined;
+	try {
+		const parsed: unknown = JSON.parse(text);
+		return record(parsed) ? parsed : undefined;
+	} catch {
+		return undefined;
+	}
+}
 export function attachCuaDriver(pi: ExtensionAPI, options: Options, configured: () => string[]) {
-	const { stateDir, catalog, inspect = inspectCuaRuntime, platform = process.platform } = options;
+	const {
+		stateDir,
+		catalog,
+		inspect = inspectCuaRuntime,
+		platform = process.platform,
+		rpcUserInput = process.env.JOUZU_CUA_RPC_USER_INPUT === "1",
+	} = options;
 	const mac = platform === "darwin";
 	const text = (key: string, args?: Record<string, string>) => catalogText(catalog, `jouzu.cli.cua.${key}`, args);
 	let lifetime = new AbortController();
+	let pauseAbort = new AbortController();
 	let input: string | undefined;
 	let mixed = false;
 	let interactive = false;
-	let grant: { app: string; directory: string; token: string } | undefined;
+	let paused = false;
+	let stopped = false;
+	let grant: { app: string; directory: string; token: string; grantedAt: number; lastActivityAt: number } | undefined;
 	let pending: { app: string; task: Promise<void> } | undefined;
+	let permissionState:
+		| { accessibility: boolean; screenRecording: boolean; inputMonitoring?: boolean; checkedAt: string }
+		| undefined;
+	let activity: { tool: string; effect?: string; at: string } | undefined;
+	let statusContext: Pick<ExtensionContext, "hasUI" | "mode" | "ui"> | undefined;
+	let published = "";
+	const modeEligible = (ctx: Pick<ExtensionContext, "mode">) =>
+		ctx.mode === "tui" || (ctx.mode === "rpc" && rpcUserInput);
 	const conflict = () =>
 		[...configured(), ...pi.getMcpServers().map((s) => s.name)].some((n) => n.replaceAll("-", "_") === server);
 	const eligible = (ctx: ExtensionContext) =>
-		interactive && !lifetime.signal.aborted && ctx.mode === "tui" && ctx.hasUI && ctx.isProjectTrusted();
+		interactive &&
+		!lifetime.signal.aborted &&
+		!paused &&
+		!stopped &&
+		modeEligible(ctx) &&
+		ctx.hasUI &&
+		ctx.isProjectTrusted();
+	const statusSnapshot = () => {
+		const state = stopped ? "stopped" : paused ? "paused" : grant ? "active" : pending ? "pending" : "available";
+		return {
+			version: 1,
+			state,
+			...(pending && !grant ? { pendingApp: pending.app } : {}),
+			...(grant
+				? {
+						grant: {
+							app: grant.app,
+							driverVersion: CUA_VERSION,
+							grantedAt: new Date(grant.grantedAt).toISOString(),
+							expiresAt: new Date(grant.grantedAt + CUA_GRANT_MS).toISOString(),
+							idleExpiresAt: new Date(grant.lastActivityAt + CUA_IDLE_MS).toISOString(),
+						},
+					}
+				: {}),
+			...(permissionState ? { permissions: permissionState } : {}),
+			...(activity ? { activity } : {}),
+		};
+	};
+	const publishStatus = (ctx?: Pick<ExtensionContext, "hasUI" | "mode" | "ui">) => {
+		if (ctx) statusContext = ctx;
+		const current = statusContext;
+		if (!current?.hasUI || current.mode === "tui") return;
+		const json = JSON.stringify(statusSnapshot());
+		if (json === published) return;
+		published = json;
+		current.ui.setStatus(CUA_STATUS_KEY, json);
+	};
+	const registerGrant = () => {
+		if (!grant) return;
+		pi.registerMcpServer(server, {
+			// Pi displays command and args in /mcp. Only our transport can launch this
+			// virtual server: the fallback cannot chdir to or search /dev/null.
+			command: `Cua Driver ${CUA_VERSION} · ${grant.app}`,
+			cwd: "/dev/null",
+			env: { PATH: "/dev/null", JOUZU_CUA_REGISTRATION: grant.token },
+			exposure: "hidden",
+			toolExposure: Object.fromEntries(CUA_TOOLS.map((name) => [name, "deferred" as const])),
+		});
+	};
 	const reset = () => {
 		lifetime.abort();
+		pauseAbort.abort();
 		pending = undefined;
 		interactive = false;
 		input = undefined;
 		mixed = false;
+		paused = false;
+		stopped = false;
+		permissionState = undefined;
+		activity = undefined;
+		published = "";
 		if (grant) {
 			grant = undefined;
 			pi.unregisterMcpServer(server);
 		}
 	};
 	pi.on("session_shutdown", reset);
-	const restart = () => {
+	const restart = (ctx?: ExtensionContext) => {
 		reset();
 		lifetime = new AbortController();
+		pauseAbort = new AbortController();
+		publishStatus(ctx);
 	};
-	pi.on("session_start", restart);
-	pi.on("session_tree", restart);
+	pi.on("session_start", (_event, ctx) => restart(ctx));
+	pi.on("session_tree", (_event, ctx) => restart(ctx));
 	pi.on("input", (event) => {
-		input = event.source === "interactive" ? event.text : undefined;
+		const sourceAllowed = event.source === "interactive" || (event.source === "rpc" && rpcUserInput);
+		input = sourceAllowed ? event.text : undefined;
 		if (input === undefined) {
 			interactive = false;
 			mixed = true;
@@ -325,8 +429,38 @@ export function attachCuaDriver(pi: ExtensionAPI, options: Options, configured: 
 	pi.on("tool_call", (event, ctx) => {
 		const owned = grant && event.toolName.startsWith(prefix);
 		if (event.toolName !== "computer_use" && !owned) return;
+		const reason = stopped ? "stoppedDenied" : paused ? "pausedDenied" : "denied";
 		if (event.parentToolCallId || !eligible(ctx) || (owned && !CUA_TOOLS.includes(event.toolName.slice(prefix.length))))
-			return { block: true, reason: text("denied") };
+			return { block: true, reason: text(reason) };
+		if (owned && grant) {
+			grant.lastActivityAt = Date.now();
+			activity = { tool: event.toolName.slice(prefix.length), at: new Date().toISOString() };
+			publishStatus(ctx);
+		}
+	});
+	pi.on("tool_result", (event, ctx) => {
+		if (!event.toolName.startsWith(prefix)) return;
+		const tool = event.toolName.slice(prefix.length);
+		const data = cuaResultData(event);
+		if (!stopped) {
+			if (grant) grant.lastActivityAt = Date.now();
+			const effect = typeof data?.effect === "string" && CUA_EFFECTS.has(data.effect) ? data.effect : undefined;
+			activity = { tool, ...(effect ? { effect } : {}), at: new Date().toISOString() };
+		}
+		if (
+			tool === "check_permissions" &&
+			data &&
+			typeof data.accessibility === "boolean" &&
+			typeof data.screen_recording === "boolean"
+		) {
+			permissionState = {
+				accessibility: data.accessibility,
+				screenRecording: data.screen_recording,
+				...(typeof data.input_monitoring === "boolean" ? { inputMonitoring: data.input_monitoring } : {}),
+				checkedAt: new Date().toISOString(),
+			};
+		}
+		publishStatus(ctx);
 	});
 	async function setup(ctx: ExtensionContext, signal: AbortSignal, firstUse: boolean) {
 		const access = text("accessibility"),
@@ -336,7 +470,7 @@ export function attachCuaDriver(pi: ExtensionAPI, options: Options, configured: 
 		if (firstUse) items.push(proceed);
 		while (!signal.aborted) {
 			const choice = await ctx.ui.select(text("setup"), items, { signal, blockedKind: "permission" });
-			if (signal.aborted || !ctx.isProjectTrusted() || ctx.mode !== "tui" || !ctx.hasUI) return false;
+			if (signal.aborted || !ctx.isProjectTrusted() || !modeEligible(ctx) || !ctx.hasUI) return false;
 			if (choice !== access && choice !== screen) return firstUse && choice === proceed;
 			try {
 				(options.openSettings ?? openSettings)(
@@ -358,7 +492,8 @@ export function attachCuaDriver(pi: ExtensionAPI, options: Options, configured: 
 	const permissions = {
 		description: text("permissions"),
 		async handler(_args: string, ctx: ExtensionCommandContext) {
-			if (ctx.mode !== "tui" || !ctx.hasUI || lifetime.signal.aborted) return;
+			if (!modeEligible(ctx) || !ctx.hasUI || lifetime.signal.aborted) return;
+			if (stopped) return ctx.ui.notify(text("stopped"), "info");
 			if (!ctx.isProjectTrusted()) return ctx.ui.notify(text("denied"), "warning");
 			const { status, directory } = inspect(stateDir);
 			if (status === "absent") return ctx.ui.notify(text("notInstalled"), "info");
@@ -368,6 +503,61 @@ export function attachCuaDriver(pi: ExtensionAPI, options: Options, configured: 
 		},
 	};
 	if (mac) pi.registerCommand("cua-permissions", permissions);
+	pi.registerCommand("cua-pause", {
+		description: text("pause"),
+		async handler(_args, ctx) {
+			if (stopped) return ctx.ui.notify(text("stopped"), "info");
+			if (paused) return ctx.ui.notify(text("paused"), "info");
+			paused = true;
+			pauseAbort.abort();
+			pauseAbort = new AbortController();
+			pending = undefined;
+			if (grant) pi.unregisterMcpServer(server);
+			publishStatus(ctx);
+			ctx.ui.notify(text("paused"), "info");
+		},
+	});
+	pi.registerCommand("cua-resume", {
+		description: text("resume"),
+		async handler(_args, ctx) {
+			if (stopped) return ctx.ui.notify(text("stopped"), "info");
+			if (!paused) {
+				publishStatus(ctx);
+				return;
+			}
+			if (!modeEligible(ctx) || !ctx.hasUI || !ctx.isProjectTrusted()) return ctx.ui.notify(text("denied"), "warning");
+			if (grant) {
+				try {
+					registerGrant();
+				} catch {
+					return ctx.ui.notify(text("conflict"), "error");
+				}
+			}
+			paused = false;
+			publishStatus(ctx);
+			ctx.ui.notify(text("resumed"), "info");
+		},
+	});
+	pi.registerCommand("cua-stop", {
+		description: text("stop"),
+		async handler(_args, ctx) {
+			if (stopped) return ctx.ui.notify(text("stopped"), "info");
+			if (grant) {
+				grant = undefined;
+				pi.unregisterMcpServer(server);
+			}
+			lifetime.abort();
+			pauseAbort.abort();
+			lifetime = new AbortController();
+			pauseAbort = new AbortController();
+			pending = undefined;
+			paused = false;
+			stopped = true;
+			activity = undefined;
+			publishStatus(ctx);
+			ctx.ui.notify(text("stopped"), "info");
+		},
+	});
 	async function activate(app: string, ctx: ExtensionContext, signal: AbortSignal) {
 		const check = () => {
 			signal.throwIfAborted();
@@ -404,21 +594,14 @@ export function attachCuaDriver(pi: ExtensionAPI, options: Options, configured: 
 			if (!(await setup(ctx, signal, true))) throw new Error(text("denied"));
 			check();
 		}
-		grant = { app, directory, token: randomUUID() };
+		grant = { app, directory, token: randomUUID(), grantedAt: Date.now(), lastActivityAt: Date.now() };
 		try {
-			pi.registerMcpServer(server, {
-				// Pi displays command and args in /mcp. Only our transport can launch this
-				// virtual server: the fallback cannot chdir to or search /dev/null.
-				command: `Cua Driver ${CUA_VERSION} · ${app}`,
-				cwd: "/dev/null",
-				env: { PATH: "/dev/null", JOUZU_CUA_REGISTRATION: grant.token },
-				exposure: "hidden",
-				toolExposure: Object.fromEntries(CUA_TOOLS.map((name) => [name, "deferred" as const])),
-			});
+			registerGrant();
 		} catch (error) {
 			grant = undefined;
 			throw error;
 		}
+		publishStatus(ctx);
 	}
 	const identity = {
 		darwin: "Bundle ID, such as com.apple.TextEdit",
@@ -433,20 +616,28 @@ export function attachCuaDriver(pi: ExtensionAPI, options: Options, configured: 
 		parameters: Type.Object({ app: Type.String({ maxLength: 1024, description: identity }) }),
 		async execute(_id, input, signal, _update, ctx) {
 			signal?.throwIfAborted();
+			if (stopped) throw new Error(text("stoppedDenied"));
+			if (paused) throw new Error(text("pausedDenied"));
 			if (!eligible(ctx)) throw new Error(text("denied"));
 			const app = resolveCuaApp(input.app, platform);
 			if (!app) throw new Error(text(mac ? "bundle" : "program"));
 			if ((grant && grant.app !== app) || (pending && pending.app !== app)) throw new Error(text("different"));
 			if (!grant) {
 				if (!pending) {
-					const task = activate(app, ctx, AbortSignal.any([lifetime.signal, ...(signal ? [signal] : [])]));
+					const task = activate(
+						app,
+						ctx,
+						AbortSignal.any([lifetime.signal, pauseAbort.signal, ...(signal ? [signal] : [])]),
+					);
 					pending = { app, task };
+					publishStatus(ctx);
 				}
 				const current = pending;
 				try {
 					await current.task;
 				} finally {
 					if (pending === current) pending = undefined;
+					publishStatus(ctx);
 				}
 			}
 			signal?.throwIfAborted();
@@ -470,7 +661,8 @@ export function attachCuaDriver(pi: ExtensionAPI, options: Options, configured: 
 			!entry.config.env?.JOUZU_CUA_REGISTRATION
 		)
 			return undefined;
-		if (!grant || grant.token !== entry.config.env.JOUZU_CUA_REGISTRATION) throw new Error(text("denied"));
+		if (!grant || paused || stopped || grant.token !== entry.config.env.JOUZU_CUA_REGISTRATION)
+			throw new Error(text(stopped ? "stoppedDenied" : paused ? "pausedDenied" : "denied"));
 		return (options.launch ?? launch)(stateDir, grant.directory, grant.app);
 	};
 }

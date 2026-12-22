@@ -39,6 +39,9 @@ function fixture(t, overrides = {}) {
 	t.after(() => rmSync(stateDir, { recursive: true, force: true }));
 	const events = {};
 	const servers = new Map();
+	const commands = new Map();
+	const statuses = [];
+	const notes = [];
 	let tool, permissions;
 	const counts = { installs: 0, prompts: 0 };
 	const pi = {
@@ -47,9 +50,8 @@ function fixture(t, overrides = {}) {
 		},
 		getAllTools: () => [{ name: "tool_search", reachesTools: () => "all" }],
 		registerCommand(name, command) {
-			assert.equal(name, "cua-permissions");
-			assert.equal(overrides.platform ?? "darwin", "darwin");
-			permissions = command.handler;
+			commands.set(name, command);
+			if (name === "cua-permissions") permissions = command.handler;
 		},
 		registerTool(definition) {
 			tool = definition;
@@ -59,7 +61,7 @@ function fixture(t, overrides = {}) {
 		unregisterMcpServer: (name) => servers.delete(name),
 	};
 	const ctx = {
-		mode: "tui",
+		mode: overrides.mode ?? "tui",
 		hasUI: true,
 		isProjectTrusted: () => true,
 		ui: {
@@ -70,6 +72,8 @@ function fixture(t, overrides = {}) {
 				assert.match(title, /provider/);
 				return choices[1];
 			},
+			setStatus: (key, text) => statuses.push({ key, text }),
+			notify: (message, type) => notes.push([message, type]),
 		},
 	};
 	const transport = attachCuaDriver(
@@ -87,10 +91,28 @@ function fixture(t, overrides = {}) {
 		() => overrides.configured ?? [],
 	);
 	events.session_start({}, ctx);
-	events.input({ source: "interactive", text: "test" }, ctx);
+	events.input({ source: ctx.mode === "rpc" ? "rpc" : "interactive", text: "test" }, ctx);
 	events.before_agent_start({ messageType: "user", prompt: "test" }, ctx);
 	const run = (args = target, signal) => tool.execute("id", args, signal, undefined, ctx);
-	return { events, servers, counts, run, ctx, transport, stateDir, pi, permissions: () => permissions("", ctx) };
+	const status = () => {
+		const latest = statuses.findLast((item) => item.key === "jouzu-cua");
+		return latest ? JSON.parse(latest.text) : undefined;
+	};
+	return {
+		events,
+		servers,
+		commands,
+		statuses,
+		notes,
+		counts,
+		run,
+		ctx,
+		transport,
+		stateDir,
+		pi,
+		status,
+		permissions: () => permissions("", ctx),
+	};
 }
 test("Cua coalesces approvals and registration, respects disable, and ends the grant on shutdown", async (t) => {
 	const { events, servers, counts, run, ctx } = fixture(t);
@@ -119,6 +141,74 @@ test("Cua coalesces approvals and registration, respects disable, and ends the g
 	assert.ok(events.tool_call(call, ctx).block);
 	events.session_shutdown({}, ctx);
 	assert.equal(servers.size, 0);
+});
+test("RPC host opt-in grants desktop control and publishes structured status", async (t) => {
+	const f = fixture(t, { mode: "rpc", rpcUserInput: true });
+	assert.equal(f.status().state, "available");
+	await f.run();
+	const active = f.status();
+	assert.equal(active.state, "active");
+	assert.equal(active.grant.app, target.app);
+	assert.equal(active.grant.driverVersion, "0.76.3");
+	assert.equal(Date.parse(active.grant.expiresAt) - Date.parse(active.grant.grantedAt), 8 * 60 * 60 * 1000);
+	assert.equal(Date.parse(active.grant.idleExpiresAt) - Date.parse(active.grant.grantedAt), 30 * 60 * 1000);
+	const entry = { scope: "extension", name: "jouzu_cua", config: f.servers.get("jouzu_cua") };
+	f.events.tool_result(
+		{
+			toolName: "mcp__jouzu_cua__click",
+			content: [],
+			structuredContent: { structuredContent: { effect: "partial", route: "accessibility" } },
+			isError: false,
+		},
+		f.ctx,
+	);
+	assert.equal(f.status().activity.tool, "click");
+	assert.equal(f.status().activity.effect, "partial");
+	f.events.tool_result(
+		{
+			toolName: "mcp__jouzu_cua__check_permissions",
+			content: [],
+			structuredContent: { structuredContent: { accessibility: true, screen_recording: false } },
+			isError: false,
+		},
+		f.ctx,
+	);
+	assert.equal(f.status().permissions.accessibility, true);
+	assert.equal(f.status().permissions.screenRecording, false);
+	assert.equal(typeof f.status().permissions.checkedAt, "string");
+	await f.commands.get("cua-pause").handler("", f.ctx);
+	assert.equal(f.servers.size, 0);
+	assert.equal(f.status().state, "paused");
+	await assert.rejects(f.run(), /paused/);
+	assert.throws(() => f.transport(entry), /paused/);
+	await f.commands.get("cua-resume").handler("", f.ctx);
+	assert.equal(f.servers.size, 1);
+	assert.equal(f.status().state, "active");
+	await f.run();
+	await f.commands.get("cua-stop").handler("", f.ctx);
+	assert.equal(f.servers.size, 0);
+	assert.equal(f.status().state, "stopped");
+	await assert.rejects(f.run(), /stopped/);
+	assert.throws(() => f.transport(entry), /stopped/);
+	assert.ok(f.notes.some(([message]) => /stopped/.test(message)));
+});
+test("RPC host opt-in still refuses automated input", async (t) => {
+	const f = fixture(t, { mode: "rpc", rpcUserInput: true });
+	f.events.agent_end();
+	f.events.input({ source: "extension", text: "automated" });
+	f.events.before_agent_start({ messageType: "user", prompt: "automated" });
+	await assert.rejects(f.run());
+	assert.equal(f.counts.prompts, 0);
+	const g = fixture(t, { mode: "rpc", rpcUserInput: true });
+	g.events.message_start({ message: { role: "custom", customType: "jouzu-flow" } });
+	await assert.rejects(g.run());
+	assert.equal(g.counts.prompts, 0);
+});
+test("RPC host without the user-input opt-in refuses desktop control", async (t) => {
+	const f = fixture(t, { mode: "rpc" });
+	await assert.rejects(f.run(), /trusted session started by the user/);
+	assert.equal(f.counts.prompts, 0);
+	assert.equal(f.servers.size, 0);
 });
 test("no grant on cancellation, untrusted, automated and non-terminal input, collision or invalid bundle ID", async (t) => {
 	for (const kind of ["cancel", "trust", "auto", "rpc", "collision", "invalid", "custom"]) {
@@ -251,6 +341,24 @@ test("first installation offers both privacy panes before registration and cance
 	assert.equal(f.counts.installs, 1);
 	assert.deepEqual(opened, ["Privacy_Accessibility", "Privacy_ScreenCapture"]);
 	assert.equal(f.servers.size, 0);
+});
+test("macOS permission setup works over RPC with the opt-in", async (t) => {
+	const opened = [];
+	const f = fixture(t, {
+		mode: "rpc",
+		rpcUserInput: true,
+		inspect: () => ({ status: "ready" }),
+		openSettings: (_root, pane) => opened.push(pane),
+	});
+	let dialogs = 0;
+	f.ctx.ui.select = async (title, items) => {
+		dialogs++;
+		assert.match(title, /CuaDriver.app/);
+		return items[1];
+	};
+	await f.permissions();
+	assert.equal(dialogs, 1);
+	assert.deepEqual(opened, ["Privacy_Accessibility"]);
 });
 test("permission help opens no driver, handles errors and respects terminal and session boundaries", async (t) => {
 	const f = fixture(t, {

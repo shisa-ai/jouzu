@@ -84,7 +84,7 @@ export async function rpcHome(t, port, { input = ["text"] } = {}) {
 }
 
 /** Start the built CLI in RPC mode with flow control on, in a home from `rpcHome`. */
-export function launchRpc(t, paths, extraArgs = []) {
+export function launchRpc(t, paths, extraArgs = [], options = {}) {
 	const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !inheritedSecretEnv.test(key)));
 	Object.assign(env, {
 		HOME: paths.home,
@@ -102,6 +102,7 @@ export function launchRpc(t, paths, extraArgs = []) {
 		LANG: "C.UTF-8",
 		TERM: "dumb",
 	});
+	Object.assign(env, options.env ?? {});
 	const child = spawn(
 		process.execPath,
 		[
@@ -117,12 +118,12 @@ export function launchRpc(t, paths, extraArgs = []) {
 			"--model",
 			"slow",
 			"--no-approve",
-			"--no-extensions",
+			...(options.noExtensions === false ? [] : ["--no-extensions"]),
 			"--no-skills",
 			"--no-prompt-templates",
 			"--no-themes",
 			"--no-context-files",
-			"--no-tools",
+			...(options.noTools === false ? [] : ["--no-tools"]),
 			"--session-dir",
 			paths.sessions,
 			...extraArgs,

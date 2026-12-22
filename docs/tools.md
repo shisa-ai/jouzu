@@ -68,7 +68,7 @@ Set `exposure` to `direct` to declare a server's tools immediately, or `hidden` 
 
 ## Desktop control (experimental)
 
-The assistant can operate one app on your desktop: read its windows, take screenshots, click and type. Start `JOUZU_CUA=1 jouzu` in a trusted project in an interactive terminal, then name the app and the task. To try it, open a blank document in a text editor and ask:
+The assistant can operate one app on your desktop: read its windows, take screenshots, click and type. Start `JOUZU_CUA=1 jouzu` in a trusted project in an interactive terminal, or launch an RPC host with `JOUZU_CUA=1` and `JOUZU_CUA_RPC_USER_INPUT=1` as described under [RPC hosts](#rpc-hosts). Name the app and the task. To try it, open a blank document in a text editor and ask:
 
 - macOS: “Use desktop control to type `sample` in the blank TextEdit window (`com.apple.TextEdit`), read it back and leave it unsaved.”
 - Windows: “Use desktop control to type `sample` in the blank Notepad window, read it back and leave it unsaved.”
@@ -98,6 +98,14 @@ Use `/mcp` to check, reconnect or disable `jouzu_cua`. The server details show t
 After the first download, Jouzu offers to open **Accessibility** and **Screen Recording** in System Settings. Choose each in turn. Jouzu selects `CuaDriver.app` in Finder so you can drag it into the list if needed. Enable the switches for **Cua Driver**, not your terminal, then return to Jouzu and choose **Continue to desktop control**. Cancel leaves the download in place without starting desktop control.
 
 Run `/cua-permissions` to reopen either setting later. Reconnect `jouzu_cua` in `/mcp` after changing permissions.
+
+### RPC hosts
+
+An RPC host offers desktop control when it launches Jouzu with `JOUZU_CUA=1` and `JOUZU_CUA_RPC_USER_INPUT=1` in `--mode rpc`. The second variable is a host contract: set it only when prompts, steers and follow-ups sent over RPC come from the person using the host. Automated input, flow messages and extension input still cannot start desktop control. Approval prompts use the RPC `extension_ui_request` `select` method.
+
+The runtime publishes desktop-control state as JSON under the `jouzu-cua` status key through `setStatus`. The payload carries `version` (`1`), `state` (`available`, `pending`, `active`, `paused`, or `stopped`), `pendingApp` while an app awaits approval, `grant` while active or paused (`app`, `driverVersion`, `grantedAt`, `expiresAt` 8 hours after the grant, `idleExpiresAt` 30 minutes after the last desktop-control tool call), `permissions` after a `check_permissions` result (`accessibility`, `screenRecording`, optional `inputMonitoring`, `checkedAt`), and `activity` for the latest desktop-control tool call (`tool`, optional `effect` of `confirmed`, `partial`, `unverifiable`, `suspected_noop`, or `refused`, and `at`).
+
+Send `/cua-pause` to unregister `jouzu_cua` without discarding the session grant; `/cua-resume` registers it again. `/cua-stop` revokes the grant and disconnects `jouzu_cua` for the rest of the session. `/cua-permissions` runs the macOS permission setup. RPC clients send these as prompts; each is handled as an extension command without a model turn. ACP hosts that opt in receive the same state as `_jouzu/status` notifications.
 
 ## Goals and loops
 

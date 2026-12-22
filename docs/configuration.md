@@ -175,7 +175,8 @@ or `off` if your terminal is shared or recorded.
 | `JOUZU_MODEL_CATALOG_URL`, `JOUZU_MODEL_CATALOG_TOKEN` | Single catalog source when `catalogs.json` does not exist. See [Model catalogs](catalogs.md). |
 | `JOUZU_SANDBOX=project` | Enable the [project sandbox](sandbox.md) preview. Off by default. On Windows, only file tools are limited. |
 | `JOUZU_SANDBOX_APPROVAL` | Set the sandbox mode for this launch: `ask`, `deny`, or `auto` (unrestricted). |
-| `JOUZU_CUA=1` | Offer [desktop control](tools.md#desktop-control-experimental) in a trusted interactive session. Requires approval. |
+| `JOUZU_CUA=1` | Offer [desktop control](tools.md#desktop-control-experimental) in a trusted interactive session or an opted-in RPC session. Requires approval. |
+| `JOUZU_CUA_RPC_USER_INPUT=1` | With `--mode rpc`, treat RPC prompts as person-started input for desktop control. Set it only by a host whose RPC prompts come from the person using it. |
 | `JOUZU_FLOW_CONTROL=0` | Disable flow control. See [Flow control](flow-control.md). |
 | `JOUZU_SESSION_CACHE=0` | Bypass the [session list cache](#session-list-cache). |
 | `JOUZU_STARTUP_SESSIONS` | `all`, `project`, or `off` for the [startup session list](#recent-sessions-at-startup) |

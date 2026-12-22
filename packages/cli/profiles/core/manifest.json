@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "core",
-  "version": 34,
+  "version": 35,
   "assets": [
     {
       "source": "assets/jouzu-reference-skill.md",
@@ -31,12 +31,12 @@
     {
       "source": "assets/jouzu-reference/controls.md",
       "target": "skills/jouzu-reference/references/controls.md",
-      "sha256": "120b192074bf173f2eaf2668732008eb019055633321032b0f4408891a27e880"
+      "sha256": "6c6cd138946a89fbb9a22f8eedc54a2c77fbdb16f1320c696e7fe297dafcb7cd"
     },
     {
       "source": "assets/jouzu-cua-skill.md",
       "target": "skills/jouzu-cua/SKILL.md",
-      "sha256": "b892a6e923e1ac36673afa4081706f90a8e1c0aa3263badddb95853dc721d936"
+      "sha256": "616983b9a65d14f14bc07895fefe87707a9f93ab088cc989b70ed55d059656ec"
     },
     {
       "source": "assets/jouzu-delegation-skill.md",

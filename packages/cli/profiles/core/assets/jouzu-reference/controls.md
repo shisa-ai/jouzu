@@ -14,13 +14,13 @@
 | Background jobs | `/bg`, `/bg watch <task>`, `Alt+Shift+H` |
 | Automatic session names | `/labels` |
 | MCP connections | `/mcp` |
-| Desktop control (`JOUZU_CUA=1`) | Use `/mcp` to reconnect or disable `jouzu_cua`. On macOS, `/cua-permissions` opens setup for the installed Cua Driver. |
+| Desktop control (`JOUZU_CUA=1`) | `/mcp` manages `jouzu_cua`; `/cua-pause` and `/cua-resume` suspend or restore the grant; `/cua-stop` ends it. macOS `/cua-permissions` opens setup. |
 | Side question without interrupting work | `/btw` |
 | Child runs | `/subagents`; `show` or `hide` toggles the dashboard |
 | Help and shortcuts | `/help`, `/hotkeys`, `Ctrl+/` |
 | Plugins and customization | `/plugins` |
 | Flagged external content | `/textguard` |
-| Sandbox questions and saved access (`JOUZU_SANDBOX=project`) | `/mode` chooses what happens when the agent needs access outside the project: `ask`, `auto` or `deny`. `ask` and `deny` are saved for the project. `/permissions` lists and removes access you allowed. |
+| Sandbox access (`JOUZU_SANDBOX=project`) | `/mode` sets behavior for access outside the project: `ask`, `auto` or `deny`. `ask` and `deny` are saved for the project. `/permissions` lists and removes access you allowed. |
 
 Tab/Shift+Tab switch Palette sections; Esc cancels or closes. Page Up/Page Down scrolls overflowing content; position indicators show more above or below. Slash commands are user actions, not shell commands.
 

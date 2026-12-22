@@ -17,7 +17,7 @@ Use desktop control only when the user requests interaction with the graphical i
 
 Pass `pid` in every window and input call, even with a `window_id` or `element_token`. Calls without one cover the whole desktop and are refused, including `list_windows`. A refusal naming the capability manifest means the target is outside the approved app: don't look for another route.
 
-If `computer_use` is missing, explain that desktop control requires an interactive `JOUZU_CUA=1 jouzu` session in a trusted project on macOS 13 or later, Windows, or Linux with a graphical session.
+If `computer_use` is missing, explain that desktop control requires `JOUZU_CUA=1` in a trusted interactive session, or an RPC host launched with `JOUZU_CUA=1` and `JOUZU_CUA_RPC_USER_INPUT=1`, on macOS 13 or later, Windows, or Linux with a graphical session.
 
 ## Observe, act, verify
 

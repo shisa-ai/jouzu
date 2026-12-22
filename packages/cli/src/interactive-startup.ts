@@ -35,6 +35,19 @@ export interface InteractiveStartupContext {
 	env?: NodeJS.ProcessEnv;
 }
 
+export function isRpcPiStartup(args: string[]): boolean {
+	for (let index = 0; index < args.length; index += 1) {
+		const arg = args[index];
+		if (arg === "--mode") {
+			if (args[index + 1] === "rpc") return true;
+			index += 1;
+			continue;
+		}
+		if (arg === "--mode=rpc") return true;
+	}
+	return false;
+}
+
 export function isInteractivePiStartup(args: string[], context: InteractiveStartupContext = {}): boolean {
 	const env = context.env ?? process.env;
 	const stdinIsTTY = context.stdinIsTTY ?? process.stdin.isTTY === true;
