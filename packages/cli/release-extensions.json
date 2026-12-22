@@ -77,8 +77,8 @@
 		{
 			"name": "pi-multiloop",
 			"version": "0.4.1",
-			"source": "git+https://github.com/lhl/pi-multiloop.git#4b79f551c901f85c73141025c42e1df0b818009b",
-			"commit": "4b79f551c901f85c73141025c42e1df0b818009b",
+			"source": "git+https://github.com/lhl/pi-multiloop.git#738a4bbf3653f70c98fd75e4417a7485bfc1df9b",
+			"commit": "738a4bbf3653f70c98fd75e4417a7485bfc1df9b",
 			"repository": "https://github.com/lhl/pi-multiloop",
 			"license": "MIT",
 			"licenseEvidence": "LICENSE",

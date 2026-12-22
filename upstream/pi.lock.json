@@ -47,7 +47,7 @@
 		},
 		{
 			"path": "upstream/multiloop-wait-skill/patch.lock.json",
-			"sha256": "bb8331a420ae47a514ba0572f7dfa314b2517cd8626f403f7dd8caf2ccabf65c"
+			"sha256": "fe6eca46c313bccd4e065b85919f2493eaa44f5b97356222a05740dba40c2b4b"
 		},
 		{
 			"path": "upstream/task-flow/patch.lock.json",

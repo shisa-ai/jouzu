@@ -40,7 +40,7 @@ export function recoverGoalBudget(source, reverse = false) {
 // All resume entry points share this check before activation, timer renewal or dispatch.
 export function guardGoalResume(source, reverse = false) {
 	const signature = "  async function resumeLoop(ctx: ExtensionContext | ExtensionCommandContext, id: LaneId): Promise<LoopState | null> {";
-	const start = `${signature}\n    const state = reconstructState(ctx.cwd, id);\n    if (!state) return null;`;
+	const start = `${signature}\n    const state = resumeState(ctx, id);\n    if (!state) return null;`;
 	const changes = [[start, `${start.replace("LoopState | null", "LoopState | string | null")}
     if (isQuickGoal(state) && budgetExhausted(state)) {
       return "Goal token budget reached. Raise or clear the cap with /goal tokens <N|off>, then resume.";
@@ -74,8 +74,8 @@ export function persistentGoals(source, reverse = false) {
   pi.on("agent_start", async () => {
     observed = { input: 0, output: 0 };
     agentRunning = true;`],
-		['    accountTurn(ctx, collectAssistantUsage(event.messages ?? []), elapsedSeconds, turnToolCalls);', `    const usage = collectAssistantUsage(event.messages ?? []);
-    accountTurn(ctx, {
+		['    const checkpointFailed = accountTurn(ctx, collectAssistantUsage(event.messages ?? []), elapsedSeconds, turnToolCalls);', `    const usage = collectAssistantUsage(event.messages ?? []);
+    const checkpointFailed = accountTurn(ctx, {
       input: Math.max(usage.input, observed.input),
       output: Math.max(usage.output, observed.output),
     }, elapsedSeconds, turnToolCalls);
@@ -113,12 +113,12 @@ export function persistentGoals(source, reverse = false) {
       }`],
 		['          await startQuickGoal(ctx, objective, command.tokenBudget);', '          await startQuickGoal(ctx, objective, command.tokenBudget, options.persistence);'],
 		['              "  /goal --tokens 50k <obj>', '              "  /goal --persistent [--time 2h] [--tokens 50k] <objective>   Check for further improvements before completion.",\n              "  /goal --tokens 50k <obj>'],
-		['    state.status = "running";\n    state.finishedAt = undefined;\n    saveState(ctx.cwd, id, state);\n    runOwners.set', `    state.status = "running";
+		['    state.status = "running";\n    state.finishedAt = undefined;\n    saveState(ctx.cwd, id, state);\n    if (getLoop(ctx.cwd, id)?.status !== "active")', `    state.status = "running";
     state.finishedAt = undefined;
     const persistence = (state as LoopState & { persistence?: { since: number } }).persistence;
     if (persistence) persistence.since = Date.now();
     saveState(ctx.cwd, id, state);
-    runOwners.set`],
+    if (getLoop(ctx.cwd, id)?.status !== "active")`],
 		['  function updateStatus(ctx: ExtensionContext | ExtensionCommandContext, changedState?: LoopState) {', `  function updateStatus(ctx: ExtensionContext | ExtensionCommandContext, changedState?: LoopState) {
     const current = runningStates().find(s => isQuickGoal(s) && runOwners.get(stateKey(s)) === ctx.sessionManager.getSessionId());
     const policy = (current as (LoopState & { persistence?: { since: number; durationMs?: number } }) | undefined)?.persistence;
@@ -578,7 +578,7 @@ function transformMultiloopStatus(source) {
 		source,
 		`    if (activeStates.size > 0) {
       const summaries = Array.from(activeStates.values()).map(
-        (s) => \`\${s.lane}#\${s.iteration}\`
+        (s) => s.status === "paused" ? \`\${s.lane} paused\` : \`\${s.lane}#\${s.iteration}\`
       );`,
 		`    if (statusStates.size > 0) {
       const summaries = ["running", "paused", "stopped", "completed"].flatMap((status) => {

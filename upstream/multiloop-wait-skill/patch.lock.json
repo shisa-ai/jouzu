@@ -2,26 +2,26 @@
 	"schemaVersion": 1,
 	"package": "pi-multiloop",
 	"version": "0.4.1",
-	"commit": "4b79f551c901f85c73141025c42e1df0b818009b",
+	"commit": "738a4bbf3653f70c98fd75e4417a7485bfc1df9b",
 	"path": "skills/multiloop/SKILL.md",
 	"before": "0989e18e3380dde24a550f3d6799aaa5d05c2c8452c5924176307d7063717c64",
 	"after": "ab9a56d45c313109968ccb832937b8bc95143428350dbdd3ca9993d3141593dd",
 	"extension": {
 		"path": "extensions/pi-multiloop/index.ts",
-		"before": "c604712870e5adee55f1d977f54af736a40e9dfc4eb2f1f1684502d60a9e4b65",
-		"after": "c6b365b4df6b3f0fe8e314a82894c59da10726e1b3090f994b4ad9f20373a29b",
-		"budgetPreviousAfter": "54fae51abe31ffe5fc6d92c987a115b82d4973988738b6619a3119d877944be7",
-		"resumePreviousAfter": "366fce46bc825c5d3bf1e5f825044b0e7d38f910baf3e38f410f5ff0fbeaff0f",
-		"persistencePreviousAfter": "aa31e54aaf4af6a35ddd92e8944c0e8dee2db3e5f10c8822d733a6120e3aea38",
-		"continuationPreviousAfter": "9b9cc76d7a40f164eb7905c5e28ac521948216d97600aa30bad008be194cdb31",
-		"labelsPreviousAfter": "7f444ce96b899175ee63049cd900b531559e604424f89b34ee9f483ece22f17f",
-		"previousAfter": "cb13315ba7445e6901b9b66f76312b01ea8cf684744d72e2218507eac19415fb",
-		"retainedPreviousAfter": "e62003650fd12a6acf9e979390dcf12e5858fff9570bc3ef7c47d0d67c7234b6"
+		"before": "042a645739dcd19007f4c250c1af221369ca2b6a0964ee24ac321d12c9e9f711",
+		"after": "114e87f99129499f6109a11672b4827aa36ad2d5843483aa7e41cb08c166a403",
+		"budgetPreviousAfter": "f594ee837085a6c6c73701faea9a6438e916a7473b57f583af3c786239b8f16a",
+		"resumePreviousAfter": "999ebe8189b74abc5c655d4688306e197e206503d01812af4c4b30ce0c6cebee",
+		"persistencePreviousAfter": "9848ed630487c4bbf2458f2b2a25c5159f1eb1a7856be298f4050127ee3990e6",
+		"continuationPreviousAfter": "ceb9acac14f1de44b87394feb30758e31b6c8238cc727a8665f05c4ae27e0adb",
+		"labelsPreviousAfter": "9bfa640ee8a5096967a111dc5e4f902b24d7139dd5cce09def3c81f77fe4453f",
+		"previousAfter": "7a91cb86551eacc9974ce6061c281509df732c95fd6fee9a61fb94479240f99e",
+		"retainedPreviousAfter": "ba93b870ce527ff27faeb178100ad8e3d59d30b7461dd44dfa9bdaa3bf6dc8b5"
 	},
 	"lanes": {
 		"path": "extensions/pi-multiloop/lanes.ts",
-		"before": "0257cc59f0cc3ba80e3f78b77a277bccc5bcf0695b1c6c4e47cb502b20c6ebae",
-		"after": "2480092eb670cf37ad439da3338e3399f5c868a5ed78733d7fee4684f1c3dd35"
+		"before": "dbf63fab6cd2abb7617952fefbff67e0ad98888197e488be3d3e00a935b2f9b2",
+		"after": "8928b572ce47105c4009c979e137e3fe103e1dec2e4c90f2e17234f5e0cc2716"
 	},
 	"runtime": "1c75cc3a9338fe25ae6fb7bdb3b803db77395e0c7daaa15fdc9a26bbc30f56e5",
 	"previousRuntime": "056f59e1240e131428055da1090dcc5aff12e2d5bfad511a4b914e1561587b3d"
