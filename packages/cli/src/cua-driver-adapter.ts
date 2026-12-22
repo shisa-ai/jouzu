@@ -213,7 +213,7 @@ const detach = `exec 3<&0
 /usr/bin/setsid "$@" <&3 3<&- &
 driver=$!
 exec 3<&- </dev/null
-trap 'kill "$driver" 2>/dev/null || :' TERM
+trap 'kill "$driver" 2>/dev/null || :; wait "$driver" 2>/dev/null || :' TERM
 wait "$driver"`;
 export function cuaRelay(options: ReturnType<typeof cuaLaunchOptions>, platform: NodeJS.Platform = process.platform) {
 	if (platform === "win32") return new StdioTransport({ ...options, maxStderrBytes: 0 });

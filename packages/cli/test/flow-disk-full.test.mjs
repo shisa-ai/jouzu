@@ -12,7 +12,9 @@ import { fileURLToPath } from "node:url";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { assistantToolCalls } from "../../../scripts/fixtures/pi-flow-session.mjs";
 import { fillDisk, runOnTmpfs, tmpfsUnavailable } from "../../../scripts/fixtures/tmpfs.mjs";
+import { storageFailureDetail } from "../dist/flow-control/storage-failure.js";
 import { assembledSession, installedProducerExtensions } from "./fixtures/flow-assembly.mjs";
+import { waitForFlow } from "./fixtures/flow-session-ingress.mjs";
 
 const mounted = process.env.JOUZU_TEST_TMPFS;
 if (mounted) defineCases(mounted);
@@ -89,6 +91,10 @@ function defineCases(directory) {
 						assert.match(messages, /ENOSPC/);
 						assert.match(f.ingress.automatedPause() ?? "", /^local storage failed/);
 					}
+					// Native idle can precede the final journal write. Finish that pass on the full disk
+					// so its failure cannot be mistaken for a failure of the recovery turn.
+					await waitForFlow(() => !f.ingress.scheduledRelease && !f.ingress.automaticReleaseRunning);
+					for (const error of f.errors) assert.match(storageFailureDetail(error) ?? "", /ENOSPC/);
 					await assertHistoryIntact(history);
 					release();
 					release = undefined;

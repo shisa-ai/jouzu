@@ -52,9 +52,11 @@ test("a live journal write failure pauses work and recovers after storage is wri
 	await f.session.prompt("Do the first turn");
 	await f.session.waitForIdle();
 	f.errors.length = 0;
-	const journals = (await readdir(f.root, { recursive: true })).filter((path) => String(path).endsWith(".jsonl"));
-	assert.ok(journals.length >= 1, "the flow journal was materialized");
-	const journal = join(f.root, String(journals.find((path) => String(path).includes("sessions")) ?? journals[0]));
+	// The session registry also has a journal. Only the active branch receives every prompt.
+	const directory = join(f.ingress.branch().attachment.ownership.directory, "sessions", "flow");
+	const journals = (await readdir(directory)).filter((name) => name.endsWith("_flow.jsonl"));
+	assert.equal(journals.length, 1, "the branch journal was materialized");
+	const journal = join(directory, journals[0]);
 	await chmod(journal, 0o400);
 	try {
 		await assert.rejects(f.session.prompt("Second turn"), /EACCES|permission denied/i);

@@ -1479,7 +1479,7 @@
 	{
 		"file": "packages/cli/src/cua-driver-adapter.ts",
 		"kind": "variable-literal",
-		"text": "exec 3<&0\n/usr/bin/setsid \"$@\" <&3 3<&- &\ndriver=$!\nexec 3<&- </dev/null\ntrap 'kill \"$driver\" 2>/dev/null || :' TERM\nwait \"$driver\"",
+		"text": "exec 3<&0\n/usr/bin/setsid \"$@\" <&3 3<&- &\ndriver=$!\nexec 3<&- </dev/null\ntrap 'kill \"$driver\" 2>/dev/null || :; wait \"$driver\" 2>/dev/null || :' TERM\nwait \"$driver\"",
 		"category": "protected-values",
 		"reason": "Fixed shell program keeping the Linux driver outside the process group that closing the transport signals, not display text."
 	},
