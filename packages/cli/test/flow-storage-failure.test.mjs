@@ -4,17 +4,33 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { isStoragePause, storagePause } from "../dist/flow-control/flow-pause.js";
 import { flowPauseCode } from "../dist/flow-control/flow-status-extension.js";
-import { isStorageFailure, storageFailureDetail } from "../dist/flow-control/storage-failure.js";
+import { storageFailureDetail, storageFull } from "../dist/flow-control/storage-failure.js";
 import { assembledSession, installedProducerExtensions } from "./fixtures/flow-assembly.mjs";
 
 test("local storage failures are recognized through error codes, messages, and causes", () => {
 	const full = Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
-	assert.equal(isStorageFailure(full), true);
 	assert.equal(storageFailureDetail(full), "ENOSPC: no space left on device, write");
 	assert.equal(storageFailureDetail({ cause: new Error("disk quota exceeded") }), "disk quota exceeded");
 	assert.equal(storageFailureDetail("write failed: ENOSPC"), "write failed: ENOSPC");
 	assert.equal(storageFailureDetail(new Error("403 forbidden")), undefined);
-	assert.equal(isStorageFailure(new Error("rate limited")), false);
+	assert.equal(storageFailureDetail(new Error("rate limited")), undefined);
+	const combined = new AggregateError([new Error("stream ended"), full], "Native dispatch failed");
+	assert.equal(storageFailureDetail(combined), full.message);
+	assert.equal(storageFailureDetail(new Error("wrapped", { cause: combined })), full.message);
+	const cyclic = new Error("cyclic");
+	cyclic.cause = cyclic;
+	assert.equal(storageFailureDetail(cyclic), undefined);
+});
+
+test("only a full disk or quota is reported as a lack of space", () => {
+	for (const detail of ["ENOSPC: no space left on device, write", "EDQUOT: disk quota exceeded, write"])
+		assert.equal(storageFull(detail), true, detail);
+	for (const detail of [
+		"EACCES: permission denied, open",
+		"EROFS: read-only file system, open",
+		"EIO: i/o error, write",
+	])
+		assert.equal(storageFull(detail), false, detail);
 });
 
 test("a storage pause keeps a bounded detail, a stable code, and actionable text", () => {

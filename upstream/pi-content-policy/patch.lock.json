@@ -129,7 +129,7 @@
 		},
 		"dist/core/session-manager.js": {
 			"before": "df73493eb63a0309db2bb1a080c5e8ccd6ab1196db787de058bc9bf2c575cef8",
-			"after": "2050fa87b52d0bf7bae2a73fe2cc46005c716350a569d29ade29e188be7c71c8"
+			"after": "bfa298ae98b9883eefa0ef780b40820eeeb547bdfca3268f563dbac72f51940b"
 		},
 		"dist/core/session-manager.d.ts": {
 			"before": "fc74c73c4463f5351bb002e30e9d5be8f9c0787ea8ea007743f7b7380e2c2f01",

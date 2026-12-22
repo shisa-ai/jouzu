@@ -25,19 +25,23 @@ function codeOf(value: unknown): string | undefined {
 
 /** Bounded diagnostic detail for a local storage failure, or undefined for any other error. */
 export function storageFailureDetail(error: unknown): string | undefined {
-	const seen = new Set<unknown>();
-	let current: unknown = error;
-	for (let depth = 0; depth < 8 && current !== undefined && current !== null && !seen.has(current); depth++) {
-		seen.add(current);
+	// Follow causes and aggregated errors: a dispatch reports its own failure together with the
+	// receipt write that failed after it.
+	const pending: unknown[] = [error];
+	for (let index = 0; index < pending.length && index < 16; index++) {
+		const current = pending[index];
 		const code = codeOf(current);
 		const text = messageText(current);
 		if (code && STORAGE_FAILURE_CODES.has(code)) return text || code;
 		if (text && STORAGE_FAILURE_TEXT.test(text)) return text;
-		current = typeof current === "object" && current !== null && "cause" in current ? current.cause : undefined;
+		if (typeof current !== "object" || current === null) continue;
+		if ("errors" in current && Array.isArray(current.errors)) pending.push(...current.errors.slice(0, 16));
+		if ("cause" in current) pending.push(current.cause);
 	}
 	return undefined;
 }
 
-export function isStorageFailure(error: unknown): boolean {
-	return storageFailureDetail(error) !== undefined;
+/** Whether freeing space resolves the failure; the rest need a permission or device fix. */
+export function storageFull(detail: string): boolean {
+	return /\b(?:ENOSPC|EDQUOT)\b|no space left on device|disk quota exceeded/i.test(detail);
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { catalogText } from "../dist/cli-messages.js";
-import { providerPause, storagePause } from "../dist/flow-control/flow-pause.js";
+import { flowPauseText, providerPause, storagePause } from "../dist/flow-control/flow-pause.js";
 import { createFlowStatusExtension } from "../dist/flow-control/flow-status-extension.js";
 import { FlowLedgerError } from "../dist/flow-control/receipt-ledger.js";
 import { loadCatalog, resolveCatalog } from "../dist/locale-catalog.js";
@@ -88,8 +88,19 @@ for (const locale of ["en", "ja", "zh-Hans", "zh-Hant"]) {
 		await f.extension.announcePause();
 		const notice = f.notices.at(-1);
 		assert.ok(notice.includes("ENOSPC: no space left on device, write"));
-		assert.match(notice, /\/flow/);
+		assert.match(notice, /\/flow clear/);
 		if (locale !== "en") assert.doesNotMatch(notice, /Flow control paused after|local storage failed/);
+	});
+
+	test(`/flow ${locale} storage guidance asks for space only when the disk is full`, async () => {
+		const reason = storagePause("EACCES: permission denied, open");
+		const f = fixture(locale, { automatedPause: () => reason });
+		await f.start();
+		await f.extension.announcePause();
+		assert.equal(
+			f.notices.at(-1),
+			catalogText(f.catalog, "jouzu.cli.flow.control.storageErrorPause", { reason: flowPauseText(reason, f.catalog) }),
+		);
 	});
 
 	test(`/flow ${locale} storage operation failure explains freeing space`, async () => {

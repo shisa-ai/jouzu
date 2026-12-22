@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { appendFileSync } from "node:fs";
+import fs, { appendFileSync, existsSync } from "node:fs";
 import { appendFile, mkdtemp, readFile, rename, rm, stat, truncate, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -169,6 +170,50 @@ test("a failed partial host write invalidates the prefix without publishing the 
 		false,
 	);
 	assert.equal(piHistoryVerificationStats(manager).scannedBytes, originalSize * 2 + 1);
+});
+
+/** Make one `node:fs` write store half its data and then fail, as a full disk does. */
+function tearWrite(t, method, call = 0) {
+	const original = fs[method];
+	const mock = t.mock.method(fs, method);
+	mock.mock.mockImplementationOnce((target, data, ...rest) => {
+		original(target, data.slice(0, data.length / 2), ...rest);
+		throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
+	}, call);
+	syncBuiltinESMExports();
+	const restore = () => {
+		mock.mock.restore();
+		syncBuiltinESMExports();
+	};
+	t.after(restore);
+	return restore;
+}
+
+test("a torn history append is rolled back so later entries stay readable", async (t) => {
+	const { manager, first, path } = await fixture(t);
+	const original = await readFile(path, "utf8");
+	const restore = tearWrite(t, "appendFileSync");
+	assert.throws(() => manager.appendCustomEntry("not-durable", {}), /ENOSPC/);
+	restore();
+	assert.equal(await readFile(path, "utf8"), original);
+	const next = manager.appendCustomEntry("durable", {});
+	const proofs = await verifyPiHistoryEntries(manager, [first, next]);
+	assert.equal(proofs.get(first).kind, "persisted");
+	assert.equal(proofs.get(next).kind, "persisted");
+});
+
+test("a torn first history write is removed so the next entry can create the file", async (t) => {
+	const root = await mkdtemp(join(tmpdir(), "jouzu-history-create-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const manager = SessionManager.create(root, join(root, "sessions"));
+	const message = { role: "user", content: "first", timestamp: 1 };
+	// The header is written whole; the record after it tears.
+	const restore = tearWrite(t, "writeFileSync", 1);
+	assert.throws(() => manager.appendMessage(message), /ENOSPC/);
+	restore();
+	assert.equal(existsSync(manager.getSessionFile()), false);
+	const user = manager.appendMessage(message);
+	assert.equal((await verifyPiHistoryEntry(manager, user)).kind, "persisted");
 });
 
 test("concurrent batch readers do not double-count new records", async (t) => {

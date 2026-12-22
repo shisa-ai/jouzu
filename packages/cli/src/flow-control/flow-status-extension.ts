@@ -21,7 +21,7 @@ import { nativeHoldHash, nativeHoldPending } from "./native-request-store.js";
 import type { PiSessionFlowIngress } from "./pi-session-ingress.js";
 import type { PiFlowClearExpectation } from "./pi-session-service.js";
 import { FlowLedgerError } from "./receipt-ledger.js";
-import { storageFailureDetail } from "./storage-failure.js";
+import { storageFailureDetail, storageFull } from "./storage-failure.js";
 import type { FlowTask } from "./task-producer.js";
 
 export interface FlowStatusOptions {
@@ -201,7 +201,8 @@ export function createFlowStatusExtension(options: FlowStatusOptions): InlineExt
 			const reason = options.ingress().automatedPause();
 			if (!reason || !announce || !flowOn(options)) return;
 			if (isStoragePause(reason)) {
-				announce(text("storagePause", { reason: flowPauseText(reason, catalog, 200) }));
+				const args = { reason: flowPauseText(reason, catalog, 200) };
+				announce(storageFull(reason) ? text("storagePause", args) : text("storageErrorPause", args));
 				return;
 			}
 			if (isProviderPause(reason) || isRepeatPause(reason)) {
@@ -604,7 +605,11 @@ export function createFlowStatusExtension(options: FlowStatusOptions): InlineExt
 					} catch (error) {
 						const storage = storageFailureDetail(error);
 						if (storage !== undefined) {
-							notify(text("storageUnavailable", { detail: flowDisplayText(storage, 200) }), "error");
+							const args = { detail: flowDisplayText(storage, 200) };
+							notify(
+								storageFull(storage) ? text("storageUnavailable", args) : text("storageErrorUnavailable", args),
+								"error",
+							);
 						} else {
 							notify(
 								`${text("operationFailed1", { detail: flowDisplayText(error instanceof Error ? error.message : String(error), 500) })}\n${text("operationFailed2")}`,

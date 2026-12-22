@@ -290,6 +290,48 @@ async function buildSessionInfosWithConcurrency(files, onLoaded, signal, openCac
 			"    flush() {\n        if (!this.persist || !this.sessionFile || this.flushed) return;\n        this._persist(this.fileEntries[this.fileEntries.length - 1], true);\n    }\n    _persist(entry, force = false) {",
 		);
 		change("            if (!this._hasConversation())", "            if (!this._hasConversation() && !force)");
+		// A failed write must leave the file as it was. Partial bytes would join the next record into
+		// one invalid line, and a partial new file would refuse every later exclusive create.
+		change("statSync, writeFileSync, }", "statSync, truncateSync, unlinkSync, writeFileSync, }");
+		change(
+			`            try {
+                for (const e of this.fileEntries) {
+                    writeFileSync(fd, \`\${JSON.stringify(e)}\\n\`);
+                }
+            }
+            finally {
+                closeSync(fd);
+            }
+            this.flushed = true;`,
+			`            try {
+                try {
+                    for (const e of this.fileEntries) {
+                        writeFileSync(fd, \`\${JSON.stringify(e)}\\n\`);
+                    }
+                }
+                finally {
+                    closeSync(fd);
+                }
+            }
+            catch (error) {
+                try { unlinkSync(this.sessionFile); } catch {}
+                throw error;
+            }
+            this.flushed = true;`,
+		);
+		change(
+			`            appendFileSync(this.sessionFile, \`\${JSON.stringify(entry)}\\n\`);`,
+			`            const size = statSync(this.sessionFile, { throwIfNoEntry: false })?.size ?? 0;
+            try {
+                appendFileSync(this.sessionFile, \`\${JSON.stringify(entry)}\\n\`);
+            }
+            catch (error) {
+                try {
+                    if (statSync(this.sessionFile).size > size) truncateSync(this.sessionFile, size);
+                } catch {}
+                throw error;
+            }`,
+		);
 		// Observe every persistence boundary, including rewrites and failed/partial writes.
 		// Consumers may reuse a verified prefix only across these known writer operations.
 		for (const [method, args, call, kind] of [
