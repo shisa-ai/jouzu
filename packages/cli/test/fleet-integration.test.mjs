@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -59,8 +59,8 @@ async function fixture(t) {
 	const network = t.mock.method(globalThis, "fetch", async (_, init) => {
 		const { inputs } = JSON.parse(JSON.parse(init.body).messages.at(-1).content);
 		const reply =
-			inputs.length === 2
-				? { pick: 0, reason: "Both pass the project check." }
+			inputs.length > 1
+				? { pick: 0, reason: "All pass the project check." }
 				: { changes: { "solution.py": `result = 42\n# candidate ${++workers}\n` } };
 		return Response.json({
 			model: "chat",
@@ -122,7 +122,7 @@ async function fixture(t) {
 			},
 			notify(message, level) {
 				notices.push(message);
-				if (level === "error" || / · (verified|failed|cancelled|abstained|paused) · /.test(message))
+				if (level === "error" || /^compare: (Checks passed|Failed|Stopped|No result chosen|Paused)\./.test(message))
 					finished.resolve(message);
 			},
 		},
@@ -160,6 +160,7 @@ async function fixture(t) {
 	const { waits } = attachment;
 	return {
 		ctx,
+		paths,
 		events,
 		attachment,
 		control,
@@ -172,6 +173,8 @@ async function fixture(t) {
 		preview: () => fleet.preview(raw, assignment.task),
 		start: () => fleet.start(raw, assignment.task),
 		command: (args = "") => commands.get("fleet").handler(`compare ${args}${assignment.task}`, ctx),
+		fleetCommand: (args) => commands.get("fleet").handler(args, ctx),
+		completions: (prefix) => commands.get("fleet").getArgumentCompletions(prefix),
 		bindTask: () => waits.deriveWorkBinding(taskWorkBinding(task.key), task.revision, origin, Date.now(), ["subagent"]),
 		assign: (options) =>
 			events.emit("jouzu:fleet-assignment", {
@@ -189,11 +192,11 @@ async function fixture(t) {
 			assert.deepEqual((await waits.authoritySnapshot()).executions, []);
 		},
 		async verified(owner, campaign = false, tokens = 200000) {
-			if (!campaign) assert.match(await finished.promise, / · verified · /);
+			if (!campaign) assert.match(await finished.promise, /^compare: Checks passed\./);
 			const rows = fleet.runs();
 			assert.equal(rows.length, 1);
 			const [row] = rows;
-			assert.equal(row.status, "verified · 7 starts", row.details);
+			assert.equal(row.status, "Checks passed · calls: 5", row.details);
 			const run = loadRun(join(paths.stateDir, "fleet-sessions", digest(scope.sessionId)), row.id);
 			assert.deepEqual(run.recipe, campaign ? { ...compare, limits: { ...compare.limits, tokens } } : compare);
 			assert.equal(run.task, assignment.task);
@@ -203,7 +206,7 @@ async function fixture(t) {
 			assert.equal(run.destination, campaign ? undefined : cwd);
 			assert.equal(row.actions.includes("Apply"), !campaign);
 			assert.equal(workers, 4);
-			assert.equal(network.mock.callCount(), 7);
+			assert.equal(network.mock.callCount(), 5);
 			for (const {
 				arguments: [, init],
 			} of network.mock.calls) {
@@ -211,9 +214,9 @@ async function fixture(t) {
 				for (const { files } of inputs) assert.deepEqual(Object.keys(files).sort(), Object.keys(before).sort());
 			}
 			const ids = new Set(run.attempts.map((a) => a.id));
-			assert.equal(ids.size, 7);
+			assert.equal(ids.size, 5);
 			const { executions } = await waits.authoritySnapshot();
-			assert.equal(executions.length, 7);
+			assert.equal(executions.length, 5);
 			for (const execution of executions) {
 				assert.ok(ids.delete(execution.execution));
 				assert.equal(execution.workId, owner.id);
@@ -233,13 +236,21 @@ async function fixture(t) {
 }
 
 function checkPreview(preview) {
-	const l = compare.limits;
-	assert.match(preview, /Writes: preview; manual apply/);
-	assert.ok(preview.includes(`${l.starts} starts · concurrency ${l.concurrency} · timeout ${l.timeoutMs} ms`));
-	assert.ok(preview.includes(`${l.tokens} tokens · ${l.output} output per start`));
-	assert.match(preview, /Role coder .*test\/chat/);
-	assert.match(preview, /Role reviewer .*test\/chat/);
-	assert.match(preview, /Checks project/);
+	for (const line of [
+		/Your files change only if you choose Apply changes/,
+		/Checks: Python unittest/,
+		/Model calls: 4–5 \(retries per unusable reply: 1\)/,
+		/Stops after 30 minutes, 500,000 tokens or 24 calls/,
+		/Cost limit: none/,
+		/coder writes: test\/chat · low effort/,
+		/reviewer reads: test\/chat · low effort/,
+		/Files sent to the models \(2, [\d.]+ KB\): solution\.py, test_solution\.py/,
+		/without network access/,
+		/Checks on your current files: 0\/1 passed · failed: .*Error/,
+		/missing package, enter another check command/,
+	])
+		assert.match(preview, line);
+	assert.doesNotMatch(preview, / ms\b|sys\.path/);
 }
 
 test("Palette Compare requires a fresh preview and writes only on explicit Apply", { skip }, async (t) => {
@@ -283,7 +294,7 @@ test("fleet_run consumes only the approved assignment and exact campaign binding
 	assert.match(response.preview, /result = 42/);
 	assert.equal(f.confirmations.length, 1);
 	await assert.rejects(f.tool(), /matching, approved/);
-	assert.deepEqual(charges, [200000, [7 * 19, 7 * 3]]);
+	assert.deepEqual(charges, [200000, [5 * 19, 5 * 3]]);
 	const id = await f.verified(owner, true);
 	await assert.rejects(f.fleet.action(id, "Apply"), /unavailable/);
 });
@@ -291,7 +302,7 @@ test("fleet_run consumes only the approved assignment and exact campaign binding
 // Connect the bundled commands to Fleet on one event bus. Simulate the host's
 // admission and setup dialogue, then inspect the actual child requests and bindings.
 for (const command of ["goal", "multiloop"])
-	test(`bundled /${command} --workflow compare binds all seven starts without sending campaign state`, {
+	test(`bundled /${command} --workflow compare binds every start without sending campaign state`, {
 		skip,
 	}, async (t) => {
 		const f = await fixture(t);
@@ -382,7 +393,7 @@ for (const command of ["goal", "multiloop"])
 			assert.equal(result.status, "verified", result.evidence);
 			assert.equal(await f.verified(owner, true, goal ? 200000 : compare.limits.tokens), result.id);
 			assert.equal(campaign.active(), true);
-			if (goal) assert.equal(campaign.remaining(), 200000 - 7 * (19 + 3));
+			if (goal) assert.equal(campaign.remaining(), 200000 - 5 * (19 + 3));
 			await assert.rejects(f.tool(args), /matching, approved/);
 			await assert.rejects(f.fleet.action(result.id, "Apply"), /unavailable/);
 		} finally {
@@ -435,5 +446,82 @@ test("Palette rejects stale inputs and owner, and disabled controls prevent disp
 	await f.command();
 	assert.match(f.notices.at(-1), /Enable subagents/);
 	assert.deepEqual(f.confirmations, []);
+	await f.idle();
+});
+
+test("one unreadable recipe or run leaves the others usable", { skip }, async (t) => {
+	const f = await fixture(t);
+	const { configDir, stateDir } = f.paths;
+	mkdirSync(join(configDir, "fleet"), { recursive: true, mode: 0o700 });
+	writeFileSync(join(configDir, "fleet", "recipe-broken.json"), "{", { mode: 0o600 });
+	const rows = f.fleet.recipes();
+	const broken = rows.find((row) => row.name === "broken");
+	assert.equal(broken.unavailable, true);
+	assert.match(broken.details, /recipe-broken\.json/);
+	assert.equal(rows.length, 10);
+	f.fleet.save(JSON.stringify({ ...compare, name: "mine" }));
+	assert.ok(f.fleet.recipes().some((row) => row.name === "mine"));
+
+	await f.preview();
+	const good = await f.start();
+	await f.verified(f.origin);
+	const root = join(stateDir, "fleet-sessions", digest(scope.sessionId));
+	const bad = "00000000-0000-4000-8000-000000000000";
+	mkdirSync(join(root, bad), { mode: 0o700 });
+	writeFileSync(join(root, bad, "state.json"), "{}", { mode: 0o600 });
+	const runs = f.fleet.runs();
+	assert.deepEqual(
+		runs.map((row) => row.id),
+		[good, bad],
+	);
+	assert.deepEqual(runs[1].actions, []);
+	assert.match(runs[1].label, /Unreadable/);
+});
+
+test("files and checks can be chosen for one run, and problems are explained before launch", { skip }, async (t) => {
+	const f = await fixture(t);
+	const { cwd } = f.ctx;
+	const raw = f.fleet.recipes().find((r) => r.name === "compare").definition;
+	const preview = (launch) => f.fleet.preview(raw, assignment.task, launch);
+	const chosen = await preview({ files: "solution.py", checks: "python3 -m unittest" });
+	assert.match(chosen, /Files sent to the models \(1, .*\): solution\.py$/m);
+	assert.match(chosen, /Checks: python3 -m unittest/);
+	await assert.rejects(f.start(), /Preview again/);
+	await assert.rejects(preview({ files: "missing.py" }), /No project file matches missing\.py/);
+	await assert.rejects(preview({ checks: "a && b" }), /without a shell/);
+	writeFileSync(join(cwd, "logo.png"), Buffer.from([137, 0, 255]));
+	assert.match(await preview(), /Left out of the run: logo\.png \(not text\)/);
+	await assert.rejects(preview({ files: "logo.png" }), /cannot send logo\.png \(not text\)/);
+	writeFileSync(join(cwd, "data.txt"), "x".repeat(60000));
+	await assert.rejects(preview(), /too large to send .*In Files, choose/);
+	await preview({ files: "solution.py" });
+	rmSync(join(cwd, "test_solution.py"));
+	await assert.rejects(preview({ files: "solution.py" }), /Enter a check command/);
+	await f.idle();
+});
+
+test("/fleet explains missing input, lists recipes and accepts file and check options", { skip }, async (t) => {
+	const f = await fixture(t);
+	await f.fleetCommand("compare");
+	assert.match(f.notices.at(-1), /Add what you want done.*\/fleet compare/);
+	await f.fleetCommand("nonsense Fix it");
+	assert.match(f.notices.at(-1), /No recipe is named nonsense.*adaptive, compare/);
+	await f.fleetCommand("compare --files");
+	assert.match(f.notices.at(-1), /^Use \/fleet RECIPE/);
+	assert.deepEqual(
+		f.completions("co").map((item) => item.label),
+		["compare", "converge"],
+	);
+	assert.match(f.completions("adaptive")[0].description, /Try once.*1–5 calls/);
+	assert.equal(f.completions("compare Fix"), null);
+	f.ctx.ui.confirm = async (title, body) => {
+		assert.match(title, /Start compare\?/);
+		assert.match(body, /^Fix it\n/);
+		assert.match(body, /Checks: python3 -m unittest/);
+		assert.match(body, /Files sent to the models \(1,/);
+		return false;
+	};
+	await f.fleetCommand('compare --files solution.py --check "python3 -m unittest" Fix it');
+	assert.doesNotMatch(f.notices.at(-1), /python3/);
 	await f.idle();
 });

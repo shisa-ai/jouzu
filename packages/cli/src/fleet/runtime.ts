@@ -7,6 +7,7 @@ import { discover } from "./discovery.js";
 import {
 	type Candidate,
 	type Check,
+	ChildError,
 	type Config,
 	capture,
 	type Driver,
@@ -18,14 +19,16 @@ import {
 	readCandidate,
 } from "./dispatch.js";
 import { compile, type Plan, unittest } from "./recipe.js";
-import { select } from "./selection.js";
+import { decide, select } from "./selection.js";
 import { applyTree, diff, materialize, readTree, runCheck, snapshot, validateTree } from "./workspace.js";
 
 export { loadRun, pruneRuns } from "./dispatch.js";
 
 const changes = z.strictObject({ changes: z.record(z.string(), z.string().nullable()) });
 const patch =
-	'Return only JSON {"changes":{"path":"complete replacement file text"}} for changed files, using null for deletion. No Markdown. Preserve public interfaces and unrelated files. Do not edit tests.';
+	'Return only JSON {"changes":{"path":"complete replacement file text"}} for changed files, using null for deletion. No Markdown. Preserve public interfaces and unrelated files. Edits to test files are discarded.';
+const partial =
+	"The project has other files that are not shown. Rely on them only as the shown files do, and never replace them.";
 const strategies = [
 	"Make the smallest correction.",
 	"Consider failing edge cases first.",
@@ -62,8 +65,16 @@ export class Fleet extends Journal {
 		// A replay may stop after the original first slot. If it needs to escalate,
 		// generate() still requires every other slot and never calls a new worker.
 		const firstOnly = plan.select?.strategy === "adaptive" && slots.length === 1 && slots[0] === "worker-0";
+		// A slot that failed stays failed. A slot that was never tried makes the replay incomplete.
+		const lost: Record<string, string> = {};
+		if (plan.select?.checksFirst)
+			for (const i of indexes(plan.n)) {
+				const id = `worker-${i}`;
+				const reason = previous.missing?.[id] ?? previous.attempts.filter((a) => a.key === id && a.error).at(-1)?.error;
+				if (!slots.includes(id) && reason) lost[id] = reason;
+			}
 		if (
-			(!firstOnly && plan.n !== slots.length) ||
+			(!firstOnly && plan.n !== slots.length + Object.keys(lost).length) ||
 			(plan.common.length && digest(plan.common) !== digest(source.common))
 		)
 			throw Error("Incompatible replay pool or check suite.");
@@ -91,13 +102,14 @@ export class Fleet extends Journal {
 				throw Error("Missing semifinals.");
 		}
 		const inputs = slots.map((id) => ({ id, tree: readCandidate(config.root, previous, id) }));
-		const result = Fleet.create({ ...config, source: previous.id, destination: undefined });
+		const result = Fleet.create({ ...config, visible: previous.visible, source: previous.id, destination: undefined });
 		const s = result.state;
 		for (const { id, tree } of inputs) {
 			materialize(join(result.dir, id), tree);
 			s.candidates[id] = structuredClone(previous.candidates[id]);
 			s.pool.push(id);
 		}
+		if (Object.keys(lost).length) s.missing = lost;
 		s.decisions = structuredClone(decisions);
 		result.save();
 		return result;
@@ -108,6 +120,8 @@ export class Fleet extends Journal {
 			if (!["ready", "running", "paused"].includes(s.status)) return;
 			s.status = "running";
 			delete s.error;
+			if (s.pausedAt) s.deadline += Math.max(0, Date.now() - s.pausedAt);
+			delete s.pausedAt;
 			this.save();
 			const timer = setTimeout(() => this.control.abort(), Math.max(1, s.deadline - Date.now()));
 			try {
@@ -164,7 +178,7 @@ export class Fleet extends Journal {
 			const result = await runCheck(
 				this.tree(id),
 				marker ? [...argv.slice(0, -1), `${unittest}\nprint('${marker}')`] : argv,
-				Math.min(60000, Math.max(1, this.state.deadline - Date.now())),
+				this.checkBudget(),
 				this.control.signal,
 			);
 			this.tree(id);
@@ -191,7 +205,14 @@ export class Fleet extends Journal {
 			this.tree(id);
 			return s.candidates[id];
 		}
-		const reply = changes.parse(await this.call(id, role, `${instruction} ${patch}`, [parent], extra));
+		const reply = await this.call(
+			id,
+			role,
+			[instruction, patch, ...(s.visible ? [partial] : [])].join(" "),
+			[parent],
+			extra,
+			changes,
+		);
 		this.guard();
 		const tree = this.tree(parent);
 		// Protect check entry points even when a project names its script something
@@ -201,25 +222,37 @@ export class Fleet extends Journal {
 				.flat(2)
 				.map((arg) => arg.replace(/^(?:\.\/)+/, "")),
 		);
+		const base = this.tree("base");
+		const hidden = new Set(s.visible ? Object.keys(base).filter((path) => !s.visible?.includes(path)) : []);
+		for (const { path } of s.omitted ?? []) hidden.add(path);
+		const ignored: string[] = [];
 		for (const [path, text] of Object.entries(reply.changes)) {
-			if (owned && !owned.includes(path)) throw Error(`Out-of-scope edit: ${path}`);
+			if (owned && !owned.includes(path)) throw new ChildError(`Out-of-scope edit: ${path}`);
+			// The original checks decide the result, so leave them as they were.
 			if (
 				checkFiles.has(path) ||
 				/(?:^|\/)(?:tests?|__tests__|fixtures?|specs?)(?:\/|$)|(?:^|\/)test[^/]*\.py$|(?:^|[/._-])(?:spec|test)\./i.test(
 					path,
 				)
-			)
-				throw Error(`Check files cannot be changed: ${path}`);
+			) {
+				ignored.push(path);
+				continue;
+			}
+			if (hidden.has(path)) throw new ChildError(`Edited a file it was not shown: ${path}`);
 			if (text === null) delete tree[path];
 			else tree[path] = text;
 		}
-		validateTree(tree);
+		try {
+			validateTree(tree);
+		} catch (e) {
+			throw new ChildError(e instanceof Error ? e.message : "Unsupported patch.");
+		}
 		const path = join(this.dir, id),
 			hash = identity(tree);
 		if (existsSync(path)) {
 			if (identity(readTree(path)) !== hash) throw Error("Unsealed candidate changed.");
 		} else materialize(path, tree);
-		const candidate: Candidate = { id, hash, parent, checks: [] };
+		const candidate: Candidate = { id, hash, parent, checks: [], ...(ignored.length ? { ignored } : {}) };
 		if (id.startsWith("repair-")) candidate.repair = diff(this.tree(parent), tree);
 		s.candidates[id] = candidate;
 		this.save();
@@ -235,47 +268,77 @@ export class Fleet extends Journal {
 		const { parallel, select: selector, n } = plan;
 		if (!parallel || !selector) throw Error("Invalid Compare plan.");
 		const s = this.state,
+			{ checksFirst } = selector,
 			adaptive = selector.strategy === "adaptive";
-		const generate = async (i: number) => {
+		const attempt = async (i: number) => {
 			const id = `worker-${i}`;
-			if (s.source) {
-				const slot = s.pool[i];
-				if (!slot) throw Error("Missing contestant.");
-				this.tree(slot);
-				return slot;
+			if (s.missing?.[id]) return undefined;
+			const strategy = parallel.diversity === "strategies" ? strategies[i % 4] : "";
+			try {
+				return (await this.checked(id, parallel.role, `Implement the entire assignment. ${strategy}`, plan)).id;
+			} catch (e) {
+				if (!checksFirst || !(e instanceof ChildError)) throw e;
+				s.missing ??= {};
+				s.missing[id] = e.message;
+				this.save();
+				return undefined;
 			}
-			return (
-				await this.checked(
-					id,
-					parallel.role,
-					`Implement the entire assignment. ${parallel.diversity === "strategies" ? strategies[i % 4] : ""}`,
-					plan,
-				)
-			).id;
 		};
-		const slots = indexes(n);
+		let rejected: string | undefined;
 		if (adaptive) {
-			const first = await generate(0);
-			if (passed(s.candidates[first].checks) && passed(await this.verify("adaptive", first, plan.acceptance))) {
-				s.verification.final = s.verification.adaptive;
-				if (s.verificationInputs) s.verificationInputs.final = s.verificationInputs.adaptive;
-				s.pool = [first];
-				s.summary = "First candidate passed all checks.";
-				return first;
+			const first = s.source ? s.pool[0] : await attempt(0);
+			if (first && passed(s.candidates[first].checks)) {
+				if (passed(await this.verify("adaptive", first, plan.acceptance))) {
+					s.verification.final = s.verification.adaptive;
+					if (s.verificationInputs) s.verificationInputs.final = s.verificationInputs.adaptive;
+					s.pool = [first];
+					s.summary = "First candidate passed all checks.";
+					return first;
+				}
+				rejected = first;
 			}
 		}
-		s.pool = await this.batch(slots, generate);
-		this.save();
-		if (adaptive) {
-			const eligible = s.pool.filter((id) => passed(s.candidates[id].checks));
-			if (eligible.length === 1) return eligible[0];
+		if (s.source) {
+			if (s.pool.length + Object.keys(s.missing ?? {}).length < n) throw Error("Missing contestant.");
+			for (const id of s.pool) this.tree(id);
+		} else {
+			s.pool = (await this.batch(indexes(n), attempt)).filter((id) => id !== undefined);
+			this.save();
 		}
+		if (!s.pool.length)
+			throw Error(`No worker returned a usable patch. ${Object.values(s.missing ?? {})[0] ?? ""}`.trim());
 		if (s.source && selector.finalRole && selector.strategy === "tournament" && s.decisions.length >= 2) {
 			const winners = s.decisions.slice(0, 2).map((d) => d.pick);
 			if (!winners.every((id): id is string => !!id && s.pool.includes(id))) throw Error("Invalid frozen bracket.");
 			return select(this, selector, winners, 1);
 		}
-		return select(this, selector, s.pool);
+		const eligible = s.pool.filter((id) => id !== rejected && passed(s.candidates[id].checks));
+		if (!checksFirst) return adaptive && eligible.length === 1 ? eligible[0] : select(this, selector, s.pool);
+		if (!eligible.length) {
+			s.summary = "No candidate passed every check.";
+			return undefined;
+		}
+		if (eligible.length === 1)
+			return decide(this, {
+				key: "checks",
+				round: "checks",
+				order: s.pool,
+				pick: eligible[0],
+				reason: "The only candidate that passed every check.",
+			});
+		try {
+			return await select(this, selector, eligible);
+		} catch (e) {
+			if (!(e instanceof ChildError)) throw e;
+			// Every remaining candidate passed. Losing the judge does not make their patches worse.
+			return decide(this, {
+				key: "fallback",
+				round: "checks",
+				order: eligible,
+				pick: eligible[0],
+				reason: `The judge gave no usable answer (${e.message.replace(/\.$/, "")}). Chose the earliest candidate that passed every check.`,
+			});
+		}
 	}
 	private async perform(plan: Plan): Promise<string | undefined> {
 		const s = this.state;
@@ -315,14 +378,17 @@ export class Fleet extends Journal {
 			reviewers: review.count,
 			rounds: repeat?.rounds ?? 0,
 			reviewOnly: !writer,
-			ask: (key, prompt, revision) => {
+			ask: (key, prompt, revision, schema) => {
 				const parent = s.candidates[revision.id].parent;
-				if (key.startsWith("confirm-") && parent)
-					return this.call(key, review.role, `Inputs: current, then previous revision. ${prompt}`, [
-						revision.id,
-						parent,
-					]);
-				return this.call(key, review.role, prompt, [revision.id]);
+				const both = key.startsWith("confirm-") && parent;
+				return this.call(
+					key,
+					review.role,
+					both ? `Inputs: current, then previous revision. ${prompt}` : prompt,
+					both ? [revision.id, parent] : [revision.id],
+					null,
+					schema,
+				);
 			},
 			repair: async (key, prompt, revision) => {
 				if (!writer) throw Error("Review cannot edit.");
@@ -344,17 +410,16 @@ export class Fleet extends Journal {
 			planner = steps[0],
 			integrator = steps[2];
 		if (!parallel || planner.op !== "plan" || integrator.op !== "run") throw Error("Invalid Divide plan.");
-		const { parts } = z
-			.strictObject({ parts: z.array(z.strictObject({ task: rationale, paths: z.array(rationale).min(1) })).length(n) })
-			.parse(
-				await this.call(
-					"plan",
-					planner.role,
-					`Plan ${n} disjoint assignments. Return {"parts":[{"task":"...","paths":["relative path"]}]}.`,
-					["base"],
-					n,
-				),
-			);
+		const { parts } = await this.call(
+			"plan",
+			planner.role,
+			`Plan ${n} disjoint assignments. Return {"parts":[{"task":"...","paths":["relative path"]}]}.`,
+			["base"],
+			n,
+			z.strictObject({
+				parts: z.array(z.strictObject({ task: rationale, paths: z.array(rationale).min(1) })).length(n),
+			}),
+		);
 		const paths = parts.flatMap((p) => p.paths);
 		if (new Set(paths).size !== paths.length) throw Error("Assignments overlap.");
 		validateTree(Object.fromEntries(paths.map((p) => [p, ""])));
@@ -399,17 +464,16 @@ export class Fleet extends Journal {
 		if (workers.op !== "review" || critics.op !== "review" || editor.op !== "run")
 			throw Error("Invalid Research plan.");
 		const ask = async (key: string, role: string, prompt: string, extra?: unknown) =>
-			z
-				.strictObject({ summary: rationale })
-				.parse(
-					await this.call(
-						key,
-						role,
-						`${prompt} Cite supplied evidence by file and location. Separate uncertainty. Return {"summary":"..."}.`,
-						["base"],
-						extra,
-					),
-				).summary;
+			(
+				await this.call(
+					key,
+					role,
+					`${prompt} Cite supplied evidence by file and location. Separate uncertainty. Return {"summary":"..."}.`,
+					["base"],
+					extra,
+					z.strictObject({ summary: rationale }),
+				)
+			).summary;
 		const findings = await this.batch(indexes(workers.count), (i) =>
 			ask(`investigate-${i}`, workers.role, "Investigate the assignment independently."),
 		);
@@ -422,7 +486,7 @@ export class Fleet extends Journal {
 		});
 	}
 	async approve() {
-		await this.lock(async () => {
+		await this.finish(async () => {
 			this.guard();
 			if (this.state.status !== "approval") throw Error("No approval pending.");
 			this.state.status = "verified";
@@ -431,7 +495,7 @@ export class Fleet extends Journal {
 		if (compile(this.state.recipe).autoApply) await this.apply();
 	}
 	async apply() {
-		await this.lock(async () => {
+		await this.finish(async () => {
 			const s = this.state;
 			if (s.status === "applied" || s.status === "accepted") return;
 			this.guard();
@@ -462,7 +526,7 @@ export class Fleet extends Journal {
 		});
 	}
 	async accept() {
-		await this.lock(async () => {
+		await this.finish(async () => {
 			const s = this.state;
 			this.guard();
 			if (!["verified", "applied", "reviewed"].includes(s.status) || s.source)

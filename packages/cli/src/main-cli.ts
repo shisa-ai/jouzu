@@ -158,8 +158,8 @@ export async function runMainCli(args: string[]): Promise<void> {
 		console.error(text(CatalogMessageId.localizationInvalid, { reason: localizationConfig.reason }));
 	}
 	if (parsed.kind === "workflow") {
-		const { workflowCommand } = await import("./fleet/command.js");
-		console.log(JSON.stringify(await workflowCommand(paths, parsed.args), null, 2));
+		const { workflowOutput } = await import("./fleet/command.js");
+		console.log(await workflowOutput(paths, parsed.args, preRuntime.catalog.bundle));
 		return;
 	}
 	const metadata = loadMetadata();

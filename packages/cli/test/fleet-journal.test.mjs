@@ -42,11 +42,11 @@ test("only the current controller can pause or cancel, including during executio
 });
 
 for (const phase of ["applying", "applied"]) {
-	test(`owner cancellation during ${phase} survives restart with evidence`, async (t) => {
+	test(`stopping during ${phase} survives restart with evidence`, async (t) => {
 		const run = Fleet.create(fixture(t));
 		Object.assign(run.state, { status: phase, preview: "patch", verificationInputs: { applied: "hash" } });
 		run.save();
-		run.driver.check = () => "cancelled";
+		run.cancel();
 		await assert.rejects(phase === "applying" ? run.apply() : run.accept(), /cancelled/);
 		const s = read(run);
 		assert.equal(s.status, "cancelled");

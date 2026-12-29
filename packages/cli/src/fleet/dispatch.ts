@@ -7,8 +7,8 @@ import { acquireProcessLock } from "../process-lock.js";
 import { digest } from "../subagents/roles.js";
 import type { DiscoveryReport } from "./discovery.js";
 import type { FleetCharge } from "./metrics.js";
-import { compile, parseRecipe, type Recipe } from "./recipe.js";
-import { materialize, readTree, sandboxProblem, type Tree, validateTree } from "./workspace.js";
+import { callRange, comparedInputs, compile, parseRecipe, type Recipe } from "./recipe.js";
+import { materialize, type Omitted, readTree, sandboxProblem, type Tree, validateTree } from "./workspace.js";
 
 export interface Owner {
 	sessionId: string;
@@ -39,7 +39,11 @@ export interface Candidate {
 	checks: Check[];
 	parent?: string;
 	repair?: string;
+	/** Proposed edits to check files, which were not applied. */
+	ignored?: string[];
 }
+/** One child's reply was missing or unusable. Other candidates can still be valid. */
+export class ChildError extends Error {}
 export interface Decision {
 	key: string;
 	round: string;
@@ -116,6 +120,8 @@ export interface Run {
 	attempts: Attempt[];
 	candidates: Record<string, Candidate>;
 	pool: string[];
+	/** Workers that returned no usable patch, with the reason. */
+	missing?: Record<string, string>;
 	decisions: Decision[];
 	verification: Record<string, Check[]>;
 	verificationInputs?: Record<string, string>;
@@ -124,6 +130,10 @@ export interface Run {
 	summary?: string;
 	report?: DiscoveryReport;
 	error?: string;
+	/** The files models can read and edit. Checks use the whole snapshot. Unset means every file. */
+	visible?: string[];
+	omitted?: Omitted[];
+	pausedAt?: number;
 	updated: number;
 }
 export interface Config {
@@ -133,6 +143,8 @@ export interface Config {
 	owner: Owner;
 	task: string;
 	files: Tree;
+	visible?: string[];
+	omitted?: Omitted[];
 	destination?: string;
 	driver: Driver;
 	seed?: number;
@@ -192,6 +204,15 @@ const charge = z
 	})
 	.refine((c) => c.cached === null || c.input === null || c.cached <= c.input);
 
+export const inputLimit = 48000;
+export const visibleFiles = (files: Tree, visible?: string[]): Tree =>
+	visible
+		? Object.fromEntries(visible.filter((path) => Object.hasOwn(files, path)).map((path) => [path, files[path]]))
+		: files;
+// Budgets reserve one token per byte. Context limits use two bytes per token, which still
+// overestimates source code and CJK text without rejecting prompts that fit.
+const contextTokens = (bytes: number, output: number) => Math.ceil(bytes / 2) + 512 + output;
+
 export function preflight(c: Config) {
 	const recipe = parseRecipe(c.recipe);
 	const plan = compile(recipe);
@@ -208,12 +229,34 @@ export function preflight(c: Config) {
 		const problem = sandboxProblem();
 		if (problem) errors.push(problem);
 	}
+	const { min } = callRange(recipe);
+	if (recipe.limits.starts < min)
+		errors.push(`This recipe needs at least ${min} model calls. Its limit is ${recipe.limits.starts}.`);
 	try {
 		validateTree(c.files);
-		if (Buffer.byteLength(JSON.stringify(c.files)) > 48000)
-			errors.push("Snapshot exceeds 48,000 bytes. Use a smaller project.");
+		const shown = visibleFiles(c.files, c.visible);
+		if (c.visible && !c.visible.length) errors.push("Choose at least one file to send.");
+		const bytes = Buffer.byteLength(JSON.stringify(shown));
+		if (bytes > inputLimit)
+			errors.push(
+				`The files to send total ${bytes.toLocaleString("en-US")} bytes. The limit is ${inputLimit.toLocaleString("en-US")}. Choose fewer files. Checks still use the whole project.`,
+			);
+		// Find an oversized comparison before paying for the candidates it would read.
+		for (const [id, count] of comparedInputs(recipe)) {
+			const context = c.roles[id]?.context;
+			const needed = contextTokens(bytes * count + Buffer.byteLength(c.task), recipe.limits.output);
+			if (context && needed > context)
+				errors.push(
+					`${id}: reading ${count} ${count === 1 ? "copy" : "copies"} of these files needs about ${needed} tokens. The model accepts ${context}. Choose fewer files or a model with more context.`,
+				);
+		}
+		const first =
+			plan.kind === "compare" && plan.select?.strategy !== "adaptive" ? Math.min(plan.n, recipe.limits.concurrency) : 1;
+		const reserve = first * (bytes + Buffer.byteLength(c.task) + 512 + recipe.limits.output);
+		if (reserve > recipe.limits.tokens)
+			errors.push(`The first step can use ${reserve} tokens. This run's limit is ${recipe.limits.tokens}.`);
 	} catch (e) {
-		errors.push(String(e));
+		errors.push(e instanceof Error ? e.message : String(e));
 	}
 	if (errors.length) throw Error(errors.join("\n"));
 	return recipe;
@@ -233,6 +276,8 @@ export function capture(c: Config): Run {
 		roles: structuredClone(c.roles),
 		owner: { ...c.owner },
 		task: c.task,
+		visible: c.visible,
+		omitted: c.omitted?.length ? c.omitted : undefined,
 		destination: c.destination,
 		seed: c.seed ?? Number.parseInt(id.slice(0, 8), 16),
 		reverse: c.reverse ?? false,
@@ -258,8 +303,26 @@ export function readCandidate(root: string, s: Run, id: string): Tree {
 	if (identity(tree) !== c.hash) throw Error(`Candidate ${id} changed.`);
 	return tree;
 }
+function readReply(key: string, reply: string, schema: z.ZodType | undefined, problem: { message: string }) {
+	const text = reply.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1");
+	let value: unknown;
+	try {
+		value = JSON.parse(text);
+	} catch {
+		problem.message = `Invalid JSON from ${key}.`;
+		return;
+	}
+	if (!schema) return value;
+	const parsed = schema.safeParse(value);
+	if (parsed.success) return parsed.data;
+	const [issue] = parsed.error.issues;
+	problem.message = `Unexpected reply format from ${key}: ${[issue.path.join("."), issue.message].filter(Boolean).join(": ")}`;
+	return undefined;
+}
 export class Journal {
 	private locked = false;
+	/** A person is finishing a completed run. Its deadline and owner no longer apply. */
+	private finishing = false;
 	readonly dir: string;
 	readonly control = new AbortController();
 	constructor(
@@ -298,6 +361,30 @@ export class Journal {
 			release();
 		}
 	}
+	protected async finish(action: () => Promise<void>) {
+		await this.lock(async () => {
+			this.finishing = true;
+			try {
+				await action();
+			} finally {
+				this.finishing = false;
+			}
+		});
+	}
+	/** Time left for one check. */
+	protected checkBudget() {
+		const limit = this.state.recipe.limits.checkTimeoutMs ?? 60000;
+		return this.finishing ? limit : Math.min(limit, Math.max(1, this.state.deadline - Date.now()));
+	}
+	/** Files a child can see: its assigned selection plus anything a candidate added. */
+	protected shown(id: string): Tree {
+		const tree = this.tree(id);
+		const { visible } = this.state;
+		if (!visible) return tree;
+		const base = this.tree("base");
+		const allowed = new Set(visible);
+		return Object.fromEntries(Object.entries(tree).filter(([path]) => allowed.has(path) || !Object.hasOwn(base, path)));
+	}
 	private updateControl(action: () => void) {
 		const release = this.locked ? undefined : this.acquire();
 		try {
@@ -313,6 +400,7 @@ export class Journal {
 		this.updateControl(() => {
 			if (!["ready", "running"].includes(this.state.status)) return;
 			this.state.status = "paused";
+			this.state.pausedAt = Date.now();
 			this.save();
 		});
 	}
@@ -330,6 +418,10 @@ export class Journal {
 	}
 	guard() {
 		const s = this.state;
+		if (this.finishing) {
+			if (s.status === "cancelled" || this.control.signal.aborted) throw Error("Fleet work cancelled.");
+			return;
+		}
 		const owner = this.driver.check?.(s.owner);
 		if (owner === "cancelled") this.cancel();
 		if (owner === "cancelled" || s.status === "cancelled") throw Error("Fleet work cancelled.");
@@ -364,7 +456,8 @@ export class Journal {
 			roles,
 		} = this.state;
 		if (next && attempts.length >= limits.starts) throw Error("Fleet start limit reached.");
-		if (next && next.reserved > next.role.context) throw Error("Fleet prompt exceeds the model context limit.");
+		if (next && contextTokens(next.reserved - 512 - limits.output, limits.output) > next.role.context)
+			throw new ChildError("The prompt exceeds the model's context limit.");
 		const estimate = (role: Role, tokens: number) => {
 			if (limits.usd === undefined) return 0;
 			const rate = price.safeParse(role.usdPerMillion);
@@ -389,12 +482,19 @@ export class Journal {
 		if (tokens > limits.tokens || (limits.usd !== undefined && usd > limits.usd))
 			throw Error("Fleet budget exhausted.");
 	}
-	async call(key: string, roleId: string, instruction: string, ids: string[], extra: unknown = null): Promise<unknown> {
+	async call<T = unknown>(
+		key: string,
+		roleId: string,
+		instruction: string,
+		ids: string[],
+		extra: unknown = null,
+		schema?: z.ZodType<T>,
+	): Promise<T> {
 		const s = this.state,
 			role = s.roles[roleId],
 			limits = s.recipe.limits;
 		const inputs = ids.map((id) => ({
-			files: this.tree(id),
+			files: this.shown(id),
 			checks: s.candidates[id].checks.map((c) => ({ passed: c.passed, output: c.output.slice(0, 1200) })),
 		}));
 		const prompt = JSON.stringify({ task: s.task, role: role.instructions, instruction, inputs, extra });
@@ -429,18 +529,18 @@ export class Journal {
 			this.guard();
 			this.budget();
 			if (!a.bound) throw Error("Fleet deadline exceeded before the wait receipt arrived.");
-			if (a.error) {
-				if (n < limits.retries && a.answer) continue;
-				throw Error(a.error);
-			}
-			if (!a.answer) throw Error("Missing child result.");
+			if (!a.error && !a.answer) throw Error("Missing child result.");
 			for (const id of ids) this.tree(id);
-			const text = a.answer.text.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1");
-			try {
-				return JSON.parse(text);
-			} catch {
-				throw Error(`Invalid JSON from ${key}.`);
+			if (!a.error && a.answer) {
+				const problem = { message: "" };
+				const value = readReply(key, a.answer.text, schema, problem);
+				if (!problem.message) return value as T;
+				a.error = problem.message;
+				this.save();
 			}
+			// Without an answer, a repeated start could duplicate work whose receipt was lost.
+			if (n < limits.retries && a.answer) continue;
+			throw new ChildError(a.error);
 		}
 		throw Error("Fleet retries exhausted.");
 	}

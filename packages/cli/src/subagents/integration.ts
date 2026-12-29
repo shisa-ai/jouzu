@@ -99,7 +99,7 @@ export function createWorkflowIntegration(
 	} = {},
 ): {
 	service: WorkflowService;
-	register(pi: ExtensionAPI, open: (section?: "agents" | "runs") => Promise<boolean>): void;
+	register(pi: ExtensionAPI, open: (section?: "agents" | "runs" | "recipes") => Promise<boolean>): void;
 } {
 	const catalog = options.catalog ?? defaultCatalog();
 	const dashboard = new SubagentDashboard(catalog);
@@ -291,6 +291,7 @@ export function createWorkflowIntegration(
 			previousRunId,
 		);
 	};
+	let openWorkflow: ((section: "recipes") => Promise<boolean>) | undefined;
 	const fleet = new FleetIntegration({
 		catalog,
 		paths,
@@ -299,6 +300,9 @@ export function createWorkflowIntegration(
 		config: () => roles().config,
 		enabled: () => subagentsEnabled,
 		changed: notify,
+		open: async () => {
+			await openWorkflow?.("recipes");
+		},
 	});
 	const service: WorkflowService = {
 		fleet,
@@ -418,6 +422,7 @@ export function createWorkflowIntegration(
 	return {
 		service,
 		register(pi, open) {
+			openWorkflow = open;
 			api = pi;
 			fleet.register(pi);
 			pi.events?.on(SUBAGENT_WAIT_SOURCE, (data) => {

@@ -228,7 +228,9 @@ function summarize(rows: FleetRow[], reference?: FleetRow[]) {
 	const failures = rows.filter((r) => r.failure !== undefined).length;
 	const timeouts = rows.filter((r) => /time[ _-]?out|timed[ _-]?out|deadline exceeded/i.test(r.failure ?? "")).length;
 	const modelFailures = rows.filter((r) =>
-		/^(?:Output token limit|Invalid JSON|Judge returned|Incomplete response|\[\s*\{)/.test(r.failure ?? ""),
+		/^(?:Output token limit|Invalid JSON|Unexpected reply format|No worker returned|Judge returned|Incomplete response|\[\s*\{)/.test(
+			r.failure ?? "",
+		),
 	).length;
 	const incompletePools = rows.filter((r) =>
 		/^(?:Incomplete (?:generation|replay) pool|Missing (?:semifinals|contestant))/.test(r.failure ?? ""),

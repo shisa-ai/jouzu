@@ -1974,34 +1974,6 @@
 		"reason": "Frozen coding assignment in the worker and judge model prompts. A translation would change the task."
 	},
 	{
-		"file": "packages/cli/src/fleet/command.ts",
-		"kind": "record-value",
-		"text": "workflow test NAME",
-		"category": "json-output",
-		"reason": "Machine-readable usage in the workflow --help JSON response, paired with the exact option names."
-	},
-	{
-		"file": "packages/cli/src/fleet/command.ts",
-		"kind": "record-value",
-		"text": "workflow eval --suite coding-small --workflow NAME|matrix [--split dev|held-out] [--repeats N] [--seed N]",
-		"category": "json-output",
-		"reason": "Machine-readable usage in the workflow --help JSON response, paired with the exact option names."
-	},
-	{
-		"file": "packages/cli/src/fleet/command.ts",
-		"kind": "record-value",
-		"text": "workflow replay RUN_ID [--selector NAME]",
-		"category": "json-output",
-		"reason": "Machine-readable usage in the workflow --help JSON response, paired with the exact option names."
-	},
-	{
-		"file": "packages/cli/src/fleet/command.ts",
-		"kind": "record-value",
-		"text": "Add --live --source ID --model ID --tokens N [--effort low|high] [--timeout-ms N] [--output N] [--final-model ID] for new inference.",
-		"category": "json-output",
-		"reason": "Machine-readable usage in the workflow --help JSON response, paired with the exact option names."
-	},
-	{
 		"file": "packages/cli/src/fleet/discovery.ts",
 		"kind": "variable-literal",
 		"text": "Read-only. Return the exact JSON shape shown, no extra fields or Markdown. Use nonempty strings and choose one value for | alternatives. {…} If unable to evaluate, return {\"revision\":{…},\"unevaluated\":\"reason\"}.",
@@ -2179,7 +2151,7 @@
 	{
 		"file": "packages/cli/src/fleet/runtime.ts",
 		"kind": "variable-literal",
-		"text": "Return only JSON {\"changes\":{\"path\":\"complete replacement file text\"}} for changed files, using null for deletion. No Markdown. Preserve public interfaces and unrelated files. Do not edit tests.",
+		"text": "Return only JSON {\"changes\":{\"path\":\"complete replacement file text\"}} for changed files, using null for deletion. No Markdown. Preserve public interfaces and unrelated files. Edits to test files are discarded.",
 		"category": "model-facing",
 		"reason": "Patch schema instruction in the worker model prompt."
 	},
@@ -2189,6 +2161,41 @@
 		"text": "Fleet execution failed.",
 		"category": "model-facing",
 		"reason": "Execution diagnostic in the Fleet tool result and recorded model evidence."
+	},
+	{
+		"file": "packages/cli/src/fleet/runtime.ts",
+		"kind": "conditional-branch",
+		"text": "Unsupported patch.",
+		"category": "model-facing",
+		"reason": "Execution diagnostic in the Fleet tool result and recorded model evidence."
+	},
+	{
+		"file": "packages/cli/src/fleet/runtime.ts",
+		"kind": "record-value",
+		"text": "The only candidate that passed every check.",
+		"category": "model-facing",
+		"reason": "Recorded selector tool result shared across live and replayed runs."
+	},
+	{
+		"file": "packages/cli/src/fleet/runtime.ts",
+		"kind": "record-value",
+		"text": "The judge gave no usable answer ({…}). Chose the earliest candidate that passed every check.",
+		"category": "model-facing",
+		"reason": "Recorded selector tool result shared across live and replayed runs."
+	},
+	{
+		"file": "packages/cli/src/fleet/runtime.ts",
+		"kind": "conditional-branch",
+		"text": "Inputs: current, then previous revision. {…}",
+		"category": "model-facing",
+		"reason": "Read-only reviewer model instruction for a repaired revision."
+	},
+	{
+		"file": "packages/cli/src/fleet/runtime.ts",
+		"kind": "variable-literal",
+		"text": "The project has other files that are not shown. Rely on them only as the shown files do, and never replace them.",
+		"category": "model-facing",
+		"reason": "Scope instruction in the worker model prompt when only some files are sent."
 	},
 	{
 		"file": "packages/cli/src/fleet/scripted.ts",

@@ -37,6 +37,7 @@ export const CatalogMessageId = {
 	acpReject: "jouzu.cli.acp.reject",
 	acpFormUnavailable: "jouzu.cli.acp.formUnavailable",
 	helpCommandDoctor: "jouzu.cli.help.command.doctor",
+	helpCommandWorkflow: "jouzu.cli.help.command.workflow",
 	helpCommandCatalog: "jouzu.cli.help.command.catalog",
 	helpCommandProfilePlan: "jouzu.cli.help.command.profilePlan",
 	helpCommandProfileApply: "jouzu.cli.help.command.profileApply",

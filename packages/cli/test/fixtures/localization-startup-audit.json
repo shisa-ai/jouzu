@@ -245,8 +245,8 @@
     {
       "command": "fleet",
       "registered_extension": true,
-      "english": "Preview a recipe for one assignment: /fleet NAME [--task ID] ASSIGNMENT",
-      "japanese": "1 件の割り当てでレシピをプレビュー: /fleet NAME [--task ID] ASSIGNMENT",
+      "english": "Run a task with several agents: /fleet RECIPE ASSIGNMENT",
+      "japanese": "複数のエージェントで作業を実行: /fleet RECIPE ASSIGNMENT",
       "catalog": "translation-exists",
       "message_ids": [
         "jouzu.cli.workflow.fleet.command"

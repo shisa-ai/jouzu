@@ -11,6 +11,7 @@ import { builtin } from "../dist/fleet/recipe.js";
 import { Fleet } from "../dist/fleet/runtime.js";
 import { scripted } from "../dist/fleet/scripted.js";
 import { sandboxProblem } from "../dist/fleet/workspace.js";
+import { bracket } from "./fixtures/fleet-bracket.mjs";
 
 const skip = sandboxProblem() ?? false;
 function root(t) {
@@ -41,6 +42,9 @@ test("offline matrix uses fixed pools, real independent grades and no regenerati
 	);
 	for (const arm of ["single", "checks", "cross-test", "reversed", "stronger-final"])
 		assert.deepEqual(rows.find((r) => r.arm === arm).hashes, tournament.hashes);
+	const shipped = rows.find((r) => r.arm === "checks-first");
+	assert.ok(shipped.passed);
+	assert.equal(shipped.charges.length, 4);
 	const replay = await workflowCommand({ stateDir }, ["replay", tournament.run, "--selector", "tournament"]);
 	assert.equal(replay.selected, "worker-3");
 	assert.equal(replay.pool.length, 4);
@@ -76,7 +80,7 @@ test("offline matrix uses fixed pools, real independent grades and no regenerati
 });
 test("a missing semifinal charges the attempted judges only to arms that require them", { skip }, async (t) => {
 	const p = codingSmall[0],
-		cfg = scripted(root(t), builtin("compare", p.checks), p);
+		cfg = scripted(root(t), bracket(builtin("compare", p.checks)), p);
 	const start = cfg.driver.start;
 	cfg.driver.start = async (r) => {
 		const answer = await start(r);
@@ -99,7 +103,7 @@ test("a missing semifinal charges the attempted judges only to arms that require
 
 test("hidden assertions never enter child inputs; premature exit cannot pass", { skip }, async (t) => {
 	const p = codingSmall[0],
-		cfg = scripted(root(t), builtin("compare", p.checks), p);
+		cfg = scripted(root(t), bracket(builtin("compare", p.checks)), p);
 	const start = cfg.driver.start;
 	let seen = 0;
 	cfg.driver.start = (req) => {

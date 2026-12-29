@@ -1,6 +1,7 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
+	accessSync,
 	closeSync,
 	constants,
 	fchmodSync,
@@ -21,13 +22,13 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 
 export type Tree = Record<string, string>;
 
-const maxFiles = 4096;
+const maxFiles = 8192;
 const maxFile = 1024 * 1024;
-const maxTree = 16 * maxFile;
+const maxTree = 32 * maxFile;
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const sensitive =
 	/^(?:\.git|\.env(?:\..*)?|\.npmrc|\.pypirc|\.netrc|\.ssh|\.aws|\.gnupg|id_(?:rsa|dsa|ed25519|ecdsa).*|.*(?:credentials?|secrets?)(?:\..*)?|.*\.(?:key|pem|p12|pfx|jks))$/i;
@@ -35,30 +36,41 @@ const sensitive =
 // The goal and loop registry belongs to the supervisor, even when Git lists it.
 const campaignState = /^\.multiloop(?:\/|$)/i;
 
+/** Why a project file cannot be copied into a run. The keys name messages in the interface catalog. */
+export type OmitReason = "credential" | "executable" | "link" | "submodule" | "binary" | "large" | "path";
+export interface Omitted {
+	path: string;
+	reason: OmitReason;
+}
+class Unsupported extends Error {
+	constructor(
+		readonly reason: OmitReason,
+		message: string,
+	) {
+		super(message);
+	}
+}
+
 function checkPath(path: string) {
 	const parts = path.split("/");
+	if (parts.some((part) => sensitive.test(part)))
+		throw new Unsupported("credential", `Unsupported or sensitive workspace path: ${JSON.stringify(path)}`);
 	if (
 		campaignState.test(path) ||
 		Buffer.byteLength(path) > 1024 ||
 		parts.length > 64 ||
 		/[\\:\p{Cc}\p{Cs}]/u.test(path) ||
-		parts.some(
-			(part) =>
-				!part || /[. ]$/.test(part) || sensitive.test(part) || part === "__proto__" || Buffer.byteLength(part) > 255,
-		)
+		parts.some((part) => !part || /[. ]$/.test(part) || part === "__proto__" || Buffer.byteLength(part) > 255)
 	) {
-		throw new Error("Unsupported or sensitive workspace path");
+		throw new Unsupported("path", `Unsupported or sensitive workspace path: ${JSON.stringify(path)}`);
 	}
 }
 
 function checkText(value: string) {
-	if (
-		typeof value !== "string" ||
-		Buffer.byteLength(value) > maxFile ||
-		/[\0\p{Cs}]|-----BEGIN [A-Z ]*PRIVATE KEY-----/u.test(value)
-	) {
-		throw new Error("Expected UTF-8 text without credentials, at most 1 MiB per file");
-	}
+	if (typeof value !== "string" || /[\0\p{Cs}]/u.test(value)) throw new Unsupported("binary", "Expected UTF-8 text");
+	if (Buffer.byteLength(value) > maxFile) throw new Unsupported("large", "Expected at most 1 MiB per file");
+	if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/u.test(value))
+		throw new Unsupported("credential", "Expected text without credentials");
 }
 
 export function validateTree(tree: Tree): void {
@@ -68,7 +80,7 @@ export function validateTree(tree: Tree): void {
 		![null, Object.prototype].includes(Object.getPrototypeOf(tree)) ||
 		Reflect.ownKeys(tree).length > maxFiles
 	)
-		throw new Error("Expected a workspace of at most 4096 files");
+		throw new Error("Expected a workspace of at most 8192 files");
 	let bytes = 0;
 	for (const path of Reflect.ownKeys(tree)) {
 		const entry = Object.getOwnPropertyDescriptor(tree, path);
@@ -80,7 +92,7 @@ export function validateTree(tree: Tree): void {
 		}
 		checkText(entry.value);
 		bytes += Buffer.byteLength(entry.value);
-		if (bytes > maxTree) throw new Error("Workspace exceeds 16 MiB");
+		if (bytes > maxTree) throw new Error("Workspace exceeds 32 MiB");
 	}
 }
 
@@ -105,15 +117,21 @@ function destination(cwd: string, path: string) {
 function readText(file: string): string | undefined {
 	const stat = lstatSync(file, { throwIfNoEntry: false });
 	if (!stat) return undefined;
-	if (!stat.isFile() || stat.nlink !== 1 || stat.mode & 0o7111 || stat.size > maxFile)
-		throw new Error("Expected a plain non-executable file of at most 1 MiB");
+	if (!stat.isFile() || stat.nlink !== 1) throw new Unsupported("link", "Expected a plain file, not a link");
+	if (stat.mode & 0o7111) throw new Unsupported("executable", "Expected a non-executable file");
+	if (stat.size > maxFile) throw new Unsupported("large", "Expected a file of at most 1 MiB");
 	const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
 	try {
 		const current = fstatSync(fd);
 		const data = Buffer.alloc(stat.size + 1);
 		if (stat.ino !== current.ino || stat.dev !== current.dev || readSync(fd, data) !== stat.size)
 			throw new Error("Workspace changed during capture");
-		const value = utf8.decode(data.subarray(0, stat.size));
+		let value: string;
+		try {
+			value = utf8.decode(data.subarray(0, stat.size));
+		} catch {
+			throw new Unsupported("binary", "Expected UTF-8 text");
+		}
 		checkText(value);
 		return value;
 	} finally {
@@ -121,25 +139,35 @@ function readText(file: string): string | undefined {
 	}
 }
 
-function capture(cwd: string, paths: Iterable<string>, allowDeleted: boolean): Tree {
+function capture(cwd: string, paths: Iterable<string>, allowDeleted: boolean, omitted?: Omitted[]): Tree {
 	const tree: Tree = {};
 	let bytes = 0;
 	let files = 0;
 	for (const path of paths) {
-		const value = readText(destination(cwd, path));
+		let value: string | undefined;
+		try {
+			value = readText(destination(cwd, path));
+		} catch (error) {
+			if (!omitted || !(error instanceof Unsupported)) throw error;
+			omitted.push({ path, reason: error.reason });
+			continue;
+		}
 		if (value === undefined) {
 			if (allowDeleted) continue;
 			throw new Error("Workspace changed during capture");
 		}
 		bytes += Buffer.byteLength(value);
-		if (++files > maxFiles || bytes > maxTree) throw new Error("Workspace exceeds 4096 files or 16 MiB");
+		if (++files > maxFiles || bytes > maxTree) throw new Error("Workspace exceeds 8192 files or 32 MiB");
 		tree[path] = value;
 	}
 	return tree;
 }
 
-/** Working files only. Excludes Git and campaign state, ignored untracked files, deletions and empty directories. */
-export function snapshot(cwd: string): Tree {
+/**
+ * Working files only. Excludes Git and campaign state, ignored untracked files, deletions
+ * and empty directories. Files a run cannot copy are listed in `omitted`, never dropped silently.
+ */
+export function inspect(cwd: string): { files: Tree; omitted: Omitted[] } {
 	cwd = root(cwd);
 	function git(...args: string[]) {
 		return utf8.decode(
@@ -153,16 +181,50 @@ export function snapshot(cwd: string): Tree {
 	}
 	if (git("rev-parse", "--show-toplevel").slice(0, -1) !== cwd) throw new Error("Start Fleet at the Git root");
 	const paths = new Set<string>();
+	const omitted: Omitted[] = [];
+	const modes: Record<string, OmitReason> = { "100755": "executable", "120000": "link", "160000": "submodule" };
 	for (const record of git("ls-files", "--stage", "-z").split("\0")) {
 		if (!record) continue;
 		const path = record.slice(record.indexOf("\t") + 1);
 		if (campaignState.test(path)) continue;
-		if (!/^100644 [a-f0-9]+ 0\t/.test(record)) throw new Error("Unsupported Git mode or unresolved merge");
-		paths.add(path);
+		const [, mode, stage] = /^(\d{6}) [a-f0-9]+ (\d)\t/.exec(record) ?? [];
+		if (stage !== "0") throw new Error("Finish or abort the Git merge before starting Fleet");
+		if (mode === "100644") paths.add(path);
+		else omitted.push({ path, reason: modes[mode] ?? "path" });
 	}
 	for (const path of git("ls-files", "--others", "--exclude-standard", "-z").split("\0"))
 		if (path && !campaignState.test(path)) paths.add(path);
-	return capture(cwd, paths, true);
+	const files = capture(cwd, paths, true, omitted);
+	return { files, omitted: omitted.sort((a, b) => (a.path < b.path ? -1 : 1)) };
+}
+export const snapshot = (cwd: string): Tree => inspect(cwd).files;
+
+export class FileChoiceError extends Error {
+	constructor(
+		readonly pattern: string,
+		readonly omitted?: Omitted,
+	) {
+		super(`Cannot send ${JSON.stringify(omitted?.path ?? pattern)}.`);
+	}
+}
+/** Match paths, directories and `*` or `**` patterns against the copied files. */
+export function chooseFiles(files: Tree, omitted: Omitted[], patterns: string[]): string[] {
+	const chosen = new Set<string>();
+	for (const raw of patterns) {
+		const pattern = raw.replace(/^(?:\.\/)+/, "").replace(/\/+$/, "");
+		const source = pattern
+			.replace(/[.+?^${}()|[\]\\]/g, "\\$&")
+			.replace(/\*\*\/|\*\*|\*/g, (glob) => (glob === "**/" ? "(?:.*/)?" : glob === "**" ? ".*" : "[^/]*"));
+		const expression = new RegExp(`^${source}(?:/.*)?$`);
+		const matches =
+			pattern && pattern !== "." ? Object.keys(files).filter((path) => expression.test(path)) : Object.keys(files);
+		if (!matches.length) {
+			const blocked = omitted.find((item) => expression.test(item.path));
+			throw new FileChoiceError(raw, blocked);
+		}
+		for (const path of matches) chosen.add(path);
+	}
+	return [...chosen].sort();
 }
 
 export function readTree(cwd: string): Tree {
@@ -194,7 +256,14 @@ export function materialize(cwd: string, tree: Tree): void {
 	}
 }
 
-export function diff(base: Tree, next: Tree): string {
+export function diff(before: Tree, after: Tree): string {
+	// Only changed files reach Git, so the cost does not grow with the project.
+	const changed = new Set(
+		[...Object.keys(before), ...Object.keys(after)].filter((path) => before[path] !== after[path]),
+	);
+	const only = (tree: Tree): Tree => Object.fromEntries(Object.entries(tree).filter(([path]) => changed.has(path)));
+	const base = only(before);
+	const next = only(after);
 	const cwd = mkdtempSync(join(tmpdir(), "fleet-diff-"));
 	try {
 		materialize(join(cwd, "a"), base);
@@ -340,9 +409,38 @@ export function applyTree(cwd: string, base: Tree, next: Tree, recover = false):
 }
 
 const bwrap = "/usr/bin/bwrap";
-const env = { PATH: "/usr/bin:/bin", HOME: "/tmp", TMPDIR: "/tmp", LANG: "C.UTF-8" };
+const env = { PATH: "/opt/fleet:/usr/bin:/bin", HOME: "/tmp", TMPDIR: "/tmp", LANG: "C.UTF-8" };
 
-function sandbox(input: string, argv: string[]) {
+function isProgram(file: string) {
+	const fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK);
+	try {
+		const magic = Buffer.alloc(4);
+		return fstatSync(fd).isFile() && readSync(fd, magic) === 4 && magic.toString("latin1") === "\x7fELF";
+	} finally {
+		closeSync(fd);
+	}
+}
+
+/**
+ * The Node binary that `node` means in the user's shell. Version managers and official
+ * images keep it outside /usr/bin. A shim script or launcher cannot run in the sandbox,
+ * so fall back to the binary running Jouzu.
+ */
+export function nodeProgram(path = process.env.PATH ?? ""): string | undefined {
+	for (const file of [...path.split(delimiter).map((dir) => join(dir, "node")), process.execPath]) {
+		try {
+			if (!isAbsolute(file)) continue;
+			accessSync(file, constants.X_OK);
+			const real = realpathSync(file);
+			if (basename(real) === "node" && isProgram(real)) return real;
+		} catch {
+			/* Not installed here. */
+		}
+	}
+	return undefined;
+}
+
+function sandbox(input: string, argv: string[], cpuSeconds = 60) {
 	const args = [
 		"--unshare-all",
 		"--unshare-user",
@@ -359,6 +457,9 @@ function sandbox(input: string, argv: string[]) {
 		if (!source.startsWith("/usr/")) throw new Error("Fleet requires system tools under /usr");
 		args.push("--ro-bind", source, `/${name}`, "--ro-bind", source, `/usr/${name}`);
 	}
+	// Share the one file, never the directory that holds it.
+	const node = nodeProgram();
+	if (node) args.push("--ro-bind", node, "/opt/fleet/node");
 	// Only tmpfs is writable. No host checkout, home, /proc, sockets or device tree.
 	return [
 		...args,
@@ -382,7 +483,7 @@ function sandbox(input: string, argv: string[]) {
 		"--nofile=128",
 		"--fsize=16777216",
 		"--nproc=64",
-		"--cpu=60",
+		`--cpu=${cpuSeconds}`,
 		"--as=4294967296",
 		"--",
 		"/bin/sh",
@@ -437,7 +538,11 @@ export async function runCheck(
 	try {
 		const input = join(dir, "input");
 		materialize(input, tree);
-		const child = spawn(bwrap, sandbox(input, argv), { cwd: "/", env, stdio: ["ignore", "pipe", "pipe"] });
+		const child = spawn(bwrap, sandbox(input, argv, Math.max(60, Math.ceil(timeoutMs / 1000))), {
+			cwd: "/",
+			env,
+			stdio: ["ignore", "pipe", "pipe"],
+		});
 		let reason = "";
 		const stop = (message: string) => {
 			reason ||= message;

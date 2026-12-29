@@ -54,6 +54,7 @@ export function createJouzuHelpExtension(catalog: CatalogBundle = defaultCatalog
 								catalogText(catalog, CatalogMessageId.helpOverlayAgentsRuns, {
 									command: accent("/workflow"),
 								}),
+								catalogText(catalog, "jouzu.cli.helpOverlay.fleet", { command: accent("/fleet") }),
 								catalogText(catalog, CatalogMessageId.helpOverlayChildDashboard, {
 									command: accent("/subagents"),
 								}),
@@ -82,7 +83,7 @@ export function createJouzuHelpExtension(catalog: CatalogBundle = defaultCatalog
 					},
 					{
 						overlay: true,
-						overlayOptions: { width: 42, maxHeight: 18, anchor: "center", margin: 1 },
+						overlayOptions: { width: 42, maxHeight: 19, anchor: "center", margin: 1 },
 					},
 				);
 			};

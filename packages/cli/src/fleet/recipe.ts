@@ -35,6 +35,8 @@ const step = z.discriminatedUnion("op", [
 		...reader,
 		strategy: z.enum(selectors),
 		allowAbstain: z.boolean().default(true),
+		// Drop candidates that fail a check, and workers that return nothing usable, before judging.
+		checksFirst: z.boolean().default(true),
 		finalRole: name.optional(),
 	}),
 	z.strictObject({
@@ -57,7 +59,8 @@ const schema = z.strictObject({
 		starts: z.number().int().min(1).max(128).default(24),
 		tokens: z.number().int().min(1).max(100000000).default(500000),
 		output: z.number().int().min(64).max(65536).default(4096),
-		retries: z.number().int().min(0).max(3).default(0),
+		retries: z.number().int().min(0).max(3).default(1),
+		checkTimeoutMs: z.number().int().min(1000).max(1800000).default(120000),
 		usd: z.number().positive().optional(),
 		retentionDays: z.number().int().min(1).max(90).default(7),
 	}),
@@ -130,21 +133,109 @@ export function compile(r: Recipe) {
 		acceptance: checks("winner"),
 	};
 }
+/** Model calls without retries: the fewest a finished run needs and the most it can make. */
+export function callRange(recipe: Recipe): { min: number; max: number } {
+	const { kind, n, select, steps } = compile(recipe);
+	const reviews = steps.reduce((total, step) => total + (step.op === "review" ? step.count : 0), 0);
+	if (kind === "compare" && select) {
+		const judges = {
+			checks: 0,
+			single: 1,
+			adaptive: 1,
+			"cross-test": 2,
+			tournament: n - 1,
+			scores: n,
+			"all-pairs": (n * (n - 1)) / 2,
+		}[select.strategy];
+		if (select.strategy === "adaptive") return { min: 1, max: n + (n > 1 ? judges : 0) };
+		return { min: select.checksFirst || n === 1 ? n : n + judges, max: n === 1 ? 1 : n + judges };
+	}
+	if (kind === "converge") {
+		const rounds = steps.find((step) => step.op === "repeat")?.rounds ?? 0;
+		// Write, review and sort findings. Each round then repairs, confirms and sorts any regressions.
+		return { min: 1 + reviews, max: 2 + reviews + 3 * rounds };
+	}
+	if (kind === "review") return { min: reviews, max: reviews + 1 };
+	const calls = { solo: 1, "self-review": 2, divide: n + 2, research: reviews + 1 }[kind as "solo"];
+	return { min: calls, max: calls };
+}
+/** The most project copies each role reads in one call. */
+export function comparedInputs(recipe: Recipe): Map<string, number> {
+	const { kind, n, select, roles, steps } = compile(recipe);
+	const inputs = new Map([...roles.keys()].map((id) => [id, 1]));
+	if (select && select.strategy !== "checks") {
+		const pair = select.strategy === "tournament" || select.strategy === "all-pairs";
+		const count = select.strategy === "scores" ? 1 : pair ? Math.min(2, n) : n;
+		for (const id of [select.role, select.finalRole]) if (id) inputs.set(id, count);
+	}
+	if (kind === "converge") for (const step of steps) if (step.op === "review") inputs.set(step.role, 2);
+	return inputs;
+}
+/** In the order to try them. */
 export const catalog = [
+	"adaptive",
 	"compare",
-	"pair",
 	"review",
 	"converge",
+	"pair",
 	"divide",
 	"research",
-	"adaptive",
-	"solo",
 	"self-review",
+	"solo",
 ] as const;
 export type Builtin = (typeof catalog)[number];
 export const unittest =
 	"import unittest,sys;sys.path.insert(0,'.');s=unittest.defaultTestLoader.discover('.');assert s.countTestCases() and unittest.TextTestRunner().run(s).wasSuccessful()";
-export function builtin(recipe: Builtin, checks: string[][] = [["python3", "-I", "-B", "-c", unittest]]): Recipe {
+const unittestCheck = ["python3", "-I", "-B", "-c", unittest];
+/**
+ * Pick check commands from the project's own test files. Returns undefined when there are
+ * none to run, so a run never reports success from an empty test suite.
+ */
+export function detectChecks(files: Record<string, string>): string[][] | undefined {
+	const paths = Object.keys(files);
+	// unittest searches the project root and the packages below it, but no other folders.
+	const discovered = (path: string) =>
+		path.split("/").every((_, i, parts) => !i || Object.hasOwn(files, [...parts.slice(0, i), "__init__.py"].join("/")));
+	const python = paths.some((path) => /(?:^|\/)test[^/]*\.py$/.test(path) && discovered(path));
+	const node = paths.some(
+		(path) =>
+			(/(?:[._-]test|(?:^|\/)test(?:-[^/]*)?)\.[cm]?js$/.test(path) || /(?:^|\/)test\/.*\.[cm]?js$/.test(path)) &&
+			/["']node:test["']/.test(files[path]),
+	);
+	const suite = [...(python ? [unittestCheck] : []), ...(node ? [["node", "--test"]] : [])];
+	return suite.length ? suite : undefined;
+}
+/** Suites that still hold the built-in check, for which the project decides the command. */
+export const automaticSuites = (recipe: Recipe) =>
+	Object.keys(recipe.suites).filter((name) => JSON.stringify(recipe.suites[name]) === JSON.stringify([unittestCheck]));
+/** Split one command into arguments. Quotes group words. No shell expansion or operators. */
+export function parseCommand(command: string): string[] {
+	const words: string[] = [];
+	let word: string | undefined;
+	let quote = "";
+	for (let i = 0; i < command.length; i++) {
+		const c = command[i];
+		if (c === quote) quote = "";
+		else if (quote === '"' && c === "\\" && /["\\]/.test(command[i + 1] ?? "")) word += command[++i];
+		else if (quote) word += c;
+		else if (c === '"' || c === "'") {
+			quote = c;
+			word ??= "";
+		} else if (/\s/.test(c)) {
+			if (word !== undefined) words.push(word);
+			word = undefined;
+		} else if (/[|&;<>]/.test(c))
+			throw Error("Checks run without a shell. Enter one command, or put the steps in a script.");
+		else word = (word ?? "") + c;
+	}
+	if (word !== undefined) words.push(word);
+	if (quote || !words[0]) throw Error("Enter one check command, such as: node --test");
+	return words;
+}
+/** Render an argument list so that parseCommand returns the same arguments. */
+export const formatCommand = (argv: string[]) =>
+	argv.map((arg) => (/^[^\s"'\\|&;<>]+$/.test(arg) ? arg : `"${arg.replace(/["\\]/g, "\\$&")}"`)).join(" ");
+export function builtin(recipe: Builtin, checks: string[][] = [unittestCheck]): Recipe {
 	const parallel = { op: "parallel", count: recipe === "pair" ? 2 : 4 },
 		implement = { op: "run", mode: "implement" },
 		common = { op: "check", inputs: "candidates", suite: "project" },
@@ -153,7 +244,7 @@ export function builtin(recipe: Builtin, checks: string[][] = [["python3", "-I",
 	const compare = [
 		parallel,
 		common,
-		{ op: "select", inputs: "candidates", strategy: recipe === "adaptive" ? "adaptive" : "tournament" },
+		{ op: "select", inputs: "candidates", strategy: recipe === "adaptive" ? "adaptive" : "single" },
 		winner,
 	];
 	const steps = {

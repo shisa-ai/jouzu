@@ -25,6 +25,7 @@ export const arms = [
 	"self-review",
 	"converge",
 	"extended-solo",
+	"checks-first",
 ] as const;
 export interface Experiment {
 	workflow: Builtin | "matrix";
@@ -85,17 +86,23 @@ function configFor(
 	seed: number,
 	live?: Live,
 	provider?: ReturnType<typeof gateway>,
+	matrix = false,
 ): Config {
 	const name =
 		arm === "extended-solo"
 			? "solo"
-			: ["tournament", "single", "checks", "cross-test", "stronger-final", "reversed"].includes(arm)
+			: ["tournament", "single", "checks", "cross-test", "stronger-final", "reversed", "checks-first"].includes(arm)
 				? "compare"
 				: (arm as Builtin);
 	const recipe = builtin(name, p.checks);
 	const { select } = compile(recipe);
-	if (select) {
+	// Matrix arms isolate one selection method on a complete pool. Only checks-first uses
+	// the recipe as shipped, apart from the required pick.
+	if (matrix) recipe.limits.retries = 0;
+	if (matrix && select) {
 		select.allowAbstain = false;
+		if (arm !== "checks-first") select.checksFirst = false;
+		if (["tournament", "pair", "stronger-final", "reversed"].includes(arm)) select.strategy = "tournament";
 		if (arm === "stronger-final") select.finalRole = "final";
 		if (["checks", "single", "cross-test"].includes(arm)) select.strategy = arm as Selector;
 	}
@@ -139,6 +146,7 @@ function rowFor(
 	const own = charges(s);
 	const needs = (key: string) =>
 		s.pool.includes(key) ||
+		!!s.missing?.[key] ||
 		(escalationFailed && key.startsWith("worker-")) ||
 		(arm === "stronger-final" && key.startsWith("judge.0."));
 	const borrowed = base?.attempts.filter((a) => needs(a.key)) ?? [];
@@ -268,12 +276,14 @@ export async function evaluate(paths: JouzuPaths, options: Experiment, progress?
 			task: p.id,
 			revision: digest(p),
 			checks: digest(p.checks),
-			recipes: selectedArms.map((a) => digest(configFor(root, p, a, options.seed, options.live, provider).recipe)),
+			recipes: selectedArms.map((a) =>
+				digest(configFor(root, p, a, options.seed, options.live, provider, options.workflow === "matrix").recipe),
+			),
 		})),
 		policy: {
 			soloSlot: 0,
 			pairSlots: [0, 1],
-			retries: 0,
+			retries: options.workflow === "matrix" ? 0 : 1,
 			minimumGain: 0.1,
 			maxElapsedRatio: 3,
 			maxSpendRatio: 7,
@@ -295,10 +305,11 @@ export async function evaluate(paths: JouzuPaths, options: Experiment, progress?
 			let pool: Run | undefined;
 			const results = new Map<string, Run>();
 			for (const arm of selectedArms) {
-				const config = configFor(root, p, arm, seed, options.live, provider);
+				const config = configFor(root, p, arm, seed, options.live, provider, options.workflow === "matrix");
 				const reuse = options.workflow === "matrix" && arm !== "tournament" && arm !== "extended-solo";
 				try {
-					const slots = Array.from({ length: compile(config.recipe).n }, (_, i) => `worker-${i}`);
+					let slots = Array.from({ length: compile(config.recipe).n }, (_, i) => `worker-${i}`);
+					if (arm === "checks-first" && pool) slots = slots.filter((id) => pool?.candidates[id]);
 					if (reuse && (!pool || !slots.every((id) => pool?.candidates[id]))) {
 						if (arm !== "adaptive" || !pool?.candidates["worker-0"]) throw Error("Incomplete generation pool.");
 						slots.splice(1);

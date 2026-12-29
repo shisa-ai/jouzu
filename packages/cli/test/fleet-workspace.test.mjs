@@ -20,8 +20,11 @@ import { join } from "node:path";
 import test from "node:test";
 import {
 	applyTree,
+	chooseFiles,
 	diff,
+	inspect,
 	materialize,
+	nodeProgram,
 	readTree,
 	runCheck,
 	sandboxProblem,
@@ -240,7 +243,7 @@ test("swapping a pinned parent cannot redirect publication or cleanup", linux, (
 	}
 });
 
-test("rejects executable, binary and symlink inputs and linked parents", {
+test("omits executable, binary and symlink inputs, and rejects linked parents", {
 	skip: process.platform === "win32",
 }, (t) => {
 	const cwd = repo(t);
@@ -249,11 +252,21 @@ test("rejects executable, binary and symlink inputs and linked parents", {
 	chmodSync(path, 0o755);
 	assert.throws(() => applyTree(cwd, base, { ...base, tracked: "new" }));
 	chmodSync(path, 0o644);
+	const omitted = (reason) => {
+		const found = inspect(cwd);
+		assert.equal(found.files.tracked, undefined);
+		assert.deepEqual(found.omitted, [{ path: "tracked", reason }]);
+	};
 	writeFileSync(path, Buffer.from([255]));
-	assert.throws(() => snapshot(cwd));
+	omitted("binary");
+	writeFileSync(path, "-----BEGIN PRIVATE KEY-----");
+	omitted("credential");
+	writeFileSync(path, "x");
+	chmodSync(path, 0o755);
+	omitted("executable");
 	unlinkSync(path);
 	symlinkSync("extra", path);
-	assert.throws(() => snapshot(cwd));
+	omitted("link");
 	unlinkSync(path);
 	unlinkSync(join(cwd, "ignored"));
 	const outside = temp(t);
@@ -291,4 +304,58 @@ test("confined checks have private writes, no host files, inherited secrets or n
 	assert.ok(flood.output.length < 100000);
 	assert.match((await check("sleep 10", 100)).output, /timed out/);
 	assert.match((await check("sleep 10", 5000, AbortSignal.timeout(100))).output, /cancelled/);
+});
+
+test("checks can run Node wherever it is installed", { skip: sandboxProblem() ?? false }, async (t) => {
+	const bin = temp(t);
+	const shim = temp(t);
+	// Version managers put a script named node ahead of the program.
+	writeFileSync(join(shim, "node"), "#!/bin/sh\nexit 9\n", { mode: 0o755 });
+	fs.copyFileSync(process.execPath, join(bin, "node"));
+	chmodSync(join(bin, "node"), 0o755);
+	assert.equal(nodeProgram(`${shim}:${bin}`), fs.realpathSync(join(bin, "node")));
+	const result = await runCheck({ "a.txt": "x" }, ["node", "-p", "1+1"], 20000, new AbortController().signal);
+	assert.equal(result.passed, true, result.output);
+	assert.match(result.output, /^2/);
+	const visible = await runCheck({ "a.txt": "x" }, ["ls", "/opt/fleet"], 20000, new AbortController().signal);
+	assert.equal(visible.output.trim(), "node");
+});
+
+test("file choices accept paths, folders and patterns, and name what cannot be sent", () => {
+	const files = { "README.md": "", "src/a.ts": "", "src/deep/b.ts": "", "src/deep/c.md": "" };
+	const omitted = [{ path: "logo.png", reason: "binary" }];
+	const choose = (...patterns) => chooseFiles(files, omitted, patterns);
+	assert.deepEqual(choose("README.md"), ["README.md"]);
+	assert.deepEqual(choose("./src/"), ["src/a.ts", "src/deep/b.ts", "src/deep/c.md"]);
+	assert.deepEqual(choose("src/*.ts"), ["src/a.ts"]);
+	assert.deepEqual(choose("**/*.ts", "README.md"), ["README.md", "src/a.ts", "src/deep/b.ts"]);
+	assert.equal(choose(".").length, 4);
+	assert.throws(
+		() => choose("src/a"),
+		(e) => e.pattern === "src/a" && !e.omitted,
+	);
+	assert.throws(
+		() => choose("logo.png"),
+		(e) => e.omitted.reason === "binary",
+	);
+});
+
+test("a project with scripts, links and images still starts, and applying leaves them alone", {
+	skip: process.platform === "win32",
+}, (t) => {
+	const cwd = repo(t);
+	writeFileSync(join(cwd, "run.sh"), "#!/bin/sh\n", { mode: 0o755 });
+	writeFileSync(join(cwd, "logo.png"), Buffer.from([137, 80, 0, 255]));
+	symlinkSync("tracked", join(cwd, "alias"));
+	execFileSync("git", ["add", "run.sh", "logo.png", "alias"], { cwd });
+	const { files, omitted } = inspect(cwd);
+	assert.deepEqual(omitted, [
+		{ path: "alias", reason: "link" },
+		{ path: "logo.png", reason: "binary" },
+		{ path: "run.sh", reason: "executable" },
+	]);
+	applyTree(cwd, files, { ...files, extra: "changed" });
+	assert.equal(readFileSync(join(cwd, "extra"), "utf8"), "changed");
+	assert.equal(statSync(join(cwd, "run.sh")).mode & 0o777, 0o755);
+	assert.equal(fs.readlinkSync(join(cwd, "alias")), "tracked");
 });

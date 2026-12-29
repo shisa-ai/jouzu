@@ -71,7 +71,8 @@ export async function discover(options: {
 	reviewers: number;
 	rounds: number;
 	reviewOnly: boolean;
-	ask: (key: string, prompt: string, revision: Revision) => Promise<unknown>;
+	/** `schema` accepts a valid reply, so a malformed one can be requested again. */
+	ask: (key: string, prompt: string, revision: Revision, schema: z.ZodType) => Promise<unknown>;
 	repair: (key: string, prompt: string, revision: Revision) => Promise<Revision>;
 	save: (report: DiscoveryReport) => void;
 }): Promise<DiscoveryReport> {
@@ -132,6 +133,7 @@ export async function discover(options: {
 			key,
 			batch ? `${prompt}\nFindings: ${JSON.stringify(batch)}` : prompt,
 			structuredClone(report.revision),
+			z.union([unavailable, schema]),
 		);
 		const skipped = unavailable.safeParse(reply);
 		if (skipped.success) {

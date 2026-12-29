@@ -388,8 +388,7 @@ export function parseJouzuArgs(args: string[]): ParsedCommand {
 	}
 	if (command === "profile") return parseProfileCommand(options, rest);
 	if (command === "profile-migration") return parseProfileMigrationCommand(options, rest);
-	if (command === "workflow" && ["eval", "replay", "test", "--help"].includes(rest[0]))
-		return { kind: "workflow", options, args: rest };
+	if (command === "workflow") return { kind: "workflow", options, args: rest };
 	if (command === "catalog") return parseCatalogCommand(options, rest);
 	if (command === "keybindings") return parseKeybindingsCommand(options, rest);
 	if (command === "self-update") return parseSelfUpdateCommand(options, rest);
@@ -458,6 +457,7 @@ const HELP_USAGE_LINES = [
 	"  jouzu profile-migration plan [--json]",
 	"  jouzu profile-migration apply [--yes]",
 	"  jouzu profile-migration rollback",
+	"  jouzu workflow <test|replay|eval> [--json]",
 	"  jouzu keybindings status [--json]",
 	"  jouzu keybindings plan [--json]",
 	"  jouzu keybindings apply",
@@ -476,6 +476,7 @@ const HELP_COMMANDS: ReadonlyArray<readonly [string, CatalogMessageId]> = [
 	["catalog", CatalogMessageId.helpCommandCatalog],
 	["profile plan", CatalogMessageId.helpCommandProfilePlan],
 	["profile apply", CatalogMessageId.helpCommandProfileApply],
+	["workflow", CatalogMessageId.helpCommandWorkflow],
 	["keybindings", CatalogMessageId.helpCommandKeybindings],
 	["self-update", CatalogMessageId.helpCommandSelfUpdate],
 	["pi, --", CatalogMessageId.helpCommandPi],

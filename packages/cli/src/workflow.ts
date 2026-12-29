@@ -131,7 +131,7 @@ const makeInput = (text: string) => {
 export class WorkflowComponent implements PaletteComponent, Focusable {
 	private mode: Mode = "browse";
 	/** Browse rows render roles before runs; this is the area a deep link or refresh lands on. */
-	private pendingLanding?: "agents" | "runs";
+	private pendingLanding?: "agents" | "runs" | "recipes";
 	private selected = 0;
 	private outputLine = 0;
 	private outputLines: string[] = [];
@@ -175,10 +175,7 @@ export class WorkflowComponent implements PaletteComponent, Focusable {
 		// `/workflow` lands on live work while children are queued or running, and on
 		// definitions otherwise. `/subagents` passes `runs` to land on the run list.
 		// Roles and their controls always stay above runs in the same browse pane.
-		this.pendingLanding =
-			initialRoute.query === "runs" || (initialRoute.query === undefined && service.runs().some(isActiveRun))
-				? "runs"
-				: "agents";
+		this.pendingLanding = this.landing(initialRoute);
 		this.wordmark = renderBrandWordmark(context.theme);
 		// A caller without a resolved catalog (a unit test, for example) renders
 		// English rather than a second copy of the text.
@@ -212,8 +209,23 @@ export class WorkflowComponent implements PaletteComponent, Focusable {
 					// A failed refresh is reported by render in the message area.
 				}
 			}
+			if (this.mode === "fleet" && !this.busy) {
+				try {
+					const selected = required(this.fleet?.page).rows[this.selected]?.id;
+					this.fleet?.refresh();
+					const rows = required(this.fleet?.page).rows;
+					const index = rows.findIndex((row) => row.id !== undefined && row.id === selected);
+					this.selected = Math.max(0, index >= 0 ? index : Math.min(this.selected, rows.length - 1));
+				} catch {
+					// Keep the last readable page. The next refresh or action reports a lasting problem.
+				}
+			}
 			this.context.tui.requestRender();
 		});
+	}
+	private landing({ query }: PaletteRoute) {
+		if (query === "recipes") return "recipes";
+		return query === "runs" || (query === undefined && this.service.runs().some(isActiveRun)) ? "runs" : "agents";
 	}
 	/** Active runs lead the run list; each group keeps the manager's newest-first order. */
 	private listedRuns(): AgentRun[] {
@@ -272,10 +284,7 @@ export class WorkflowComponent implements PaletteComponent, Focusable {
 	}
 	route(route: PaletteRoute): void {
 		if (!this.allowsGlobalNavigation()) return;
-		this.pendingLanding =
-			route.query === "runs" || (route.query === undefined && this.service.runs().some(isActiveRun))
-				? "runs"
-				: "agents";
+		this.pendingLanding = this.landing(route);
 		this.selected = 0;
 		this.resetViewport();
 	}
@@ -341,7 +350,9 @@ export class WorkflowComponent implements PaletteComponent, Focusable {
 		const target = this.pendingLanding;
 		if (!target) return;
 		this.pendingLanding = undefined;
-		const index = rows.findIndex((row) => row.kind === (target === "runs" ? "run" : "role"));
+		const index = rows.findIndex((row) =>
+			target === "recipes" ? row.id?.startsWith("recipe") : row.kind === (target === "runs" ? "run" : "role"),
+		);
 		if (index >= 0) {
 			this.selected = index;
 			return;
@@ -941,7 +952,21 @@ export class WorkflowComponent implements PaletteComponent, Focusable {
 			if (this.mode === "text") {
 				if (key.matches(data, "tui.select.cancel")) {
 					const editor = required(this.editor);
-					this.textCommit?.(this.textReturn === "fleet" ? editor.getExpandedText() : editor.getText());
+					if (this.textReturn === "fleet") {
+						// Leave the editor first, so a rejected value reports its problem over the last valid form.
+						const text = editor.getExpandedText();
+						this.editor = undefined;
+						this.setMode("fleet");
+						const field = required(this.fleet).editing;
+						this.selected = Math.max(
+							0,
+							required(this.fleet?.page).rows.findIndex((row) => row.id === field),
+						);
+						this.textCommit?.(text);
+						this.context.tui.requestRender();
+						return;
+					}
+					this.textCommit?.(editor.getText());
 					this.editor = undefined;
 					this.setMode(this.textReturn);
 					if (this.textReturn === "role") this.selected = 9;
@@ -1113,7 +1138,11 @@ export class WorkflowComponent implements PaletteComponent, Focusable {
 		hints.push({
 			key: cancel,
 			label: this.msg(
-				this.mode === "browse" ? CatalogMessageId.paletteActionClose : CatalogMessageId.paletteActionCancel,
+				this.mode === "browse"
+					? CatalogMessageId.paletteActionClose
+					: this.mode === "fleet"
+						? CatalogMessageId.paletteActionBack
+						: CatalogMessageId.paletteActionCancel,
 			),
 		});
 		return hints;
@@ -1146,7 +1175,7 @@ export class WorkflowComponent implements PaletteComponent, Focusable {
 				lines.push(
 					heading(
 						this.textReturn === "fleet"
-							? required(this.fleet?.page).rows[0].label
+							? required(this.fleet).editing
 							: this.textReturn === "task"
 								? this.msg(CatalogMessageId.workflowRowAssignment)
 								: this.msg(CatalogMessageId.workflowRowInstructions),
@@ -1154,7 +1183,7 @@ export class WorkflowComponent implements PaletteComponent, Focusable {
 				);
 				lines.push(...required(this.editor).render(inner).map(row));
 				selectedLine = Math.max(0, lines.findIndex((line) => line.includes(CURSOR_MARKER)) - headerLines);
-				if (this.textReturn !== "fleet" || this.fleet?.page?.rows[0].label === "JSON")
+				if (this.textReturn !== "fleet" || this.fleet?.page?.draft)
 					lines.push(row(styles.apply("palette.hint", this.msg(CatalogMessageId.workflowHintSaveInForm))));
 			} else if (this.mode === "confirm") {
 				lines.push(heading(this.msg(CatalogMessageId.workflowStageConfirm)));

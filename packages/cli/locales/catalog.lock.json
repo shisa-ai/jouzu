@@ -1,10 +1,10 @@
 {
   "version": "2",
   "locales": {
-    "en": "64d2b8f53c7d1dce9330e43d8e22b0155880464320398907ef440a912b9db55c",
-    "ja": "1e2b1840076a4647961090b443e09e8d1fe851161e98b98c0ab132cf4303093e",
-    "zh-Hans": "8b7a2880fd1b347312af2a7e8fcde83040df0f7530a45c7794c99bf9ce3d6bec",
-    "zh-Hant": "e08a169084f306596f4dfe0248da6a3356ae83b3127b23855572e23aff60bcc5"
+    "en": "988261b672eb070cacbf13e68d3512c8e7f88d9d42555ae706b6b86732c95890",
+    "ja": "8a8d56afa6ca253beaeede74950c25b17df8399ac48e1ec45ee2ef49b9c103be",
+    "zh-Hans": "79062dd0fa2b3436836fb37d201c8dfcb7a57b57f9bd17fe3ef5c53b6e2986f0",
+    "zh-Hant": "cae77c603071e19b96f25b005a181449ee2a5d1c028c589dc45dff0c7c39a107"
   },
   "extra": {
     "en/analyze.ftl": "e7f17dba2898a183cf41523fcc73cb39575d0ab89dd5088e900bac034844d4b3",
@@ -21,7 +21,7 @@
     "en/pi-ui.ftl": "90a52dfab7d51fcc364d7890c18ee8203ec9e556a4541e79e026ac8f1dda49ef",
     "en/plugins.ftl": "296252ed7b3adb7f720f182ff695b4765f5c91dfeeea5a64807d83ce3339a5a9",
     "en/profile-migration-command.ftl": "3e1ed9789c9f80c9f9c4d8076b3115425a5e82a5a975e1d1cea6397e7d1166e9",
-    "en/runtime.ftl": "142bd5597dcff0c5913434524c9c5f77003981b376f2d0097721ac5b3f9fd0d1",
+    "en/runtime.ftl": "2cd25f8b93050f480e4bf76e34191149cb33074ff4a861ef62fac4ad692a32ff",
     "en/sandbox.ftl": "6c622e8ac13bf03012d0ab570707a79305ba8c0f4ca9cdf81c0d8f7a36bf0cb0",
     "en/slash-commands.ftl": "f0b70c7cc4baf9079d1a125f8aa1cdfe6121fe038f8383c1345200ef29984e5c",
     "en/user-input.ftl": "0ba85cac7baace66ce14ef3666f162db7e2457c159db73d01b797f1f6ad20a92",
@@ -39,7 +39,7 @@
     "ja/pi-ui.ftl": "e1873e28137978ac8f37126a9f038ffbb0674b684f96b2e9c8523a47617d17a5",
     "ja/plugins.ftl": "4a69d1746c1b97d1ea46800730b974cd28b9b0d62ef76169906e98343ba47df1",
     "ja/profile-migration-command.ftl": "6b5683a0923c48a69d1521e0d1d7bfda8b0b734a921133a2f33563ee80aa496e",
-    "ja/runtime.ftl": "a2035f447125fce8f1534e51263e89139528691ba9edf8d10889de8c5ed78633",
+    "ja/runtime.ftl": "123eda7682a16505d9fb0f30d13a18a2ff36b9af34ea0df17159623b4132ff56",
     "ja/sandbox.ftl": "0400a1ff5bb28e20439c695754efc1e650277d1baa791546366a0a4e7594da57",
     "ja/slash-commands.ftl": "1bc664248b0adebd196d1b3551c42fba09228e76addcbe311ea331c9e4159e81",
     "ja/user-input.ftl": "121191b999beebfd34bb9ba0b8126de320a46fb9914e2cc26b72c9053ae1398f",
@@ -57,7 +57,7 @@
     "zh-Hans/pi-ui.ftl": "e196380a32587cdf4fd65a7e774baff2a2b852bf9cfaa19dbb2ffc0409265844",
     "zh-Hans/plugins.ftl": "00265b053ab15d90b4766ad8b2b1569fcfedc3a777eb546948ccb8fb5683f380",
     "zh-Hans/profile-migration-command.ftl": "0f4746c4435a9235317e4c9c844a1cea5dd6099569012daa4daff1cdb89f17ff",
-    "zh-Hans/runtime.ftl": "a9d231593ccb8140477ccccd03d7678f7e265a98526e0b3093722525e6d34c0f",
+    "zh-Hans/runtime.ftl": "e464850e6a60b728022265472221a173d60d4c88ab3bf5e3dd6399583f58af13",
     "zh-Hans/sandbox.ftl": "57e635ae133a8acd4c8966d2ce322c8a430a2ea02185a044550614820612193d",
     "zh-Hans/slash-commands.ftl": "4a9e787e4da96120cf98f6fc5daf5268070429df75e06a48d9437781bebf6ebb",
     "zh-Hans/user-input.ftl": "f5654e271da53728a42398a29c3ab65d3c2a5483c2053d5fa7db38b0e7ccb193",
@@ -75,7 +75,7 @@
     "zh-Hant/pi-ui.ftl": "d517a6d210b8e9294c5e560dccb1c19eea83fcba70d96a4b683d838f6fcd1fa0",
     "zh-Hant/plugins.ftl": "4e6d5ef9ca66089dae349245730d2277bfba03747495b8c53116cec8e1cf9f5c",
     "zh-Hant/profile-migration-command.ftl": "860619721097f5fcd659a06c403be9fca529625dfba62db3ab9685ee6d836fb0",
-    "zh-Hant/runtime.ftl": "c9001ff32cde6ef95b17c925d275194ce5c2483c1b21f73d430256c21719adb3",
+    "zh-Hant/runtime.ftl": "5a1aed4a3fd235c74ddd36a756a8b95b5c0d77ea293062a9ef1df6620ab353c6",
     "zh-Hant/sandbox.ftl": "baf5c091e1e7cfa6ba3fa00335031fe15c3251eb626d075783c837a4ef0e457e",
     "zh-Hant/slash-commands.ftl": "9dd7f786be8ae2a6f8a4e1ae58188da7cb1f20ab7d62046bc1ebb61348f241ed",
     "zh-Hant/user-input.ftl": "502d2957ff2c242fd7cf407ce3668da414b5560fcc7deffb5abba1618279eb65"

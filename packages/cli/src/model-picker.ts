@@ -2731,7 +2731,7 @@ export function createJouzuModelPicker(
 			name: "jouzu-workflow",
 			factory: (pi) =>
 				workflow.register(pi, (section) =>
-					openPalette({ view: "workflow", ...(section === "runs" ? { query: "runs" } : {}) }),
+					openPalette({ view: "workflow", ...(section === "runs" || section === "recipes" ? { query: section } : {}) }),
 				),
 		},
 		open,
