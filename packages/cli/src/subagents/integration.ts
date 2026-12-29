@@ -5,6 +5,8 @@ import {
 	type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import { CatalogMessageId, catalogText, defaultCatalog } from "../cli-messages.js";
+import { FleetIntegration } from "../fleet/integration.js";
+import type { FleetPaletteService } from "../fleet/palette.js";
 import { FlowLedgerError } from "../flow-control/receipt-ledger.js";
 import {
 	SUBAGENT_READ_RECEIPT,
@@ -55,6 +57,7 @@ import { readSessionTrace, TRACE_MAX_LIMIT, type TraceQuery } from "./trace.js";
 import { resolveWorkspace } from "./workspace.js";
 
 export interface WorkflowService {
+	fleet?: FleetPaletteService;
 	sessionId(): string | undefined;
 	/** Parent session working directory, the default child workspace. */
 	cwd(): string;
@@ -288,7 +291,17 @@ export function createWorkflowIntegration(
 			previousRunId,
 		);
 	};
+	const fleet = new FleetIntegration({
+		catalog,
+		paths,
+		context,
+		manager: controller,
+		config: () => roles().config,
+		enabled: () => subagentsEnabled,
+		changed: notify,
+	});
 	const service: WorkflowService = {
+		fleet,
 		sessionId: () => (ctx && manager ? manager.parentSessionId : undefined),
 		cwd: () => context().cwd,
 		subagentsEnabled: () => subagentsEnabled,
@@ -301,6 +314,7 @@ export function createWorkflowIntegration(
 			enableRevision++;
 			notify();
 			if (!enabled) {
+				fleet.stop();
 				settingChange = controller().stopAll("Subagents disabled. Changes already made remain.", true);
 				try {
 					await settingChange;
@@ -405,6 +419,7 @@ export function createWorkflowIntegration(
 		service,
 		register(pi, open) {
 			api = pi;
+			fleet.register(pi);
 			pi.events?.on(SUBAGENT_WAIT_SOURCE, (data) => {
 				const request = data as SubagentWaitSourceRequest;
 				if (typeof request?.accept !== "function" || typeof request.sessionId !== "string") return;
@@ -417,7 +432,8 @@ export function createWorkflowIntegration(
 								? manager
 								: new SubagentManager(paths, request.sessionId, 1, workerFactory, undefined, catalog);
 						const run = owner.get(id);
-						if (run.purpose) throw new Error(catalogText(catalog, CatalogMessageId.subagentRunNotFoundInSession));
+						if (run.purpose === "side-conversation")
+							throw new Error(catalogText(catalog, CatalogMessageId.subagentRunNotFoundInSession));
 						return run;
 					},
 					subscribe: service.subscribe,
@@ -526,6 +542,19 @@ export function createWorkflowIntegration(
 					["on", "off", "toggle"].filter((value) => value.startsWith(prefix)).map((value) => ({ value, label: value })),
 				handler: async (args, active) => {
 					const action = args.trim();
+					if (action.startsWith("test ")) {
+						try {
+							const row = fleet.recipes().find((r) => r.name === action.slice(5).trim());
+							if (!row) throw Error("Unknown Fleet recipe.");
+							active.ui.notify(await fleet.test(row.definition), "info");
+						} catch (e) {
+							active.ui.notify(
+								e instanceof Error ? e.message : catalogText(catalog, "jouzu.cli.workflow.fleet.testError"),
+								"error",
+							);
+						}
+						return;
+					}
 					if (action) {
 						if (!["on", "off", "toggle"].includes(action)) {
 							active.ui.notify(catalogText(catalog, CatalogMessageId.subagentWorkflowCommandHint), "error");
@@ -568,6 +597,7 @@ export function createWorkflowIntegration(
 					manager?.deferProvider(active.model.provider, Date.now() + Math.min(60000, retryHintMs(headers) || 2000));
 			});
 			pi.on("session_start", async (_event, active) => {
+				fleet.stop();
 				const generation = ++sessionGeneration;
 				unsubscribe?.();
 				inbox.shutdown();
@@ -616,6 +646,7 @@ export function createWorkflowIntegration(
 				);
 				try {
 					manager.attach();
+					fleet.attach();
 					// Apply the saved writer policy only once this process owns the session.
 					manager.setWorkspaceWriters(workspaceWriters);
 					inbox.start(active);
@@ -644,6 +675,7 @@ export function createWorkflowIntegration(
 				return setPromptSections(event, { agent_role: role, subagents });
 			});
 			pi.on("session_shutdown", async () => {
+				fleet.stop();
 				dashboard.dispose();
 				sessionGeneration += 1;
 				ctx = undefined;

@@ -31,6 +31,8 @@ Relative to `paths.stateDir`:
 | `sessions/` | Parent conversations, `<UTC timestamp>_<session-id>.jsonl`; the default `paths.sessionDir` |
 | `analyses/` | Reports and measurements saved by `/analyze`, one file per run |
 | `subagents/` | Child runs, one folder per parent session |
+| `fleet/` | Command-line Workflow tests, evaluation runs, replays and `reports/` |
+| `fleet-sessions/` | Interactive Fleet runs grouped by session. Includes local copies of working files and candidate changes. |
 | `subagent-writers/` | Locks that keep writing children from sharing a workspace |
 | `flow/` | Parent flow-control state |
 | `sandbox/` | `projects/` holds one file per project with the folders you always allow and the saved `/mode`. Each file names the project's path. |

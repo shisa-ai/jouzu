@@ -8,6 +8,8 @@ The editable `orchestrator` preset applies to the main conversation. In Workflow
 
 Workflow and subagent summaries show the provider or catalog's friendly model name. The picker also shows the provider and catalog source; saved selections retain exact identifiers. Expand role or run output to inspect those identifiers.
 
+For a single assignment with several workers or reviewers, choose a [Fleet recipe](fleet.md) in **Workflow**. Its child attempts appear together under **Grouped runs**. The run records the model and role revisions it used. Resuming a recipe requires the same revisions.
+
 ## Side conversations
 
 `/btw` uses a user-owned child session with no tools or extension resources. Its

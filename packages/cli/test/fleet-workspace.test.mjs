@@ -1,0 +1,279 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs, {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	statSync,
+	symlinkSync,
+	unlinkSync,
+	writeFileSync,
+} from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import {
+	applyTree,
+	diff,
+	materialize,
+	readTree,
+	runCheck,
+	sandboxProblem,
+	snapshot,
+	validateTree,
+} from "../dist/fleet/workspace.js";
+
+function temp(t) {
+	const dir = mkdtempSync(join(tmpdir(), "fleet-test-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	return dir;
+}
+
+function repo(t) {
+	const cwd = temp(t);
+	const git = (...args) => execFileSync("git", args, { cwd });
+	git("init", "-q");
+	writeFileSync(join(cwd, "tracked"), "original");
+	git("add", "tracked");
+	writeFileSync(join(cwd, "tracked"), "dirty\n");
+	writeFileSync(join(cwd, ".gitignore"), "ignored\n");
+	writeFileSync(join(cwd, "ignored"), "local");
+	writeFileSync(join(cwd, "extra"), "untracked");
+	return cwd;
+}
+
+test("rejects ambiguous paths, likely credentials and unsupported text", () => {
+	for (const path of [
+		"",
+		"/x",
+		"../x",
+		"a/./x",
+		"a//b",
+		"a\\b",
+		"C:/x",
+		"x/.GiT/config",
+		"x/.env.local",
+		".npmrc",
+		"id_rsa",
+		"key.pem",
+		"credentials.json",
+		"__proto__",
+		"a\nb",
+	]) {
+		assert.throws(() => validateTree({ [path]: "" }), path);
+	}
+	for (const value of [null, 1, "\0", "\ud800", "x".repeat(2 ** 21)]) assert.throws(() => validateTree({ x: value }));
+	assert.throws(() => validateTree({ a: "", "a/b": "" }));
+});
+
+test("private copies expose extra drift and refuse reuse", (t) => {
+	const dir = join(temp(t), "copy");
+	const tree = { "a/b": "日本語", ".gitignore": "ignored" };
+	materialize(dir, tree);
+	if (process.platform !== "win32") assert.equal(statSync(dir).mode & 0o077, 0);
+	assert.deepEqual(readTree(dir), tree);
+	assert.throws(() => materialize(dir, {}));
+	writeFileSync(join(dir, "ignored"), "new");
+	assert.deepEqual(readTree(dir), { ...tree, ignored: "new" });
+});
+
+test("preview and apply only the delta against dirty Git inputs", (t) => {
+	const cwd = repo(t);
+	const base = snapshot(cwd);
+	assert.deepEqual(base, { tracked: "dirty\n", extra: "untracked", ".gitignore": "ignored\n" });
+	const next = { tracked: "changed\n", ".gitignore": base[".gitignore"], "nested/new": "new" };
+	const patch = diff(base, next);
+	assert.match(patch, /@@ .*@@\n-dirty\n\+changed/);
+	assert.match(patch, /nested\/new/);
+	assert.deepEqual(snapshot(cwd), base);
+	if (process.platform !== "linux") {
+		assert.throws(() => applyTree(cwd, base, next), /requires Linux/);
+		assert.deepEqual(snapshot(cwd), base);
+		return;
+	}
+	applyTree(cwd, base, next);
+	assert.deepEqual(snapshot(cwd), next);
+	assert.equal(readFileSync(join(cwd, "ignored"), "utf8"), "local");
+	assert.throws(() => snapshot(join(cwd, "nested")));
+});
+
+test("refuses drift and hidden collisions before any writes", (t) => {
+	const cwd = repo(t);
+	const base = snapshot(cwd);
+	const next = { ...base, tracked: "change" };
+	assert.throws(() => applyTree(cwd, base, { ...next, ignored: "overwrite" }));
+	writeFileSync(join(cwd, "extra"), "later");
+	assert.throws(() => applyTree(cwd, base, next));
+	assert.equal(readFileSync(join(cwd, "tracked"), "utf8"), "dirty\n");
+	assert.equal(readFileSync(join(cwd, "ignored"), "utf8"), "local");
+});
+
+function intercept(method, replacement, run) {
+	const original = fs[method];
+	try {
+		fs[method] = (...args) => replacement(original, ...args);
+		syncBuiltinESMExports();
+		run();
+	} finally {
+		fs[method] = original;
+		syncBuiltinESMExports();
+	}
+}
+
+const linux = { skip: process.platform !== "linux" };
+
+test("interrupted staging leaves whole files and only explicit recovery resumes", linux, (t) => {
+	const cwd = repo(t);
+	const base = snapshot(cwd);
+	const next = { ...base, tracked: "first", extra: "second", "nested/new": "third" };
+	const file = join(cwd, "tracked");
+	chmodSync(file, 0o640);
+	const before = statSync(file);
+	intercept(
+		"writeFileSync",
+		(write, fd, text) => {
+			if (text !== "second") return write(fd, text);
+			write(fd, "sec");
+			throw Error("interrupted");
+		},
+		() => assert.throws(() => applyTree(cwd, base, next), /interrupted/),
+	);
+	assert.deepEqual(snapshot(cwd), { ...base, tracked: "first" });
+	const published = statSync(file);
+	assert.notEqual(published.ino, before.ino);
+	assert.equal(published.mode & 0o777, 0o640);
+	assert.throws(() => applyTree(cwd, base, next));
+	applyTree(cwd, base, next, true);
+	assert.deepEqual(snapshot(cwd), next);
+	applyTree(cwd, base, next, true);
+	assert.equal(statSync(file).ino, published.ino);
+});
+
+test("recovery preflights additions, deletions, unchanged files and unrelated drift", linux, (t) => {
+	const cwd = repo(t);
+	const base = snapshot(cwd);
+	const next = { tracked: "pending", added: "done", ".gitignore": base[".gitignore"] };
+	unlinkSync(join(cwd, "extra"));
+	writeFileSync(join(cwd, "added"), "done");
+	for (const path of ["added", "extra", "unexpected", ".gitignore"]) {
+		const file = join(cwd, path);
+		writeFileSync(file, "competing");
+		assert.throws(() => applyTree(cwd, base, next, true));
+		assert.equal(readFileSync(join(cwd, "tracked"), "utf8"), base.tracked);
+		if (Object.hasOwn(next, path)) writeFileSync(file, next[path]);
+		else unlinkSync(file);
+	}
+	assert.throws(() => applyTree(cwd, base, { ...next, ignored: "local" }, true));
+	applyTree(cwd, base, next, true);
+	assert.deepEqual(snapshot(cwd), next);
+});
+
+test("a competing edit during staging survives", linux, (t) => {
+	const cwd = repo(t);
+	const base = snapshot(cwd);
+	intercept(
+		"writeFileSync",
+		(write, fd, text) => {
+			write(fd, text);
+			write(join(cwd, "tracked"), "other");
+		},
+		() => assert.throws(() => applyTree(cwd, base, { ...base, tracked: "candidate" })),
+	);
+	assert.deepEqual(snapshot(cwd), { ...base, tracked: "other" });
+});
+
+test("a competing addition at publication is never overwritten", linux, (t) => {
+	const cwd = repo(t);
+	const base = snapshot(cwd);
+	intercept(
+		"linkSync",
+		(link, source, destination) => {
+			writeFileSync(join(cwd, "added"), "other");
+			link(source, destination);
+		},
+		() => assert.throws(() => applyTree(cwd, base, { ...base, added: "candidate" }), { code: "EEXIST" }),
+	);
+	assert.deepEqual(snapshot(cwd), { ...base, added: "other" });
+});
+
+test("swapping a pinned parent cannot redirect publication or cleanup", linux, (t) => {
+	const cwd = repo(t);
+	const outside = temp(t);
+	const dir = join(cwd, "nested");
+	mkdirSync(dir);
+	writeFileSync(join(dir, "file"), "old");
+	writeFileSync(join(outside, "file"), "old");
+	const base = snapshot(cwd);
+	intercept(
+		"writeFileSync",
+		(write, fd, text) => {
+			write(fd, text);
+			renameSync(dir, join(cwd, "moved"));
+			symlinkSync(outside, dir);
+		},
+		() => assert.throws(() => applyTree(cwd, base, { ...base, "nested/file": "candidate" })),
+	);
+	for (const path of [outside, join(cwd, "moved")]) {
+		assert.deepEqual(readdirSync(path), ["file"]);
+		assert.equal(readFileSync(join(path, "file"), "utf8"), "old");
+	}
+});
+
+test("rejects executable, binary and symlink inputs and linked parents", {
+	skip: process.platform === "win32",
+}, (t) => {
+	const cwd = repo(t);
+	const base = snapshot(cwd);
+	const path = join(cwd, "tracked");
+	chmodSync(path, 0o755);
+	assert.throws(() => applyTree(cwd, base, { ...base, tracked: "new" }));
+	chmodSync(path, 0o644);
+	writeFileSync(path, Buffer.from([255]));
+	assert.throws(() => snapshot(cwd));
+	unlinkSync(path);
+	symlinkSync("extra", path);
+	assert.throws(() => snapshot(cwd));
+	unlinkSync(path);
+	unlinkSync(join(cwd, "ignored"));
+	const outside = temp(t);
+	symlinkSync(outside, join(cwd, "ignored"));
+	const current = snapshot(cwd);
+	assert.throws(() => applyTree(cwd, current, { ...current, "ignored/new": "x" }));
+	assert.equal(existsSync(join(outside, "new")), false);
+});
+
+test("confined checks have private writes, no host files, inherited secrets or network", async (t) => {
+	const problem = sandboxProblem();
+	const check = (script, ms = 5000, signal = new AbortController().signal) =>
+		runCheck({ input: "original" }, ["sh", "-ec", script], ms, signal);
+	if (problem) {
+		const result = await check("true").catch(() => ({ passed: false }));
+		assert.equal(result.passed, false);
+		return t.skip(problem);
+	}
+	const host = join(temp(t), "host");
+	writeFileSync(host, "hidden");
+	process.env.FLEET_TEST_SECRET = "hidden";
+	t.after(() => {
+		delete process.env.FLEET_TEST_SECRET;
+	});
+	const result =
+		await check(`test ! -e '${host.replaceAll("'", "'\\''")}'; test ! -e /etc/passwd; test ! -e /proc/1/root; test -z "$FLEET_TEST_SECRET"
+		test "$(cat input)" = original; echo changed >input; touch /tmp/marker
+		node -e 'if (Object.keys(require("os").networkInterfaces()).some(name => name !== "lo")) process.exit(1)'; echo done`);
+	assert.equal(result.passed, true, result.output);
+	assert.match(result.output, /done/);
+	assert.equal((await check('test ! -e /tmp/marker; test "$(cat input)" = original')).passed, true);
+	assert.equal((await check("exit 4")).passed, false);
+	const flood = await check("yes");
+	assert.equal(flood.passed, false);
+	assert.ok(flood.output.length < 100000);
+	assert.match((await check("sleep 10", 100)).output, /timed out/);
+	assert.match((await check("sleep 10", 5000, AbortSignal.timeout(100))).output, /cancelled/);
+});

@@ -157,6 +157,11 @@ export async function runMainCli(args: string[]): Promise<void> {
 	} else if (localizationConfig.status === "invalid") {
 		console.error(text(CatalogMessageId.localizationInvalid, { reason: localizationConfig.reason }));
 	}
+	if (parsed.kind === "workflow") {
+		const { workflowCommand } = await import("./fleet/command.js");
+		console.log(JSON.stringify(await workflowCommand(paths, parsed.args), null, 2));
+		return;
+	}
 	const metadata = loadMetadata();
 	const interactiveStartup = parsed.kind === "pi" && isInteractivePiStartup(parsed.args);
 	const rpcStartup = parsed.kind === "pi" && isRpcPiStartup(parsed.args);

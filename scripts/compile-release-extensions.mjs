@@ -6,9 +6,11 @@
 // Package imports stay external, so Pi's loader still applies its import aliases, and the `.mts`
 // name keeps the file on Pi's transpiled path, which evaluates the extension again on reload.
 
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { adaptMultiloop } from "./multiloop-workflow-adapter.mjs";
 
 const SAFE_RELATIVE_PATH = /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[^\\\0]+$/u;
 
@@ -38,6 +40,18 @@ export function includeInPacklist(packageRoot, resource) {
 	return true;
 }
 
+function workflowEntry(entry, cli) {
+	const manifest = JSON.parse(
+		readFileSync(new URL("../upstream/multiloop-wait-skill/patch.lock.json", import.meta.url), "utf8"),
+	);
+	const source = readFileSync(entry, "utf8");
+	const adapter = readFileSync(new URL("./multiloop-workflow-adapter.mjs", import.meta.url));
+	const sha = (value) => createHash("sha256").update(value).digest("hex");
+	if (sha(source) !== manifest.extension.after || sha(adapter) !== manifest.workflowAdapter)
+		throw new Error("The multiloop entry or workflow adapter differs from the pinned transform.");
+	return adaptMultiloop(source, join(cli, "src/flow-control/multiloop-workflow.ts"));
+}
+
 /** Bundle every TypeScript entry of the release manifest under `cli/node_modules`. Returns the written files. */
 export async function compileReleaseExtensions(cli, { manifest, build } = {}) {
 	const releaseManifest = manifest ?? JSON.parse(readFileSync(join(cli, "release-extensions.json"), "utf8"));
@@ -50,7 +64,16 @@ export async function compileReleaseExtensions(cli, { manifest, build } = {}) {
 			if (!existsSync(entry)) throw new Error(`release extension entry is missing: ${record.name}/${source}`);
 			const outfile = join(packageRoot, compiled);
 			await esbuild({
-				entryPoints: [entry],
+				...(record.name === "pi-multiloop"
+					? {
+							stdin: {
+								contents: workflowEntry(entry, cli),
+								resolveDir: dirname(entry),
+								sourcefile: source,
+								loader: "ts",
+							},
+						}
+					: { entryPoints: [entry] }),
 				outfile,
 				bundle: true,
 				platform: "node",

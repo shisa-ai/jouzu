@@ -27,6 +27,7 @@ Relative to the configuration root:
 | `catalog-credentials.json` | Saved catalog tokens; never display |
 | `context-policy.json` | Context ceiling |
 | `agents.json` | Workflow definitions, concurrency and writer policy |
+| `fleet/` | Saved Workflow recipes (`recipe-NAME.json`), including overrides of built-in recipes |
 | `agent/mcp.json` | User MCP servers; `/reload` after edits |
 | `agent/APPEND_SYSTEM.md` | Extra system-prompt text; the `ja` profile manages it |
 | `session-labels.json` | Automatic session names (`/labels`) |

@@ -51,7 +51,8 @@ The first launch asks for interface and response languages separately and offers
 | `/fast on`, `/fast off` | Request priority or standard processing on supported models |
 | `/btw <question>` | Ask about the current work while the main agent continues |
 | `/plugins` | Learn how to install Pi packages and customize Jouzu |
-| `/workflow` | Configure agents and inspect child runs |
+| `/workflow` | Configure agents, test recipes and inspect child runs |
+| `/fleet compare <assignment>` | [Compare four candidate patches](https://github.com/shisa-ai/jouzu/blob/main/docs/fleet.md) in a small Linux project |
 | `/persistent on --time 2h --tokens 500k` | Ask the agent to check for further improvements before finishing each assignment |
 | `/goal`, `/multiloop` | Manage goals and loops |
 | `/bg` | Manage background jobs |

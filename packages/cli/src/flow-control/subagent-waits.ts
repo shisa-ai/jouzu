@@ -1,10 +1,14 @@
 import type { ExtensionAPI, InlineExtension, SessionManager } from "@earendil-works/pi-coding-agent";
 import { type AgentRun, isActiveRun } from "../subagents/manager.js";
 import { retainAutomaticWork } from "./automatic-work.js";
+import { attachFleetBinding } from "./fleet-binding.js";
 import type { PiFlowAttachment } from "./pi-attachment.js";
 import type { PiSessionFlowIngress } from "./pi-session-ingress.js";
 import { FlowLedgerError } from "./receipt-ledger.js";
+import type { FlowTask } from "./task-producer.js";
 import type { FlowExecutionEvidence, FlowExecutionIdentity } from "./wait-producers.js";
+
+export { type FleetOwner, fleetBinding } from "./fleet-binding.js";
 
 export const SUBAGENT_WAIT_SOURCE = "jouzu:subagent-wait-source";
 export interface SubagentWaitSourceRequest {
@@ -42,6 +46,7 @@ export function subagentWaitEvidence(identity: FlowExecutionIdentity, run: Agent
 export function createSubagentWaitExtension(options: {
 	ingress(): PiSessionFlowIngress;
 	enabled(): boolean;
+	tasks?(): FlowTask[];
 	onError(error: unknown): void;
 }): InlineExtension & {
 	attach(attachment: PiFlowAttachment, sessionManager: SessionManager): void;
@@ -50,6 +55,35 @@ export function createSubagentWaitExtension(options: {
 	let events: ExtensionAPI["events"] | undefined;
 	let attached: PiFlowAttachment | undefined;
 	let registration: ReturnType<PiFlowAttachment["waitProducers"]["register"]> | undefined;
+	let disconnect: (() => void) | undefined;
+	async function bind(work: { id: string; revision: number }, id: string) {
+		const source = registration,
+			attachment = attached;
+		if (!source || !attachment)
+			throw new FlowLedgerError("stale", "Subagent wait source detached before registration.");
+		try {
+			const bound = await source.bind({ workId: work.id, handle: id, execution: id }, work.revision);
+			await bound.flush();
+		} catch (error) {
+			// A concurrent or restored subscription is reusable only for the same durable receipt.
+			if (
+				!(error instanceof FlowLedgerError) ||
+				!["identity", "capacity"].includes(error.code) ||
+				!(await source.probeExecution(id))
+			)
+				throw error;
+			const { executions } = await attachment.waits.authoritySnapshot();
+			if (
+				!executions.some(
+					(item) =>
+						item.producer === "subagent" && item.execution === id && item.handle === id && item.workId === work.id,
+				)
+			)
+				throw error;
+		}
+		if (source !== registration)
+			throw new FlowLedgerError("stale", "Subagent wait source changed during registration.");
+	}
 	const calls = new Map<string, { attachment: PiFlowAttachment; work: { id: string; revision: number } }>();
 	return {
 		name: "jouzu-subagent-waits",
@@ -87,14 +121,7 @@ export function createSubagentWaitExtension(options: {
 					const result = JSON.parse(text?.type === "text" ? text.text : "null") as { id?: unknown } | null;
 					if (!result || typeof result.id !== "string")
 						throw new FlowLedgerError("schema", "Subagent launch returned no run identity.");
-					const bound = await registration?.bind(
-						{ workId: captured.work.id, handle: result.id, execution: result.id },
-						captured.work.revision,
-					);
-					if (!bound) throw new FlowLedgerError("stale", "Subagent wait source detached before registration.");
-					await bound.flush();
-					if (captured.attachment !== attached)
-						throw new FlowLedgerError("stale", "Subagent wait source changed during registration.");
+					await bind(captured.work, result.id);
 					const waitDependency = { producer: "subagent", handle: result.id, execution: result.id, until: "terminal" };
 					return {
 						content: [...event.content, { type: "text" as const, text: JSON.stringify({ waitDependency }) }],
@@ -119,6 +146,7 @@ export function createSubagentWaitExtension(options: {
 			});
 		},
 		attach(attachment, sessionManager) {
+			disconnect?.();
 			calls.clear();
 			attached = undefined;
 			registration = undefined;
@@ -162,8 +190,11 @@ export function createSubagentWaitExtension(options: {
 				options.onError,
 			);
 			attached = attachment;
+			if (typeof events.on === "function") disconnect = attachFleetBinding(events, attachment, options, bind);
 		},
 		async detach() {
+			disconnect?.();
+			disconnect = undefined;
 			const previous = registration;
 			registration = undefined;
 			attached = undefined;

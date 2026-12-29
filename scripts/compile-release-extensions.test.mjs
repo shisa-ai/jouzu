@@ -50,6 +50,14 @@ function fixturePackage(cli, name, packageJson, files) {
 	return root;
 }
 
+test("the workflow adapter refuses an unpinned multiloop entry before bundling", async (t) => {
+	const cli = mkdtempSync(join(tmpdir(), "jouzu-workflow-build-"));
+	t.after(() => rmSync(cli, { recursive: true, force: true }));
+	fixturePackage(cli, "pi-multiloop", {}, { "index.ts": "export default function () {}\n" });
+	const manifest = { packages: [{ name: "pi-multiloop", extensions: ["index.ts"] }] };
+	await assert.rejects(compileReleaseExtensions(cli, { manifest, build: assert.fail }), /pinned transform/);
+});
+
 test("only TypeScript entrypoints of package records get a compiled sibling", () => {
 	assert.equal(compiledExtensionResource("src/index.ts"), "src/index.jouzu.mts");
 	assert.equal(compiledExtensionResource("dist/extension.js"), undefined);

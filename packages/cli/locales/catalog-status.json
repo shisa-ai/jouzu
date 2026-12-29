@@ -3,8 +3,8 @@
   "sourceLocale": "en",
   "locales": {
     "en": {
-      "sourceVersion": "0.3.0",
-      "sourceDigest": "a1b4fd37f53945d7c12dbf6db6d601bf8c8e207fbb9e795529ddf23ec63b45ee",
+      "sourceVersion": "0.3.1",
+      "sourceDigest": "64d2b8f53c7d1dce9330e43d8e22b0155880464320398907ef440a912b9db55c",
       "reviewed": true
     },
     "ja": {

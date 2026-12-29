@@ -5,7 +5,8 @@
 | Surface | Entry |
 | --- | --- |
 | Models | `/model`, `Ctrl+L` |
-| Workflow definitions/runs | `/workflow`; definitions stay above Runs, including while children are active |
+| Agents, recipes and runs | `/workflow`; `/workflow test compare` uses a fixture |
+| Fleet | `/fleet NAME [--task ID] ASSIGNMENT`; confirm before sending files |
 | Language/account/context/dashboard/catalog settings | `/language` or `/catalogs`; one scrollable Settings pane |
 | Runtime settings/theme/cache warming | `/settings` |
 | Running/installed version | `/about` |
@@ -22,7 +23,7 @@
 | Flagged external content | `/textguard` |
 | Sandbox access (`JOUZU_SANDBOX=project`) | `/mode` sets behavior for access outside the project: `ask`, `auto` or `deny`. `ask` and `deny` are saved for the project. `/permissions` lists and removes access you allowed. |
 
-Tab/Shift+Tab switch Palette sections; Esc cancels or closes. Page Up/Page Down scrolls overflowing content; position indicators show more above or below. Slash commands are user actions, not shell commands.
+Tab/Shift+Tab switch Palette sections. Esc cancels or closes. Page Up/Page Down scroll. Slash commands are user actions, not shell commands.
 
 ## Assistant tools
 
@@ -43,7 +44,7 @@ Use the session's declarations and existing skills for argument details:
 | Web search/rendering | `tff-search_web`, `tff-fetch_url` |
 | Deferred tools | `tool_search`, then call the discovered tool |
 
-Only the user changes role models/enables disabled children. Workflow saves apply concurrency/writer policy live; external `agents.json` edits apply when a parent attaches. Role edits affect future launches; resume retains saved definitions (`same` model/thinking follows the main session). `/workflow off` stops children/cancels queued work but does not undo files. Working directories are not sandboxes.
+Only users change role models or enable children. Workflow applies concurrency/writer policy live; external `agents.json` edits apply on attach. Resume uses saved roles (`same` follows main). `/workflow off` stops children and queued work without undoing edits. Working directories are not sandboxes.
 
 ## Flow recovery
 

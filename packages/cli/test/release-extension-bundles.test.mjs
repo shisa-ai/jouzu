@@ -38,7 +38,7 @@ function registeredSurface(extension) {
 	};
 }
 
-test("each bundled TypeScript release extension registers the same surface as its source entry", async () => {
+test("bundled TypeScript release extensions match source plus the explicit workflow setup contract", async () => {
 	const root = mkdtempSync(join(tmpdir(), "jouzu-release-bundles-"));
 	const previous = {
 		cwd: process.cwd(),
@@ -68,9 +68,22 @@ test("each bundled TypeScript release extension registers the same surface as it
 			assert.deepEqual(fromSource.errors, [], source);
 			assert.deepEqual(fromBundle.errors, [], entry.path);
 			assert.equal(fromBundle.extensions.length, 1, entry.path);
+			const expected = registeredSurface(fromSource.extensions[0]);
+			if (entry.packageName === "pi-multiloop") {
+				// The release adapter binds one setup ID to a user-approved proposal. Pin the
+				// exact additions independently of the transformation used in the build.
+				for (const event of ["input", "message_end", "session_start", "session_shutdown", "session_tree"])
+					expected.handlers[event]++;
+				const start = expected.tools.find((tool) => tool.name === "multiloop_start");
+				assert.equal(Object.hasOwn(start.parameters.properties, "workflowSetup"), false);
+				start.parameters.properties.workflowSetup = {
+					type: "string",
+					description: "Only for a workflow proposal: copy its setup ID after user approval.",
+				};
+			}
 			assert.deepEqual(
 				registeredSurface(fromBundle.extensions[0]),
-				registeredSurface(fromSource.extensions[0]),
+				expected,
 				`${entry.packageName}: the bundle registers a different surface than ${source}`,
 			);
 		}

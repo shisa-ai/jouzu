@@ -120,7 +120,12 @@ export function createFlowControlRuntime(options: FlowControlRuntimeOptions): Fl
 		agentDir: options.agentDir,
 		workerScheduleStore: options.workerScheduleStore,
 	});
-	const subagents = createSubagentWaitExtension({ ingress, enabled, onError: options.onError });
+	const subagents = createSubagentWaitExtension({
+		ingress,
+		enabled,
+		tasks: () => tasks.inventory(),
+		onError: options.onError,
+	});
 	const waitTools = createFlowWaitExtension({
 		attachment: () => ingress().branch().attachment,
 		currentWork: () => ingress().branch().workContext.current(),

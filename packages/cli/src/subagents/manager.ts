@@ -5,6 +5,7 @@ import {
 	closeSync,
 	existsSync,
 	lstatSync,
+	mkdirSync,
 	openSync,
 	readdirSync,
 	readFileSync,
@@ -44,7 +45,7 @@ export interface AgentRun {
 	sideBranchId?: string;
 	sideDestination?: string;
 	sideReference?: { entryId: string | null; capturedAt: string; truncated: boolean };
-	purpose?: "side-conversation";
+	purpose?: WorkerLaunch["purpose"];
 	id: string;
 	completion?: Omit<NotificationRecord, "id">;
 	parentSessionId: string;
@@ -69,6 +70,8 @@ export interface AgentRun {
 	currentTool?: string;
 	limits?: { contextWindow: number; maxTokens: number; compactAboveTokens?: number };
 	result?: string;
+	/** Evidence received before exit, not proof of successful completion. */
+	fleetReceipt?: { status: "completed" | "failed" | "cancelled"; text: string };
 	usage: RunUsage;
 }
 export interface WorkerHandle {
@@ -138,6 +141,7 @@ function killTree(child: ChildProcess): Promise<void> {
 	});
 }
 export const processWorker: WorkerFactory = (launch, emit, onExit, catalog = defaultCatalog()) => {
+	if (launch.purpose === "fleet") throw new Error("Fleet requires a dedicated worker factory.");
 	const child = fork(new URL("./worker.js", import.meta.url), [], {
 		cwd: launch.cwd,
 		env: workerEnvironment(),
@@ -222,7 +226,7 @@ function ownedJson(path: string): AgentRun {
 	const run = JSON.parse(readFileSync(path, "utf8")) as AgentRun;
 	parseAgentConfig({ schemaVersion: 1, maxConcurrent: 1, roles: [run.role] });
 	if (
-		(run.purpose !== undefined && run.purpose !== "side-conversation") ||
+		(run.purpose !== undefined && run.purpose !== "side-conversation" && run.purpose !== "fleet") ||
 		!run.model ||
 		typeof run.model.id !== "string" ||
 		typeof run.model.provider !== "string" ||
@@ -254,7 +258,7 @@ function ownedJson(path: string): AgentRun {
 export class SubagentManager {
 	private readonly root: string;
 	private readonly runs = new Map<string, AgentRun>();
-	private readonly pending = new Map<string, WorkerLaunch>();
+	private readonly pending = new Map<string, { launch: WorkerLaunch; factory: WorkerFactory }>();
 	private readonly workers = new Map<string, WorkerHandle>();
 	private readonly cooldowns = new Map<string, number>();
 	deferProvider(provider: string, until: number): void {
@@ -433,12 +437,34 @@ export class SubagentManager {
 		return readSessionTrace(run.sessionFile, options, this.catalog);
 	}
 	launch(launch: Omit<WorkerLaunch, "directory">, parentEntryId?: string, previousRunId?: string): AgentRun {
-		this.acquireOwner();
+		if (launch.purpose === "fleet") throw new Error("Use launchFleet for Fleet runs.");
 		if (!launch.task.trim() || launch.task.length > 32_000)
 			throw new Error(this.msg(CatalogMessageId.subagentTaskLength));
+		return this.enqueue(randomUUID(), launch, this.factory, parentEntryId, previousRunId);
+	}
+	launchFleet(id: string, launch: Omit<WorkerLaunch, "directory" | "purpose">, factory: WorkerFactory): AgentRun {
+		if (typeof id !== "string" || !/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(id))
+			throw new Error("Invalid Fleet run UUID.");
+		if (typeof factory !== "function" || factory === processWorker)
+			throw new Error("Fleet requires a dedicated worker factory.");
+		if (launch.context || launch.parentContextFile || launch.sideContext || launch.sessionFile)
+			throw new Error("Fleet requires fresh input without session context.");
+		if (!launch.task.trim() || Buffer.byteLength(launch.task) > 256 * 1024)
+			throw new Error("Fleet input must contain text and fit within 256 KiB.");
+		return this.enqueue(id, { ...launch, purpose: "fleet" }, factory);
+	}
+	private enqueue(
+		id: string,
+		launch: Omit<WorkerLaunch, "directory">,
+		factory: WorkerFactory,
+		parentEntryId?: string,
+		previousRunId?: string,
+	): AgentRun {
+		this.acquireOwner();
 		if (launch.role.placement === "main") throw new Error(this.msg(CatalogMessageId.subagentChildPlacementRequired));
 		if (this.pending.size >= 32) throw new Error(this.msg(CatalogMessageId.subagentQueueFull));
-		const id = randomUUID();
+		const fleet = launch.purpose === "fleet";
+		if (this.runs.has(id)) throw new Error("Agent run ID already exists.");
 		const now = new Date().toISOString();
 		const run: AgentRun = {
 			id,
@@ -471,7 +497,7 @@ export class SubagentManager {
 					: launch.model.contextWindow - SettingsManager.inMemory().getCompactionSettings(launch.model).reserveTokens,
 			},
 			cwd: realpathSync(launch.cwd),
-			task: launch.task,
+			task: fleet ? `Fleet ${digest(launch.task)}` : launch.task,
 			status: "queued",
 			createdAt: now,
 			updatedAt: now,
@@ -509,7 +535,7 @@ export class SubagentManager {
 					[...this.runs.values()].some(
 						(other) =>
 							isActiveRun(other) &&
-							(other.sessionFile === sessionFile || this.pending.get(other.id)?.sessionFile === sessionFile),
+							(other.sessionFile === sessionFile || this.pending.get(other.id)?.launch.sessionFile === sessionFile),
 					)
 				)
 					throw new Error(this.msg(CatalogMessageId.subagentChildFollowUpActive));
@@ -518,8 +544,10 @@ export class SubagentManager {
 			}
 		}
 		run.sessionFile = sessionFile;
-		if (run.role.judging) run.review = { candidate: captureReviewCandidate(run.cwd), status: "pending" };
-		ensurePrivateDirectory(this.root, this.directory(id));
+		if (!fleet && run.role.judging) run.review = { candidate: captureReviewCandidate(run.cwd), status: "pending" };
+		// A manager constructed before another owner ran may not have loaded its records.
+		if (fleet) mkdirSync(this.directory(id), { mode: 0o700 });
+		else ensurePrivateDirectory(this.root, this.directory(id));
 		if (!previousRunId && launch.context) {
 			const { entries, ...context } = structuredClone(launch.context);
 			run.context = context;
@@ -535,11 +563,11 @@ export class SubagentManager {
 			}
 		}
 		this.persist(run);
-		this.event(run, { type: "task", text: launch.task, roleRevision: run.roleRevision });
+		this.event(run, { type: "task", text: run.task, roleRevision: run.roleRevision });
 		this.runs.set(id, run);
-		this.pending.set(id, {
+		const workerLaunch: WorkerLaunch = {
 			...launch,
-			role: structuredClone(run.role),
+			role: structuredClone(fleet ? { ...run.role, tools: [] } : run.role),
 			model: structuredClone(launch.model),
 			auth: structuredClone(launch.auth),
 			// Snapshot the role's language contract at launch. A parent-side change
@@ -559,7 +587,8 @@ export class SubagentManager {
 					: undefined,
 			directory: sessionFile ? dirname(sessionFile) : this.directory(id),
 			sessionFile,
-		});
+		};
+		this.pending.set(id, { launch: workerLaunch, factory });
 		this.pump();
 		this.changed();
 		return this.get(id);
@@ -579,7 +608,7 @@ export class SubagentManager {
 		if (this.pumping || this.disposed) return;
 		this.pumping = true;
 		try {
-			for (const [id, launch] of this.pending) {
+			for (const [id, { launch, factory }] of this.pending) {
 				if (this.workers.size >= this.maxConcurrent) break;
 				const run = this.runs.get(id);
 				if (!run) continue;
@@ -619,15 +648,18 @@ export class SubagentManager {
 				}
 				if (lock) this.releases.set(id, lock);
 				this.pending.delete(id);
-				run.status = "starting";
+				// Fleet workers have no session transcript and never send ready.
+				run.status = run.purpose === "fleet" ? "running" : "starting";
 				this.persist(run);
 				try {
-					const handle = this.factory(
+					const handle = factory(
 						{ ...launch, cooldownUntil: this.cooldowns.get(run.model.provider) },
 						(event) => this.receive(id, event),
 						(ok) => this.exited(id, ok),
 						this.catalog,
 					);
+					// An in-process factory may already have called exit before returning.
+					if (!isActiveRun(run)) continue;
 					this.workers.set(id, handle);
 					this.timers.set(
 						id,
@@ -651,6 +683,8 @@ export class SubagentManager {
 	private receive(id: string, event: WorkerEvent): void {
 		const run = this.runs.get(id);
 		if (!run || !isActiveRun(run)) return;
+		if (run.purpose === "fleet" && (this.results.has(id) || (event.type !== "usage" && event.type !== "result")))
+			return;
 		try {
 			if (event.type === "ready") {
 				run.status = "running";
@@ -667,7 +701,10 @@ export class SubagentManager {
 			}
 			if (event.type === "activity") run.currentTool = event.tool;
 			if (event.type === "usage") addWorkerUsage(run.usage, event);
-			if (event.type === "result") this.results.set(id, event);
+			if (event.type === "result") {
+				this.results.set(id, event);
+				if (run.purpose === "fleet") run.fleetReceipt = { status: event.status, text: event.text };
+			}
 			this.event(run, event);
 			this.persist(run);
 			this.changed();
@@ -690,6 +727,7 @@ export class SubagentManager {
 			run.result = this.releaseError.message;
 		} else if (isActiveRun(run)) {
 			run.status = success && result ? result.status : "failed";
+			if (success && result) delete run.fleetReceipt;
 			run.result =
 				success && result
 					? result.text
@@ -698,7 +736,7 @@ export class SubagentManager {
 		this.finalize(run);
 	}
 	private finalize(run: AgentRun): void {
-		const limitation = parseLanguageLimitation(run.result);
+		const limitation = run.purpose !== "fleet" && parseLanguageLimitation(run.result);
 		if (limitation) {
 			const notice = `The child reported a language limitation (contract ${limitation.contractId}): ${limitation.detail}`;
 			if (!run.result?.includes(notice)) run.result = [notice, run.result].filter(Boolean).join("\n");
@@ -721,7 +759,8 @@ export class SubagentManager {
 				run.result = `Review candidate ${run.review.status}; this result does not establish the final workspace state.\n${run.result ?? ""}`;
 		}
 		run.currentTool = undefined;
-		if (!run.purpose) run.completion ??= { revision: randomUUID(), handled: false };
+		if (run.purpose !== "side-conversation")
+			run.completion ??= { revision: randomUUID(), handled: run.purpose === "fleet" };
 		try {
 			this.persist(run);
 			this.event(run, { type: "terminal", status: run.status });
@@ -734,7 +773,7 @@ export class SubagentManager {
 	}
 	steer(id: string, text: string): string {
 		this.acquireOwner();
-		this.get(id);
+		if (this.get(id).purpose === "fleet") throw new Error(this.msg(CatalogMessageId.subagentRunNotFoundInSession));
 		if (!text.trim() || text.length > 16_000) throw new Error(this.msg(CatalogMessageId.subagentMessageLength));
 		const worker = this.workers.get(id);
 		if (!worker) throw new Error(this.msg(CatalogMessageId.subagentNotRunningUseResume));
@@ -762,6 +801,7 @@ export class SubagentManager {
 		if (worker) {
 			try {
 				await worker.stop();
+				if (run.purpose === "fleet" && this.workers.has(id)) this.exited(id, false);
 			} catch (error) {
 				// Keep a failed stop visible and retryable if the child has not exited.
 				if (this.workers.has(id)) {
@@ -778,9 +818,10 @@ export class SubagentManager {
 	}
 	async stopAll(reason: string, delegatedOnly = false): Promise<void> {
 		// Clear the entire queue before stopping any worker: completion pumps pending work.
-		const pending = [...this.pending.keys()].filter((id) => !delegatedOnly || !this.runs.get(id)?.purpose);
+		const included = (id: string) => !delegatedOnly || this.runs.get(id)?.purpose !== "side-conversation";
+		const pending = [...this.pending.keys()].filter(included);
 		for (const id of pending) this.pending.delete(id);
-		const ids = [...pending, ...[...this.workers.keys()].filter((id) => !delegatedOnly || !this.runs.get(id)?.purpose)];
+		const ids = [...pending, ...[...this.workers.keys()].filter(included)];
 		const results = await Promise.allSettled(ids.map((id) => this.stop(id, reason)));
 		if (results.some((result) => result.status === "rejected"))
 			throw new Error(this.msg(CatalogMessageId.subagentStopIncomplete));
@@ -797,6 +838,10 @@ export class SubagentManager {
 			if (!run) continue;
 			run.status = "interrupted";
 			run.result = "Parent session closed before this agent started.";
+			if (run.purpose === "fleet") {
+				this.finalize(run);
+				continue;
+			}
 			if (!run.purpose) run.completion ??= { revision: randomUUID(), handled: false };
 			try {
 				this.persist(run);
@@ -810,6 +855,9 @@ export class SubagentManager {
 			run.result = "Parent session closed. Inspect changes before resuming.";
 		}
 		await Promise.allSettled([...this.workers.values()].map((worker) => worker.stop()));
+		for (const id of this.workers.keys()) {
+			if (this.runs.get(id)?.purpose === "fleet") this.exited(id, false);
+		}
 		for (const timer of this.timers.values()) clearTimeout(timer);
 		this.releaseHeld(this.releaseOwner);
 		this.releaseOwner = undefined;

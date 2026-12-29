@@ -72,6 +72,7 @@ export interface JouzuOptions {
 export type ParsedCommand =
 	| { kind: "pi"; options: JouzuOptions; args: string[] }
 	| { kind: "acp"; options: JouzuOptions }
+	| { kind: "workflow"; options: JouzuOptions; args: string[] }
 	| { kind: "doctor"; options: JouzuOptions; json: boolean }
 	| { kind: "version"; options: JouzuOptions }
 	| { kind: "help"; options: JouzuOptions }
@@ -387,6 +388,8 @@ export function parseJouzuArgs(args: string[]): ParsedCommand {
 	}
 	if (command === "profile") return parseProfileCommand(options, rest);
 	if (command === "profile-migration") return parseProfileMigrationCommand(options, rest);
+	if (command === "workflow" && ["eval", "replay", "test", "--help"].includes(rest[0]))
+		return { kind: "workflow", options, args: rest };
 	if (command === "catalog") return parseCatalogCommand(options, rest);
 	if (command === "keybindings") return parseKeybindingsCommand(options, rest);
 	if (command === "self-update") return parseSelfUpdateCommand(options, rest);

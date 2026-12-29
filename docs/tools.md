@@ -118,6 +118,8 @@ Send `/cua-pause` to unregister `jouzu_cua` without discarding the session grant
 | `/goal stop [lane/run-tag]` | Stop a goal |
 | `/goal resume [lane/run-tag]` | Resume a goal |
 | `/multiloop` | Show all loops |
+| `/goal --workflow NAME OBJECTIVE` | Start a goal with one [Fleet assignment](fleet.md#goals-and-loops) |
+| `/multiloop --workflow NAME SEED` | Include an assignment in the loop setup proposal |
 
 - Without a target, pause and stop act on the attached goal, or the only matching one.
 - Resume picks the only saved goal directly. With more than one goal, the agent uses the conversation and saved goals to find the one you mean.

@@ -8,6 +8,7 @@ import {
 	catalogText,
 	defaultCatalog,
 } from "./cli-messages.js";
+import { FleetPalette, type FleetPaletteService } from "./fleet/palette.js";
 import { formatEffectiveKeybinding, formatEffectiveKeyPair } from "./keybinding-hints.js";
 import type { CatalogBundle } from "./locale-catalog.js";
 import {
@@ -56,7 +57,7 @@ function required<T>(value: T | undefined): T {
 	return value;
 }
 
-type Mode = "browse" | "role" | "models" | "text" | "task" | "run" | "output" | "confirm" | "limit";
+type Mode = "fleet" | "browse" | "role" | "models" | "text" | "task" | "run" | "output" | "confirm" | "limit";
 /**
  * The title suffix for each form stage, as a catalog ID. The text stage names
  * the field it is editing in render, so it has no entry here. `browse` carries
@@ -143,7 +144,8 @@ export class WorkflowComponent implements PaletteComponent, Focusable {
 	private taskAction: "launch" | "steer" | "resume" = "launch";
 	private modelSearch = makeInput("");
 	private editor?: Editor;
-	private textReturn: "role" | "task" = "role";
+	private textReturn: "role" | "task" | "fleet" = "role";
+	private readonly fleet?: FleetPalette;
 	private textCommit?: (text: string) => void;
 	private outputOffset = 0;
 	private outputHistory: number[] = [];
@@ -167,7 +169,7 @@ export class WorkflowComponent implements PaletteComponent, Focusable {
 	private listedRowKeys: string[] = [];
 	constructor(
 		private readonly context: PaletteComponentContext,
-		private readonly service: WorkflowService,
+		private readonly service: WorkflowService & { fleet?: FleetPaletteService },
 		initialRoute: PaletteRoute = { view: "workflow" },
 	) {
 		// `/workflow` lands on live work while children are queued or running, and on
@@ -181,6 +183,20 @@ export class WorkflowComponent implements PaletteComponent, Focusable {
 		// A caller without a resolved catalog (a unit test, for example) renders
 		// English rather than a second copy of the text.
 		this.catalog = context.catalog ?? defaultCatalog();
+		if (service.fleet)
+			this.fleet = new FleetPalette(service.fleet, this.catalog, {
+				show: () => this.setMode("fleet"),
+				browse: (id, message) => {
+					this.returnToBrowse(`row:${id}`);
+					this.message = message ?? "";
+				},
+				edit: (text, commit) => this.openText(undefined, text, "fleet", commit),
+				confirm: (label, action) => {
+					this.confirmation = { label, action, back: "fleet" };
+					this.setMode("confirm");
+				},
+				perform: (label, action) => void this.perform(label, action),
+			});
 		this.unsubscribe = service.subscribe(() => {
 			if (this.closed) return;
 			if (this.mode === "browse") {
@@ -219,6 +235,8 @@ export class WorkflowComponent implements PaletteComponent, Focusable {
 	}
 	/** The title suffix for the current stage, or an empty string for browse. */
 	private stageSuffix(): string {
+		if (this.mode === "fleet" || (this.mode === "text" && this.textReturn === "fleet"))
+			return ` · ${required(this.fleet?.page).title}`;
 		const id =
 			this.mode === "text"
 				? this.textReturn === "task"
@@ -345,21 +363,27 @@ export class WorkflowComponent implements PaletteComponent, Focusable {
 		const index = rows.findIndex((row) => this.rowKey(row) === key);
 		this.selected = Math.max(index, 0);
 	}
-	private async perform(label: CatalogMessageRef, action: () => Promise<void>): Promise<void> {
+	private async perform(
+		label: CatalogMessageRef | string,
+		action: () => Promise<void> | Promise<string>,
+	): Promise<void> {
 		if (this.busy) return;
 		this.busy = true;
-		const labelText = catalogMessageText(this.catalog, label);
+		if (typeof label === "string") this.resetViewport();
+		const labelText = typeof label === "string" ? label : catalogMessageText(this.catalog, label);
 		this.message = this.msg(CatalogMessageId.workflowMessageRunning, { label: labelText });
 		this.context.tui.requestRender();
 		try {
-			await action();
-			this.message = this.msg(CatalogMessageId.workflowMessageComplete, { label: labelText });
+			const result = await action();
+			this.message =
+				typeof result === "string" ? result : this.msg(CatalogMessageId.workflowMessageComplete, { label: labelText });
 			this.messageLevel = "info";
 		} catch (error) {
 			this.message = sanitizeTerminalText(this.errorText(error, CatalogMessageId.workflowMessageOperationFailedRetry));
 			this.messageLevel = "error";
 		} finally {
 			this.busy = false;
+			if (typeof label === "string") this.resetViewport();
 			if (!this.closed) this.context.tui.requestRender();
 		}
 	}
@@ -442,9 +466,9 @@ export class WorkflowComponent implements PaletteComponent, Focusable {
 		this.messageLevel = "info";
 	}
 	private openText(
-		title: CatalogMessageRef,
+		title: CatalogMessageRef | undefined,
 		text: string,
-		back: "role" | "task",
+		back: "role" | "task" | "fleet",
 		commit: (text: string) => void,
 	): void {
 		const identity = (value: string) => value;
@@ -464,7 +488,7 @@ export class WorkflowComponent implements PaletteComponent, Focusable {
 		this.textReturn = back;
 		this.textCommit = commit;
 		this.setMode("text");
-		this.message = catalogMessageText(this.catalog, title);
+		this.message = title ? catalogMessageText(this.catalog, title) : "";
 		this.messageLevel = "info";
 	}
 	private toggleSubagents(): void {
@@ -502,6 +526,7 @@ export class WorkflowComponent implements PaletteComponent, Focusable {
 		return run;
 	}
 	private rows(): Row[] {
+		if (this.mode === "fleet") return required(this.fleet?.page).rows;
 		if (this.mode === "browse") {
 			const snapshot = this.service.roles();
 			const roles = snapshot.config.roles;
@@ -545,6 +570,7 @@ export class WorkflowComponent implements PaletteComponent, Focusable {
 					),
 					choice: () => this.toggleWorkspaceWriters(),
 				},
+				...(this.fleet?.recipes() ?? []),
 				...roles.map((role, index) => ({
 					kind: "role" as const,
 					refId: role.id,
@@ -573,6 +599,7 @@ export class WorkflowComponent implements PaletteComponent, Focusable {
 						: {}),
 					run: () => this.edit(),
 				},
+				...(this.fleet?.groups() ?? []),
 				...runs.map((run, index) => ({
 					kind: "run" as const,
 					refId: run.id,
@@ -913,7 +940,8 @@ export class WorkflowComponent implements PaletteComponent, Focusable {
 		try {
 			if (this.mode === "text") {
 				if (key.matches(data, "tui.select.cancel")) {
-					this.textCommit?.(required(this.editor).getText());
+					const editor = required(this.editor);
+					this.textCommit?.(this.textReturn === "fleet" ? editor.getExpandedText() : editor.getText());
 					this.editor = undefined;
 					this.setMode(this.textReturn);
 					if (this.textReturn === "role") this.selected = 9;
@@ -923,6 +951,7 @@ export class WorkflowComponent implements PaletteComponent, Focusable {
 			}
 			if (key.matches(data, "tui.select.cancel")) {
 				if (this.mode === "browse") this.context.close();
+				else if (this.mode === "fleet") required(this.fleet?.page).back();
 				else if (this.mode === "models") {
 					this.setMode("role");
 					this.selected = 2;
@@ -1116,18 +1145,23 @@ export class WorkflowComponent implements PaletteComponent, Focusable {
 			if (this.mode === "text") {
 				lines.push(
 					heading(
-						this.textReturn === "task"
-							? this.msg(CatalogMessageId.workflowRowAssignment)
-							: this.msg(CatalogMessageId.workflowRowInstructions),
+						this.textReturn === "fleet"
+							? required(this.fleet?.page).rows[0].label
+							: this.textReturn === "task"
+								? this.msg(CatalogMessageId.workflowRowAssignment)
+								: this.msg(CatalogMessageId.workflowRowInstructions),
 					),
 				);
 				lines.push(...required(this.editor).render(inner).map(row));
 				selectedLine = Math.max(0, lines.findIndex((line) => line.includes(CURSOR_MARKER)) - headerLines);
-				lines.push(row(styles.apply("palette.hint", this.msg(CatalogMessageId.workflowHintSaveInForm))));
+				if (this.textReturn !== "fleet" || this.fleet?.page?.rows[0].label === "JSON")
+					lines.push(row(styles.apply("palette.hint", this.msg(CatalogMessageId.workflowHintSaveInForm))));
 			} else if (this.mode === "confirm") {
 				lines.push(heading(this.msg(CatalogMessageId.workflowStageConfirm)));
 				lines.push(
-					...wrapTextWithAnsi(sanitizeTerminalText(required(this.confirmation).label), inner)
+					...required(this.confirmation)
+						.label.split("\n")
+						.flatMap((line) => wrapTextWithAnsi(sanitizeTerminalText(line), inner))
 						.map((line) => styles.apply("palette.message.error", line))
 						.map(row),
 				);
@@ -1262,6 +1296,22 @@ export class WorkflowComponent implements PaletteComponent, Focusable {
 						),
 					);
 				}
+				if (this.mode === "fleet" && this.fleet?.page?.details) {
+					lines.push(
+						row(),
+						...this.fleet.page.details
+							.split("\n")
+							.flatMap((line) => wrapTextWithAnsi(sanitizeTerminalText(line), inner))
+							.map(row),
+					);
+				}
+				if (this.mode === "browse" && this.fleet && !rows.some((item) => item.id?.startsWith("group:"))) {
+					lines.push(
+						row(),
+						heading(this.fleet.label("groups")),
+						row(styles.apply("palette.empty", this.fleet.label("empty"))),
+					);
+				}
 				if (!rows.length)
 					lines.push(
 						row(
@@ -1294,8 +1344,15 @@ export class WorkflowComponent implements PaletteComponent, Focusable {
 		const keyBar = renderPaletteKeyBar(this.hints(), inner, theme, styles, Math.max(1, height - 4));
 		while (lines.length > 1 && lines.length + keyBar.length + 2 > height) lines.pop();
 		const messageRole = this.messageLevel === "error" ? "palette.message.error" : "palette.message.info";
-		if (this.message)
-			body.push(...wrapTextWithAnsi(this.message, inner).map((text) => row(styles.apply(messageRole, text))));
+		if (this.message) {
+			const wrapped = this.message
+				.split("\n")
+				.flatMap((line) => wrapTextWithAnsi(sanitizeTerminalText(line), inner))
+				.map((text) => row(styles.apply(messageRole, text)));
+			if (this.fleet && (this.mode === "fleet" || this.mode === "confirm" || this.mode === "browse")) {
+				body.splice(selectedLine, 0, ...wrapped);
+			} else body.push(...wrapped);
+		}
 		const available = Math.max(1, height - lines.length - keyBar.length - 1);
 		let bodyRoom = available;
 		let showIndicator = false;
