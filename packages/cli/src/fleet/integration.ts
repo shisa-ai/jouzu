@@ -204,6 +204,7 @@ export class FleetIntegration implements FleetPaletteService {
 	}
 	runs() {
 		const root = this.root();
+		const { catalog } = this.host;
 		return runIds(root)
 			.map((id) => this.record(id))
 			.sort((a, b) => b.created - a.created)
@@ -211,7 +212,9 @@ export class FleetIntegration implements FleetPaletteService {
 				id: s.id,
 				label: this.msg(s.owner.id === "offline" ? "testLabel" : "groupLabel", { recipe: s.recipe.name, task: s.task }),
 				status: this.msg("runStatus", { status: s.status, count: s.attempts.length }),
-				details: describeRun(s, this.host.catalog, true),
+				get details() {
+					return describeRun(s, catalog, true);
+				},
 				actions: this.actions(s),
 			}));
 	}

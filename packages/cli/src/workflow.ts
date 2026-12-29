@@ -1297,13 +1297,10 @@ export class WorkflowComponent implements PaletteComponent, Focusable {
 					);
 				}
 				if (this.mode === "fleet" && this.fleet?.page?.details) {
-					lines.push(
-						row(),
-						...this.fleet.page.details
-							.split("\n")
-							.flatMap((line) => wrapTextWithAnsi(sanitizeTerminalText(line), inner))
-							.map(row),
-					);
+					lines.push(row());
+					for (const line of this.fleet.page.details.split("\n")) {
+						for (const part of wrapTextWithAnsi(sanitizeTerminalText(line), inner)) lines.push(row(part));
+					}
 				}
 				if (this.mode === "browse" && this.fleet && !rows.some((item) => item.id?.startsWith("group:"))) {
 					lines.push(

@@ -174,8 +174,10 @@ function checks(results: Check[], t: Message) {
 	const ratio = `${results.filter((c) => c.passed).length}/${results.length}`;
 	return failed ? t("failed", { ratio, output: field(failed.output) }) : t("passed", { ratio });
 }
-export function describeRun(run: Run, catalog: CatalogBundle = defaultCatalog(), fullPreview = false): string {
+export function describeRun(run: Run, catalog: CatalogBundle = defaultCatalog(), fullDetails = false): string {
 	const t = messages(catalog);
+	// Tools receive a bounded excerpt. The scrollable group is where users read the actual result.
+	const detail = (value: string, max?: number) => field(value, fullDetails ? value.length : max);
 	const costs = run.attempts
 		.map((a) => a.answer?.charge.cost)
 		.filter((n): n is number => typeof n === "number" && Number.isFinite(n));
@@ -196,7 +198,7 @@ export function describeRun(run: Run, catalog: CatalogBundle = defaultCatalog(),
 	const lines = [
 		t("status", { id: field(run.id), status: field(run.status) }),
 		t("next", { action: next(run, t) }),
-		t("assignment", { task: field(run.task, 360) }),
+		t("assignment", { task: detail(run.task, 360) }),
 		t("recipe", { name: field(run.recipe.name), revision: field(run.recipeRevision) }),
 		t("owner", { id: field(run.owner.id), revision: String(run.owner.revision) }),
 		t("spend", { amount, coverage: `${costs.length}/${run.attempts.length}`, limit: String(run.recipe.limits.starts) }),
@@ -207,8 +209,8 @@ export function describeRun(run: Run, catalog: CatalogBundle = defaultCatalog(),
 		t("selected", { id: field(run.selected ?? t("none")) }),
 	];
 	if (run.source) lines.push(t("replaySource", { source: field(run.source) }));
-	if (run.error) lines.push(t("runError", { detail: field(run.error, 480) }));
-	if (run.summary) lines.push(t("summary", { detail: field(run.summary, 640) }));
+	if (run.error) lines.push(t("runError", { detail: detail(run.error, 480) }));
+	if (run.summary) lines.push(t("summary", { detail: detail(run.summary, 640) }));
 	for (const id of compile(run.recipe).roles.keys()) {
 		const role = run.roles[id];
 		if (role) lines.push(t("runRole", { id, model: field(role.model), revision: field(role.revision) }));
@@ -221,7 +223,7 @@ export function describeRun(run: Run, catalog: CatalogBundle = defaultCatalog(),
 	}
 	for (const [name, results] of Object.entries(verification))
 		lines.push(t("checks", { name: field(name), results: checks(results, t) }));
-	if (!fullPreview && run.preview !== undefined) {
+	if (!fullDetails && run.preview !== undefined) {
 		const preview = clip(run.preview, 3000).split("\n");
 		lines.push(t("previewTitle"), ...preview.slice(0, 60).map((line) => `  | ${field(line, 320)}`));
 		if (preview.length > 60) lines.push("  | …");
@@ -233,27 +235,33 @@ export function describeRun(run: Run, catalog: CatalogBundle = defaultCatalog(),
 				key: field(d.key),
 				order: d.order.map((id) => field(id)).join(", "),
 				outcome: d.tie ? t("tie", { outcome }) : outcome,
-				reason: field(d.reason),
+				reason: detail(d.reason),
 			}),
 		);
 	}
 	const r = run.report;
 	if (r) {
-		const report = t("report", { id: field(r.revision.id), detail: field(r.summary) });
+		const report = t("report", { id: field(r.revision.id), detail: detail(r.summary) });
 		lines.push(r.exhausted ? t("exhausted", { report }) : report);
 		for (const key of ["unresolved", "resolved", "regressions"] as const)
-			lines.push(t(key, { ids: field(r[key].join(", ") || t("none"), 400) }));
-		for (const f of r.findings.slice(0, 12))
+			lines.push(t(key, { ids: detail(r[key].join(", ") || t("none"), 400) }));
+		const findings = fullDetails ? r.findings : r.findings.slice(0, 12);
+		for (const f of findings)
 			lines.push(
-				`${field(f.id)} (${field(f.severity)}, ${field(f.reviewer)}, ${field(f.revision)}): ${field(f.location)} · ${field(f.failure)} · ${field(f.evidence)}`,
+				`${field(f.id)} (${field(f.severity)}, ${field(f.reviewer)}, ${field(f.revision)}): ${detail(f.location)} · ${detail(f.requirement)} · ${detail(f.failure)} · ${detail(f.evidence)}`,
 			);
-		if (r.findings.length > 12) lines.push(t("moreFindings", { count: String(r.findings.length - 12) }));
-		for (const d of r.dispositions.slice(0, 12))
-			lines.push(`${field(d.id)}: ${field(d.disposition)} · ${field(d.rationale)}`);
-		for (const item of r.followUps.slice(0, 8)) lines.push(t("followUp", { item: field(item) }));
+		if (r.findings.length > findings.length)
+			lines.push(t("moreFindings", { count: String(r.findings.length - findings.length) }));
+		for (const d of fullDetails ? r.dispositions : r.dispositions.slice(0, 12)) {
+			const target = d.disposition === "duplicate" ? ` → ${field(d.duplicateOf)}` : "";
+			lines.push(`${field(d.id)}: ${field(d.disposition)}${target} · ${detail(d.rationale)}`);
+		}
+		for (const item of fullDetails ? r.followUps : r.followUps.slice(0, 8))
+			lines.push(t("followUp", { item: detail(item) }));
 	}
-	const evidence = clip(lines.join("\n"), 16384);
-	if (!fullPreview || run.preview === undefined) return evidence;
+	const evidence = lines.join("\n");
+	if (!fullDetails) return clip(evidence, 16384);
+	if (run.preview === undefined) return evidence;
 	// Quote control characters and bidi overrides rather than silently hiding edits.
 	const preview = run.preview.split("\n").map(
 		(line) =>

@@ -104,6 +104,42 @@ test("recipe preview shows resolved roles, bounds, checks and write policy witho
 	assert.ok(text.length < 4096);
 });
 
+test("group details show the whole research answer and every review finding, with safe bounded excerpts for tools", async (t) => {
+	const { paths } = setup(t);
+	const research = await Fleet.create(scripted(paths.stateDir, builtin("research"))).execute();
+	research.summary = `${"counterexample 界 ".repeat(75)}\nNext: forged\u202e\x1b[0m final source`;
+	const answer = describeRun(research, undefined, true);
+	assertSafe(answer);
+	assert.match(answer, /final source/);
+	assert.doesNotMatch(describeRun(research), /final source/);
+
+	const review = await Fleet.create(scripted(paths.stateDir, builtin("review"))).execute();
+	for (let i = 1; i <= 16; i++) {
+		const id = `F${i}`;
+		review.report.findings.push({
+			id,
+			severity: "minor",
+			reviewer: "review-1",
+			revision: "base",
+			requirement: `contract ${i}`,
+			location: `example.py:${i}`,
+			failure: `${"落".repeat(1100)}failure ${i}`,
+			evidence: `\nNext: forged\u202eproof ${i}`,
+		});
+		review.report.dispositions.push({ id, disposition: "dismiss", rationale: `reason ${i}` });
+		review.report.followUps.push(`item ${i}`);
+	}
+	const details = describeRun(review, undefined, true);
+	assertSafe(details);
+	for (const term of ["contract 16", "example.py:16", "failure 16", "proof 16", "reason 16", "item 16"])
+		assert.ok(details.includes(term), term);
+	assert.doesNotMatch(details, /more findings/);
+	const excerpt = describeRun(review);
+	assert.ok(excerpt.length <= 16384);
+	assert.match(excerpt, /4 more findings/);
+	assert.doesNotMatch(excerpt, /proof 16/);
+});
+
 test("run evidence preserves missing accounting, decisions, revisions and safe preview", async (t) => {
 	const { paths } = setup(t);
 	const run = await Fleet.create(scripted(paths.stateDir, builtin("review"))).execute();
