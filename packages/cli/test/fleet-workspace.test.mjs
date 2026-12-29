@@ -72,6 +72,21 @@ test("rejects ambiguous paths, likely credentials and unsupported text", () => {
 	assert.throws(() => validateTree({ a: "", "a/b": "" }));
 });
 
+test("the campaign store is neither project input nor a patch target", (t) => {
+	const cwd = repo(t);
+	writeFileSync(join(cwd, ".multiloop.txt"), "project");
+	const base = snapshot(cwd);
+	mkdirSync(join(cwd, ".multiloop"));
+	const registry = ".multiloop/registry.json";
+	writeFileSync(join(cwd, registry), "private");
+	assert.deepEqual(snapshot(cwd), base);
+	execFileSync("git", ["add", "-f", registry], { cwd });
+	assert.deepEqual(snapshot(cwd), base);
+	assert.equal(base[".multiloop.txt"], "project");
+	for (const path of [registry, ".multiloop", ".multiloop/active/lane/state.json"])
+		assert.throws(() => validateTree({ [path]: "proposed" }), /sensitive/);
+});
+
 test("private copies expose extra drift and refuse reuse", (t) => {
 	const dir = join(temp(t), "copy");
 	const tree = { "a/b": "日本語", ".gitignore": "ignored" };

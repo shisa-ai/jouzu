@@ -32,9 +32,13 @@ const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const sensitive =
 	/^(?:\.git|\.env(?:\..*)?|\.npmrc|\.pypirc|\.netrc|\.ssh|\.aws|\.gnupg|id_(?:rsa|dsa|ed25519|ecdsa).*|.*(?:credentials?|secrets?)(?:\..*)?|.*\.(?:key|pem|p12|pfx|jks))$/i;
 
+// The goal and loop registry belongs to the supervisor, even when Git lists it.
+const campaignState = /^\.multiloop(?:\/|$)/i;
+
 function checkPath(path: string) {
 	const parts = path.split("/");
 	if (
+		campaignState.test(path) ||
 		Buffer.byteLength(path) > 1024 ||
 		parts.length > 64 ||
 		/[\\:\p{Cc}\p{Cs}]/u.test(path) ||
@@ -134,7 +138,7 @@ function capture(cwd: string, paths: Iterable<string>, allowDeleted: boolean): T
 	return tree;
 }
 
-/** Working files only. Excludes Git metadata, ignored untracked files, deletions and empty directories. */
+/** Working files only. Excludes Git and campaign state, ignored untracked files, deletions and empty directories. */
 export function snapshot(cwd: string): Tree {
 	cwd = root(cwd);
 	function git(...args: string[]) {
@@ -151,10 +155,13 @@ export function snapshot(cwd: string): Tree {
 	const paths = new Set<string>();
 	for (const record of git("ls-files", "--stage", "-z").split("\0")) {
 		if (!record) continue;
+		const path = record.slice(record.indexOf("\t") + 1);
+		if (campaignState.test(path)) continue;
 		if (!/^100644 [a-f0-9]+ 0\t/.test(record)) throw new Error("Unsupported Git mode or unresolved merge");
-		paths.add(record.slice(record.indexOf("\t") + 1));
+		paths.add(path);
 	}
-	for (const path of git("ls-files", "--others", "--exclude-standard", "-z").split("\0")) if (path) paths.add(path);
+	for (const path of git("ls-files", "--others", "--exclude-standard", "-z").split("\0"))
+		if (path && !campaignState.test(path)) paths.add(path);
 	return capture(cwd, paths, true);
 }
 

@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { createEventBus } from "@earendil-works/pi-coding-agent";
 import { builtin } from "../dist/fleet/recipe.js";
 import { loadRun } from "../dist/fleet/runtime.js";
 import { sandboxProblem, snapshot } from "../dist/fleet/workspace.js";
+import { createMultiloopControllerExtension } from "../dist/flow-control/multiloop-extension.js";
 import { multiloopWorkBinding } from "../dist/flow-control/multiloop-producer.js";
 import { PiFlowAttachment } from "../dist/flow-control/pi-attachment.js";
 import {
@@ -16,6 +19,7 @@ import {
 	SUBAGENT_WAIT_SOURCE,
 } from "../dist/flow-control/subagent-waits.js";
 import { taskWorkBinding } from "../dist/flow-control/task-producer.js";
+import { inspectReleaseExtensions } from "../dist/release-extensions.js";
 import { createWorkflowIntegration } from "../dist/subagents/integration.js";
 import { digest } from "../dist/subagents/roles.js";
 
@@ -156,6 +160,8 @@ async function fixture(t) {
 	const { waits } = attachment;
 	return {
 		ctx,
+		events,
+		attachment,
 		control,
 		notices,
 		confirmations,
@@ -182,14 +188,14 @@ async function fixture(t) {
 			assert.deepEqual(fleet.runs(), []);
 			assert.deepEqual((await waits.authoritySnapshot()).executions, []);
 		},
-		async verified(owner, campaign = false) {
+		async verified(owner, campaign = false, tokens = 200000) {
 			if (!campaign) assert.match(await finished.promise, / · verified · /);
 			const rows = fleet.runs();
 			assert.equal(rows.length, 1);
 			const [row] = rows;
 			assert.equal(row.status, "verified · 7 starts", row.details);
 			const run = loadRun(join(paths.stateDir, "fleet-sessions", digest(scope.sessionId)), row.id);
-			assert.deepEqual(run.recipe, campaign ? { ...compare, limits: { ...compare.limits, tokens: 200000 } } : compare);
+			assert.deepEqual(run.recipe, campaign ? { ...compare, limits: { ...compare.limits, tokens } } : compare);
 			assert.equal(run.task, assignment.task);
 			assert.equal(run.owner.id, owner.id);
 			assert.equal(run.owner.revision, owner.revision);
@@ -198,6 +204,12 @@ async function fixture(t) {
 			assert.equal(row.actions.includes("Apply"), !campaign);
 			assert.equal(workers, 4);
 			assert.equal(network.mock.callCount(), 7);
+			for (const {
+				arguments: [, init],
+			} of network.mock.calls) {
+				const { inputs } = JSON.parse(JSON.parse(init.body).messages.at(-1).content);
+				for (const { files } of inputs) assert.deepEqual(Object.keys(files).sort(), Object.keys(before).sort());
+			}
 			const ids = new Set(run.attempts.map((a) => a.id));
 			assert.equal(ids.size, 7);
 			const { executions } = await waits.authoritySnapshot();
@@ -275,6 +287,108 @@ test("fleet_run consumes only the approved assignment and exact campaign binding
 	const id = await f.verified(owner, true);
 	await assert.rejects(f.fleet.action(id, "Apply"), /unavailable/);
 });
+
+// Connect the bundled commands to Fleet on one event bus. Simulate the host's
+// admission and setup dialogue, then inspect the actual child requests and bindings.
+for (const command of ["goal", "multiloop"])
+	test(`bundled /${command} --workflow compare binds all seven starts without sending campaign state`, {
+		skip,
+	}, async (t) => {
+		const f = await fixture(t);
+		const { ctx, events, attachment } = f;
+		const { createJiti } = await import(
+			pathToFileURL(createRequire(import.meta.resolve("@earendil-works/pi-coding-agent")).resolve("jiti")).href
+		);
+		const entry = inspectReleaseExtensions().resolvedExtensions.find((e) => e.packageName === "pi-multiloop");
+		assert.match(entry.path, /\.jouzu\.mts$/);
+		const factory = await createJiti(import.meta.url, {
+			moduleCache: false,
+			alias: { "@sinclair/typebox": createRequire(import.meta.url).resolve("typebox") },
+		}).import(entry.path, { default: true });
+		let producer, campaign;
+		const branch = {
+			scope,
+			attachment,
+			controller: {
+				register(value) {
+					producer = value;
+					return { async changed() {}, dispose() {} };
+				},
+			},
+		};
+		const bridge = createMultiloopControllerExtension({
+			ingress: () => ({ branch: () => branch }),
+			onError: assert.fail,
+		});
+		const handlers = new Map(),
+			commands = new Map(),
+			tools = new Map(),
+			prompts = [];
+		const pi = {
+			events,
+			on(name, handler) {
+				if (!handlers.has(name)) handlers.set(name, []);
+				handlers.get(name).push(handler);
+			},
+			registerMessageRenderer() {},
+			appendEntry() {},
+			sendMessage() {},
+			sendUserMessage: (prompt) => prompts.push(prompt),
+			registerTool: (tool) => tools.set(tool.name, tool),
+			registerCommand: (name, value) => commands.set(name, value),
+		};
+		const emit = async (name, data) => {
+			for (const handler of handlers.get(name) ?? []) await handler(data, ctx);
+		};
+		Object.assign(ctx.ui, { setStatus() {}, setWidget() {} });
+		events.on("jouzu:fleet-assignment", (value) => {
+			campaign = value;
+		});
+		bridge.factory(pi);
+		factory(pi);
+		await emit("session_start", {});
+		try {
+			const goal = command === "goal";
+			await commands.get(command).handler(`--workflow compare ${goal ? "--tokens 200k " : ""}${assignment.task}`, ctx);
+			let prompt;
+			if (goal) {
+				const signal = new AbortController().signal;
+				const [intent] = await producer.snapshot(signal);
+				assert.ok(intent.runnable);
+				prompt = (await producer.build(intent, signal)).text;
+			} else {
+				const id = prompts[0].match(/setup ID ([\da-f-]+)/)[1];
+				await emit("message_end", {
+					message: { role: "assistant", stopReason: "stop", content: [{ type: "text", text: `compare ${id}` }] },
+				});
+				await emit("input", { source: "interactive", text: "go" });
+				const params = {
+					workflowSetup: id,
+					lane: "bench",
+					mode: "optimize",
+					verifyCommand: "bench",
+					goal: assignment.task,
+					acceptanceMode: "keep-revert",
+				};
+				prompt = (await tools.get("multiloop_start").execute("start", params, undefined, undefined, ctx)).content[0]
+					.text;
+				assert.match(prompt, /keep-revert/);
+			}
+			const args = JSON.parse(prompt.split("\n").find((line) => line.startsWith('{"recipe"')));
+			assert.deepEqual(args, assignment);
+			const owner = f.waits.boundWork(multiloopWorkBinding(campaign));
+			await f.idle();
+			const result = JSON.parse((await f.tool(args)).content[0].text);
+			assert.equal(result.status, "verified", result.evidence);
+			assert.equal(await f.verified(owner, true, goal ? 200000 : compare.limits.tokens), result.id);
+			assert.equal(campaign.active(), true);
+			if (goal) assert.equal(campaign.remaining(), 200000 - 7 * (19 + 3));
+			await assert.rejects(f.tool(args), /matching, approved/);
+			await assert.rejects(f.fleet.action(result.id, "Apply"), /unavailable/);
+		} finally {
+			await emit("session_shutdown", {});
+		}
+	});
 
 test("an approved campaign still requires consent to send the resolved snapshot", { skip }, async (t) => {
 	const f = await fixture(t);
