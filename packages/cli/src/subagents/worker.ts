@@ -95,13 +95,19 @@ async function runGuardedWorker(
 		refreshOnCreate: false,
 		allowModelNetwork: false,
 	});
+	// The parent already resolved OAuth to a request token. A runtime key alone
+	// cannot enable Pi's key resolver on an OAuth-only provider. Configure it
+	// only in this worker, escaping Pi's command and environment syntax.
+	const methods = runtime.getProvider(model.provider)?.auth;
+	const requestToken = methods?.oauth && !methods.apiKey ? auth.apiKey : undefined;
 	runtime.registerProvider(model.provider, {
+		...(requestToken ? { apiKey: requestToken.replaceAll("$", "$$$$").replace(/^!/, "$!") } : {}),
 		api: model.api,
 		baseUrl: auth.baseUrl ?? model.baseUrl,
 		headers: { ...model.headers, ...auth.headers },
 		models: [{ ...model, headers: { ...model.headers, ...auth.headers }, baseUrl: auth.baseUrl ?? model.baseUrl }],
 	});
-	if (auth.apiKey) await runtime.setRuntimeApiKey(model.provider, auth.apiKey);
+	if (auth.apiKey && !requestToken) await runtime.setRuntimeApiKey(model.provider, auth.apiKey);
 	const settingsManager = SettingsManager.inMemory({
 		retry: { enabled: true, maxRetries: 2, baseDelayMs: 2000, provider: { maxRetries: 0 } },
 		compaction: { enabled: !side },
